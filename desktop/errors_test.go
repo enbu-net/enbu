@@ -99,3 +99,16 @@ func TestEveryServiceMethodFailsWithPublicError(t *testing.T) {
 		t.Fatalf("only %d methods failed; the check covers too little", failures)
 	}
 }
+
+func TestOAuthFailureTellsTimeoutFromExpiry(t *testing.T) {
+	t.Parallel()
+	// GitHub timed out: the request error wraps context.DeadlineExceeded.
+	timeout := apperr.Wrap(apperr.CodeNetworkUnreachable, "reach GitHub", fmt.Errorf("post: %w", context.DeadlineExceeded), nil)
+	if status := oauthFailure(timeout); status.State != OAuthError || status.Error == nil || status.Error.Code != apperr.CodeNetworkUnreachable {
+		t.Fatalf("timeout status = %+v, want an error with network_unreachable", status)
+	}
+	// The sign-in itself ran out of time.
+	if status := oauthFailure(fmt.Errorf("polling: %w", context.DeadlineExceeded)); status.State != OAuthExpired {
+		t.Fatalf("expired status = %+v, want expired", status)
+	}
+}

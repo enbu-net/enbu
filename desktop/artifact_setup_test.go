@@ -79,6 +79,9 @@ func TestArtifactSetupApprovesOnlyConfirmedDevice(t *testing.T) {
 		t.Fatal(l, err)
 	}
 	sel := l.Selection()
+	if _, err := member.GetArtifacts(dir, sel); !apperr.Is(err, apperr.CodeEnrollmentRequired) {
+		t.Fatalf("fresh device should need approval: %v", err)
+	}
 	if _, err := member.EnrollArtifact(dir, "stale"); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatal(err)
 	}
@@ -105,8 +108,8 @@ func TestArtifactSetupApprovesOnlyConfirmedDevice(t *testing.T) {
 	if err := admin.AdmitArtifact(dir, sel, strings.Replace(request.Request, request.Device, wrong, 1), wrong); err == nil {
 		t.Fatal("trusted a changed request label")
 	}
-	if _, err := member.GetArtifacts(dir, sel); err == nil {
-		t.Fatal("joined before approval")
+	if _, err := member.GetArtifacts(dir, sel); !apperr.Is(err, apperr.CodeEnrollmentRequired) {
+		t.Fatalf("device should still need approval: %v", err)
 	}
 	if err := admin.AdmitArtifact(dir, sel, request.Request, request.Device); err != nil {
 		t.Fatal(err)

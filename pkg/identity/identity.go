@@ -24,6 +24,10 @@ import (
 // show the reason and point at `enbu doctor`; it is not an internal error.
 var ErrUnavailable = errors.New("identity backend unavailable")
 
+// ErrUninitialized means there is no saved device record for the workspace,
+// not that a previously saved signing or decryption key is unreadable.
+var ErrUninitialized = errors.New("device identity has not been initialized")
+
 // UnavailableError is an ErrUnavailable that carries the reason to show.
 type UnavailableError struct {
 	Reason string

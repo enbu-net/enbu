@@ -10,6 +10,7 @@ import (
 	"os"
 	pathutil "path"
 	"path/filepath"
+	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -23,6 +24,9 @@ const dotenvEditorLimit = 64 << 10
 // Allow the decoded form of a UTF-16 file plus original row names. The source
 // file limit applies separately after encoding; this just bounds processing.
 const dotenvEditorInputLimit = 4 * dotenvEditorLimit
+
+// dotenvProposalPrefix starts the name of each private copy the editor saves.
+const dotenvProposalPrefix = ".enbu-dotenv-"
 
 type DotenvEntry struct {
 	Key         string `json:"key"`
@@ -218,8 +222,10 @@ func storeDotenvProposal(ctx context.Context, s *artifactSession, root *os.Root,
 	defer lock.Close()
 	var suffix [8]byte
 	_, _ = rand.Read(suffix[:])
-	proposal := pathutil.Join(pathutil.Dir(path), ".enbu-dotenv-"+hex.EncodeToString(suffix[:]))
-	if err := ignoreOutput(ctx, root, proposal); err != nil {
+	dir := pathutil.Dir(path)
+	proposal := pathutil.Join(dir, dotenvProposalPrefix+hex.EncodeToString(suffix[:]))
+	// One rule covers every copy, so saving again leaves .gitignore alone.
+	if err := ignoreOutput(ctx, root, pathutil.Join(dir, dotenvProposalPrefix+strings.Repeat("?", 2*len(suffix)))); err != nil {
 		return "", err
 	}
 	if err := writeDotenvProposal(root, path, proposal, revision, data); err != nil {

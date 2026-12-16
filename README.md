@@ -87,13 +87,19 @@ require `--allow` each time.
 
 Track an existing .env file with **Use .env key-by-key merging** enabled, then choose
 **Edit .env variables**. Values are hidden until you show them. You can add, edit
-and remove entries, and **Save on this device** only changes the working file.
-Choose **Send changes** to publish it encrypted. If another editor changes the
-file before the final save check, enbu asks you to reopen it. The save is an
-atomic file replacement, but this check cannot prevent another editor from
-writing in the small window between the check and the rename.
+and remove entries of files up to 64 KiB. **Save a local copy** writes the result
+to a new private file beside the original, which Git ignores, and changes neither
+the working file nor what **Send changes** sends. Compare the copy, apply it
+yourself, and delete it afterwards: it holds plaintext values. If the working file
+changed since you opened it, enbu keeps your draft and asks you to reopen it.
 For a remote-only file, **Save to this device** first. Files tracked as opaque
 retain their existing mode and are not converted automatically.
+
+Use a drive that supports hard links for copies. On exFAT or FAT32, move
+the workspace to a supported drive before editing. The editor never falls back
+to replacing a file. If a GitHub sign-in interrupts Desktop, reopen the file
+under the same account in the same window. The home screen keeps up to eight
+drafts in memory only. Leaving it or quitting discards them.
 
 ## Invite a device
 

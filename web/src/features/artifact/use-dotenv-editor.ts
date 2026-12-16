@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { createAppError, displayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { host } from "../../lib/host";
@@ -6,6 +6,8 @@ import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
 import { useAction } from "../../lib/use-action";
 import { useQuery } from "../../lib/use-query";
 import { exchangeDotenvDraft } from "../../lib/platform";
+import { useDesktopDraft } from "./use-desktop-drafts";
+import { createCloseGroup } from "./close-gate";
 import {
   finalEntries,
   newDraftRow,
@@ -15,13 +17,19 @@ import {
   type DotenvDraft,
 } from "./dotenv-draft";
 
+const createGate = createCloseGroup(async (open) => {
+  if (host === "desktop") await backend.SetDotenvEditorOpen(open);
+});
+
 export function useDotenvGuard(onOpen: (open: boolean) => void) {
   const action = useAction();
+  const [gate] = useState(createGate);
+  useSyncExternalStore(gate.subscribe, gate.getSnapshot);
   return {
     ...action,
     toggle: (open: boolean) =>
       action.run(async () => {
-        if (host === "desktop") await backend.SetDotenvEditorOpen(open);
+        await gate.set(open);
         onOpen(open);
       }),
   };
@@ -37,7 +45,8 @@ export function useDotenvEditor(
   onClose: () => void,
 ) {
   const key = JSON.stringify([scope, row.id, row.path]);
-  const source = useDraftSource(key, () => load(row));
+  const desktop = useDesktopDraft(key);
+  const source = useDraftSource(key, () => load(row), desktop);
   const action = useAction();
   const [draft, setDraft] = useState<DraftEntry[]>();
   const [saved, setSaved] = useState<string>();
@@ -53,6 +62,11 @@ export function useDotenvEditor(
   function update(next: DraftEntry[], revision = original?.revision) {
     if (revision === undefined) return;
     setDraft(next);
+    if (desktop) {
+      const retained = desktop.retain({ revision, entries: next });
+      setStatus(retained ? "retained" : "unavailable");
+      return;
+    }
     if (host !== "vscode") return;
     const snapshot = JSON.stringify({ revision, entries: next });
     const generation = ++sequence.current;
@@ -70,6 +84,7 @@ export function useDotenvEditor(
   }
 
   async function clearDraft() {
+    desktop?.clear(entries);
     if (host === "vscode" && (await exchangeDotenvDraft(key, "")) !== true) {
       throw createAppError("internal");
     }
@@ -118,8 +133,19 @@ export function useDotenvEditor(
   };
 }
 
-function useDraftSource(key: string, load: () => Promise<DotenvSnapshot>) {
+function useDraftSource(
+  key: string,
+  load: () => Promise<DotenvSnapshot>,
+  desktop: ReturnType<typeof useDesktopDraft>,
+) {
   const query = useQuery(key, async () => {
+    if (desktop) {
+      // Confirm the current account can still open this file before showing
+      // any draft. Keep its original revision for the stale-save check.
+      const current = await load();
+      const recovered = desktop.read();
+      return { draft: recovered ?? startDraft(current), recovered: !!recovered };
+    }
     const raw = await exchangeDotenvDraft(key);
     const recovered = typeof raw === "string" ? recoverDraft(raw) : undefined;
     return recovered

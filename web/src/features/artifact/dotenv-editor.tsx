@@ -180,7 +180,16 @@ function DraftNotice({
   host: ReturnType<typeof useHost>;
   state: ReturnType<typeof useDotenvEditor>;
 }) {
-  if (host === "desktop") return <Text>{m.dotenv_closeDesktop()}</Text>;
+  if (host === "desktop")
+    return (
+      <>
+        <Text>{m.dotenv_closeDesktop()}</Text>
+        {state.recovered && <Text role="status">{m.dotenv_recoveredDesktop()}</Text>}
+        {state.dirty && state.status === "unavailable" && (
+          <Text role="status">{m.dotenv_unavailableDesktop()}</Text>
+        )}
+      </>
+    );
   if (host !== "vscode") return null;
   return (
     <>
