@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { createAppError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { host } from "../../lib/host";
@@ -6,6 +6,7 @@ import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
 import { useAction } from "../../lib/use-action";
 import { useQuery } from "../../lib/use-query";
 import { exchangeDotenvDraft } from "../../lib/platform";
+import { createCloseGate } from "./close-gate";
 import {
   finalEntries,
   newDraftRow,
@@ -16,11 +17,17 @@ import {
 
 export function useDotenvGuard(onOpen: (open: boolean) => void) {
   const action = useAction();
+  const [gate] = useState(() =>
+    createCloseGate(async (open) => {
+      if (host === "desktop") await backend.SetDotenvEditorOpen(open);
+    }),
+  );
+  useSyncExternalStore(gate.subscribe, gate.getSnapshot);
   return {
     ...action,
     toggle: (open: boolean) =>
       action.run(async () => {
-        if (host === "desktop") await backend.SetDotenvEditorOpen(open);
+        await gate.set(open);
         onOpen(open);
       }),
   };

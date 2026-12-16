@@ -154,3 +154,18 @@ it("edits exact CRLF and LF values without changing existing line endings", asyn
     [{ key: "RENAMED", value: "a\r\nb\nc\rd!", originalKey: "ORIGINAL" }],
   );
 });
+
+it("releases the desktop close gate when the editor leaves the screen without Cancel", async () => {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue(view);
+  vi.mocked(backend.ReadArtifactDotenv).mockResolvedValue({
+    revision: "gate",
+    entries: [{ key: "COLOR", value: "blue" }],
+  });
+  await renderAndSettle(<Artifacts path="/example" selection="selected" />);
+  await click(m.dotenv_edit());
+  expect(openDialog()).not.toBeNull();
+  expect(vi.mocked(backend.SetDotenvEditorOpen).mock.lastCall).toEqual([true]);
+  // A session change, such as signing out elsewhere, replaces the screen.
+  await renderAndSettle(<p />);
+  expect(vi.mocked(backend.SetDotenvEditorOpen).mock.lastCall).toEqual([false]);
+});
