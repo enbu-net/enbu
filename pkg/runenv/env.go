@@ -25,12 +25,12 @@ var loaderVariables = map[string]bool{
 	"PYTHONPATH": true, "PYTHONSTARTUP": true, "PYTHONHOME": true, "PYTHONINSPECT": true,
 	"PERL5OPT": true, "PERL5LIB": true, "PERLLIB": true,
 	"RUBYOPT": true, "RUBYLIB": true,
-	"LUA_INIT":          true,
+	"LUA_INIT": true, "LUA_PATH": true, "LUA_CPATH": true,
 	"JAVA_TOOL_OPTIONS": true, "_JAVA_OPTIONS": true, "JDK_JAVA_OPTIONS": true,
 	"DOTNET_STARTUP_HOOKS": true, "CORECLR_ENABLE_PROFILING": true, "CORECLR_PROFILER_PATH": true,
 	"GIT_SSH_COMMAND": true, "GIT_SSH": true, "GIT_EXEC_PATH": true, "GIT_ASKPASS": true, "GIT_EDITOR": true, "GIT_PAGER": true,
-	"GIT_SSH_VARIANT": true, "SSH_ASKPASS": true, "SUDO_ASKPASS": true,
-	"GIT_EXTERNAL_DIFF": true, "GIT_PROXY_COMMAND": true, "GITHUB_TOKEN": true,
+	"GIT_SSH_VARIANT": true, "SSH_ASKPASS": true, "SUDO_ASKPASS": true, "GITHUB_TOKEN": true,
+	"GIT_EXTERNAL_DIFF": true, "GIT_PROXY_COMMAND": true, "GIT_SEQUENCE_EDITOR": true, "GIT_TEMPLATE_DIR": true,
 	"EDITOR": true, "VISUAL": true, "PAGER": true, "MANPAGER": true, "LESSOPEN": true, "LESSCLOSE": true, "BROWSER": true,
 	"SHELL": true, "HOME": true, "XDG_CONFIG_HOME": true,
 	"GOFLAGS": true, "RUSTC_WRAPPER": true, "RUSTFLAGS": true, "CC": true, "CXX": true, "MAKEFLAGS": true,
@@ -41,7 +41,7 @@ var loaderVariables = map[string]bool{
 // loaderPrefixes start the names of whole families of such variables.
 var loaderPrefixes = []string{
 	"LD_", "DYLD_", "GIT_CONFIG", "NPM_CONFIG_", "PIP_", "PYTHON", "CARGO_", "BUNDLE_", "RUBYGEMS_",
-	"LUA_INIT_", "ENBU_",
+	"LUA_INIT_", "LUA_PATH_", "LUA_CPATH_", "ENBU_",
 }
 
 func IsLoaderVariable(name string) bool {

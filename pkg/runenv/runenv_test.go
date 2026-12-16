@@ -143,7 +143,9 @@ func TestIsLoaderVariable(t *testing.T) {
 		"SSH_ASKPASS": true, "GOFLAGS": true, "Https_Proxy": true, "NODE_EXTRA_CA_CERTS": true, "HOME": true,
 		"GIT_EXTERNAL_DIFF": true, "git_proxy_command": true, "LUA_INIT": true, "Lua_Init_5_4": true,
 		"ENBU_CLIENT_ID": true, "enbu_mode": true, "GitHub_Token": true,
-		"ENBU": false, "ENBUILD": false, "GITHUB_TOKEN_LABEL": false, "LUA_INITIAL": false,
+		"LUA_PATH": true, "lua_cpath": true, "LUA_PATH_5_4": true, "LUA_CPATH_5_4": true,
+		"GIT_SEQUENCE_EDITOR": true, "GIT_TEMPLATE_DIR": true,
+		"ENBU": false, "ENBUILD": false, "GITHUB_TOKEN_LABEL": false, "LUA_INITIAL": false, "LUA_PATHS": false,
 		"PIPELINE_ID": false, "LDAP_URL": false, "PATHS": false, "HOMEPAGE_URL": false, "CARGO": false,
 		"BUNDLER": false, "SHELLY": false, "API_KEY": false, "CCACHE": false,
 	} {
