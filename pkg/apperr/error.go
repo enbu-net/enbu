@@ -10,16 +10,17 @@ import (
 type Code string
 
 const (
-	CodeInternal          Code = "internal"
-	CodeInvalidArgument   Code = "invalid_argument"
-	CodeNotAuthenticated  Code = "not_authenticated"
-	CodeAccessDenied      Code = "access_denied"
-	CodeGHCRAccessDenied  Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
-	CodeAuthExpired       Code = "authentication_expired"
-	CodeEnrollmentExpired Code = "enrollment_expired"
-	CodeNotInitialized    Code = "not_initialized"
-	CodeConflict          Code = "conflict"
-	CodeUnavailable       Code = "unavailable"
+	CodeInternal              Code = "internal"
+	CodeInvalidArgument       Code = "invalid_argument"
+	CodeNotAuthenticated      Code = "not_authenticated"
+	CodeAccessDenied          Code = "access_denied"
+	CodeGHCRAccessDenied      Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
+	CodeAuthExpired           Code = "authentication_expired"
+	CodeEnrollmentExpired     Code = "enrollment_expired"
+	CodeEnrollmentNotYetValid Code = "enrollment_not_yet_valid" // the request's signed issue time is ahead of this device's clock
+	CodeNotInitialized        Code = "not_initialized"
+	CodeConflict              Code = "conflict"
+	CodeUnavailable           Code = "unavailable"
 
 	// Workspace security protocol.
 	CodeUntrusted Code = "untrusted_state" // signature, author or encoding failed verification

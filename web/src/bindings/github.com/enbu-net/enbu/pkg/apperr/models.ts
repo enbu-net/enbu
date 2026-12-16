@@ -22,6 +22,11 @@ export enum Code {
     CodeGHCRAccessDenied = "ghcr_access_denied",
     CodeAuthExpired = "authentication_expired",
     CodeEnrollmentExpired = "enrollment_expired",
+
+    /**
+     * the request's signed issue time is ahead of this device's clock
+     */
+    CodeEnrollmentNotYetValid = "enrollment_not_yet_valid",
     CodeNotInitialized = "not_initialized",
     CodeConflict = "conflict",
     CodeUnavailable = "unavailable",

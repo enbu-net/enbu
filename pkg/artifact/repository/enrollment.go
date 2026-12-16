@@ -19,6 +19,10 @@ const enrollmentClockSkew = 5 * time.Minute
 
 var ErrEnrollmentExpired = errors.New("enrollment request expired")
 
+// ErrEnrollmentNotYetValid is a request signed with an issue time more than the
+// allowed skew ahead of the approving clock: one of the two clocks is wrong.
+var ErrEnrollmentNotYetValid = fmt.Errorf("%w: enrollment request issued in the future", artifact.ErrInvalid)
+
 type enrollment struct {
 	_         struct{} `cbor:",toarray"`
 	Kind      string
@@ -83,7 +87,7 @@ func VerifyEnrollment(workspace artifact.ID, wire []byte, expected artifact.Dige
 	}
 	// Only read the clock claim after verifying that it was signed.
 	if e.Issued > now.Add(enrollmentClockSkew).Unix() {
-		return nil, EnrollmentReview{}, artifact.ErrInvalid
+		return nil, EnrollmentReview{}, ErrEnrollmentNotYetValid
 	}
 	if e.Issued <= now.Add(-enrollmentLifetime).Unix() {
 		return nil, EnrollmentReview{}, ErrEnrollmentExpired

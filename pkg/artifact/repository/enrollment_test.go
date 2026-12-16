@@ -38,7 +38,7 @@ func TestEnrollmentReviewAndExpiry(t *testing.T) {
 	if _, _, err := VerifyEnrollment(artifact.ID{2}, wire, principal.Device, now); !errors.Is(err, artifact.ErrAuthority) {
 		t.Fatalf("wrong workspace: %v", err)
 	}
-	if _, _, err := VerifyEnrollment(workspace, wire, principal.Device, now.Add(-enrollmentClockSkew-time.Second)); !errors.Is(err, artifact.ErrInvalid) {
+	if _, _, err := VerifyEnrollment(workspace, wire, principal.Device, now.Add(-enrollmentClockSkew-time.Second)); !errors.Is(err, ErrEnrollmentNotYetValid) {
 		t.Fatalf("clock more than five minutes early: %v", err)
 	}
 }

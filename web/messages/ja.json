@@ -92,6 +92,7 @@
   "error_access_denied": "アクセスが拒否されました。",
   "error_ghcr_access_denied": "このワークスペースの保存先 {package} を、あなたの GitHub アカウントでは使えませんでした。管理者に、あなたの GitHub アカウントへ書き込みの権限を付けてもらってから、もう一度お試しください（GitHub → {owner} → Packages → {package} → Package settings → Manage access）。enbu が使っている GitHub アカウントは 設定 → アカウント で確認できます。",
   "error_enrollment_expired": "この参加申請の期限が切れました。端末の持ち主に新しい申請を作ってもらってください。",
+  "error_enrollment_not_yet_valid": "この参加申請は、この端末の時計より 5 分以上先の時刻で作られています。両方の端末の日付と時刻を確認してから、新しい申請を作ってもらってください。",
   "error_authentication_expired": "認証セッションの有効期限が切れました。もう一度お試しください。",
   "error_not_initialized": "このフォルダーで enbu を初期化してください。",
   "error_conflict": "競合している変更を確認してから続行してください。",

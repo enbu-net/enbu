@@ -9,7 +9,6 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
-	"github.com/enbu-net/enbu/pkg/artifact/repository"
 )
 
 // InitArtifactRepository reserves the descriptor before publishing and leaves
@@ -120,7 +119,7 @@ func (a *App) InspectArtifactEnrollment(l ArtifactLocation, request string) (res
 	if err := parseArtifactSelection(document.Device, claimed[:]); err != nil {
 		return result, err
 	}
-	_, review, err := repository.VerifyEnrollment(workspace, document.Request, claimed, a.clock().Now())
+	_, review, err := verifyEnrollment(workspace, document.Request, claimed, a.clock().Now())
 	if err != nil {
 		return result, err
 	}

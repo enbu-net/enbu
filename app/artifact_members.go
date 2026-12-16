@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"time"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 )
@@ -28,6 +30,18 @@ func enrollmentDetails(review repository.EnrollmentReview) ArtifactEnrollmentDet
 		return ArtifactEnrollmentDetails{}
 	}
 	return ArtifactEnrollmentDetails{ComparisonCode: review.ComparisonCode, ExpiresAt: review.ExpiresAt.Format(time.RFC3339)}
+}
+
+// verifyEnrollment reports a request that cannot be decoded or whose
+// signature does not verify as a mistake in the pasted request rather than an
+// internal failure. Expiry, clock and authority failures keep their codes.
+func verifyEnrollment(workspace artifact.ID, request []byte, expected artifact.Digest, now time.Time) (*repository.Principal, repository.EnrollmentReview, error) {
+	p, review, err := repository.VerifyEnrollment(workspace, request, expected, now)
+	if err == nil || errors.Is(err, repository.ErrEnrollmentExpired) ||
+		errors.Is(err, repository.ErrEnrollmentNotYetValid) || errors.Is(err, artifact.ErrAuthority) {
+		return p, review, err
+	}
+	return nil, repository.EnrollmentReview{}, apperr.Wrap(apperr.CodeInvalidArgument, "check the join request document", err, nil)
 }
 
 func (a *App) ArtifactEnroll(ctx context.Context, where ArtifactLocation) (result ArtifactEnrollment, err error) {
@@ -68,7 +82,7 @@ func (a *App) ArtifactAdmit(ctx context.Context, where ArtifactLocation, request
 	if _, err := hex.Decode(workspace[:], []byte(where.Workspace)); err != nil {
 		return artifact.Digest{}, err
 	}
-	p, _, err := repository.VerifyEnrollment(workspace, request, expected, a.clock().Now())
+	p, _, err := verifyEnrollment(workspace, request, expected, a.clock().Now())
 	if err != nil {
 		return artifact.Digest{}, err
 	}
