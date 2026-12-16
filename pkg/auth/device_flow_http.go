@@ -76,11 +76,11 @@ func (c *deviceFlowClient) postForm(
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return err
+		if ctx.Err() == nil && IsNetworkFailure(err) {
+			// No answer from GitHub: the person can check the connection and retry.
+			return apperr.Wrap(apperr.CodeNetworkUnreachable, "reach GitHub", err, nil)
 		}
-		// No answer from GitHub: the person can check the connection and retry.
-		return apperr.Wrap(apperr.CodeNetworkUnreachable, "reach GitHub", err, nil)
+		return err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
