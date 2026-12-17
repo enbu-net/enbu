@@ -64,3 +64,41 @@ it("invalidates a pending grant and keeps local workspace drafts independent of 
   auth.mockResolvedValue({ ...second, workspace_configured: true });
   await expect(panel.exchange("local", "fixture")).resolves.toBe("local value");
 });
+
+it("blocks reads and writes while auth is unknown without discarding an acknowledged draft", async () => {
+  const store = new DotenvDrafts();
+  const auth = vi.fn(async (): Promise<unknown> => first);
+  const panel = new DotenvDraftSession(store, auth);
+  const owner = "github:first";
+  await panel.exchange(owner, "fixture");
+  await expect(panel.exchange(owner, "fixture", "retained test draft")).resolves.toBe(true);
+  const observe = panel.beginObservation();
+  observe(undefined);
+  await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
+  auth.mockRejectedValueOnce(new Error("fixture keyring busy"));
+  await expect(panel.exchange(owner, "fixture")).resolves.toBe("");
+  await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
+  await expect(panel.exchange(owner, "fixture")).resolves.toBe("retained test draft");
+});
+
+it("distinguishes local auth ambiguity from confirmed logout and ignores stale observations", async () => {
+  const store = new DotenvDrafts();
+  const auth = vi.fn(async (): Promise<unknown> => first);
+  const panel = new DotenvDraftSession(store, auth);
+  const owner = "github:first";
+  await panel.exchange(owner, "fixture");
+  await expect(panel.exchange(owner, "fixture", "retained test draft")).resolves.toBe(true);
+  panel.beginObservation()({
+    authenticated: false,
+    workspace_configured: true,
+    github_auth_unknown: true,
+  });
+  await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
+  const staleLogout = panel.beginObservation();
+  await expect(panel.exchange(owner, "fixture")).resolves.toBe("retained test draft");
+  staleLogout({ authenticated: false, workspace_configured: true });
+  await expect(panel.exchange(owner, "fixture")).resolves.toBe("retained test draft");
+  panel.beginObservation()({ authenticated: false, workspace_configured: true });
+  await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
+  await expect(panel.exchange(owner, "fixture")).resolves.toBe("");
+});
