@@ -65,6 +65,11 @@ it("masks values until asked, then edits, adds and removes in one local save", a
       { key: "REMOVE", value: "sample" },
     ],
   });
+  const temporary = ".enbu-fixture.tmp";
+  vi.mocked(backend.SaveArtifactDotenv).mockResolvedValueOnce({
+    path: ".enbu-dotenv-test",
+    temporary,
+  });
   await renderAndSettle(<Artifacts path="/example" selection="selected" />);
   await click(m.dotenv_edit());
   expect(openDialog()).not.toBeNull();
@@ -90,6 +95,7 @@ it("masks values until asked, then edits, adds and removes in one local save", a
   );
   expect(backend.PushArtifacts).not.toHaveBeenCalled();
   expect(container.textContent).toContain(m.dotenv_copyWritten({ path: ".enbu-dotenv-test" }));
+  expect(container.textContent).toContain(m.dotenv_cleanupRequired({ path: temporary }));
   await click(m.dotenv_done());
   expect(openDialog()).toBeNull();
 });
@@ -186,7 +192,7 @@ it("keeps a Desktop draft across sign-in only for its owner and only after a fre
         status: {
           authenticated: !!username,
           ...(username ? { username } : {}),
-          workspace_configured: true,
+          workspace_configured: false,
         },
       }),
     );
@@ -230,4 +236,36 @@ it("keeps a Desktop draft across sign-in only for its owner and only after a fre
   await click(m.dotenv_edit());
   expect(container.textContent).not.toContain(m.dotenv_recoveredDesktop());
   expect(backend.PushArtifacts).not.toHaveBeenCalled();
+});
+
+it("keeps a local-storage editor mounted across an unrelated GitHub sign-in", async () => {
+  const repo = {
+    path: "/example",
+    has_remote: false,
+    artifact: "selected",
+    storage: "s3://fixture",
+  };
+  const show = (username?: string) =>
+    renderAndSettle(
+      withSession(<HomePage />, {
+        repo,
+        status: {
+          authenticated: !!username,
+          ...(username ? { username } : {}),
+          workspace_configured: true,
+        },
+      }),
+    );
+  vi.mocked(backend.GetArtifacts).mockResolvedValue(view);
+  vi.mocked(backend.ReadArtifactDotenv).mockResolvedValue({
+    revision: "base",
+    entries: [{ key: "COLOR", value: "blue" }],
+  });
+  await show();
+  await click(m.dotenv_edit());
+  await click(m.dotenv_showValue({ number: 1 }));
+  setValue(1, "local fixture edit");
+  await show("fixture");
+  expect(defined(openDialog()).querySelector("textarea")?.value).toBe("local fixture edit");
+  expect(backend.ReadArtifactDotenv).toHaveBeenCalledOnce();
 });

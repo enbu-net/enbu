@@ -18,8 +18,8 @@ func (s *Service) ReadArtifactDotenv(path, selection, item, file string) (app.Do
 	return result, err
 }
 
-func (s *Service) SaveArtifactDotenv(path, selection, item, file, revision string, entries []app.DotenvEntry) (string, error) {
-	var proposal string
+func (s *Service) SaveArtifactDotenv(path, selection, item, file, revision string, entries []app.DotenvEntry) (app.DotenvSaveResult, error) {
+	var proposal app.DotenvSaveResult
 	err := s.withRepo(s.onArtifact(path, selection, func(a *app.App, l app.ArtifactLocation) error {
 		var err error
 		proposal, err = a.SaveArtifactDotenv(s.context(), l, item, file, revision, entries)

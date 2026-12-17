@@ -34,6 +34,13 @@ type DotenvEntry struct {
 	OriginalKey string `json:"originalKey,omitempty"`
 }
 
+// DotenvSaveResult describes files already written; Temporary is only set
+// when the atomic no-replace link succeeded but staging cleanup did not.
+type DotenvSaveResult struct {
+	Path      string `json:"path"`
+	Temporary string `json:"temporary,omitempty"`
+}
+
 type DotenvSnapshot struct {
 	Revision string        `json:"revision"`
 	Entries  []DotenvEntry `json:"entries"`
@@ -89,11 +96,11 @@ func (a *App) ReadArtifactDotenv(ctx context.Context, l ArtifactLocation, item, 
 
 // SaveArtifactDotenv creates a separate private local proposal, never replacing
 // the working file. A caller can compare and apply the proposal before pushing.
-func (a *App) SaveArtifactDotenv(ctx context.Context, l ArtifactLocation, item, file, revision string, entries []DotenvEntry) (proposal string, err error) {
+func (a *App) SaveArtifactDotenv(ctx context.Context, l ArtifactLocation, item, file, revision string, entries []DotenvEntry) (proposal DotenvSaveResult, err error) {
 	defer normalizeError(&err)
 	edit, err := editorValues(entries)
 	if err != nil {
-		return "", err
+		return DotenvSaveResult{}, err
 	}
 	err = a.withArtifactDotenv(ctx, l, item, file, func(s *artifactSession, root *os.Root, path string) error {
 		var err error
@@ -191,33 +198,33 @@ func editorValues(entries []DotenvEntry) (dotenvEdit, error) {
 	return edit, nil
 }
 
-func saveDotenvSource(ctx context.Context, s *artifactSession, root *os.Root, path, revision string, edit dotenvEdit) (string, error) {
+func saveDotenvSource(ctx context.Context, s *artifactSession, root *os.Root, path, revision string, edit dotenvEdit) (DotenvSaveResult, error) {
 	current, err := readDotenvSource(root, path)
 	if err != nil {
-		return "", err
+		return DotenvSaveResult{}, err
 	}
 	defer clear(current)
 	if dotenvRevision(current) != revision {
-		return "", apperr.New(apperr.CodeDotenvChanged, "", nil)
+		return DotenvSaveResult{}, apperr.New(apperr.CodeDotenvChanged, "", nil)
 	}
 	data, err := dotenv.ApplyWithOrigins(current, edit.keys, edit.values, edit.origins)
 	if err != nil {
-		return "", dotenvError(err)
+		return DotenvSaveResult{}, dotenvError(err)
 	}
 	defer clear(data)
 	if len(data) > dotenvEditorLimit {
-		return "", dotenvTooLarge()
+		return DotenvSaveResult{}, dotenvTooLarge()
 	}
 	if bytes.Equal(current, data) {
-		return "", nil
+		return DotenvSaveResult{}, nil
 	}
 	return storeDotenvProposal(ctx, s, root, path, revision, data)
 }
 
-func storeDotenvProposal(ctx context.Context, s *artifactSession, root *os.Root, path, revision string, data []byte) (string, error) {
+func storeDotenvProposal(ctx context.Context, s *artifactSession, root *os.Root, path, revision string, data []byte) (DotenvSaveResult, error) {
 	lock, err := s.lockState(ctx)
 	if err != nil {
-		return "", err
+		return DotenvSaveResult{}, err
 	}
 	defer lock.Close()
 	var suffix [8]byte
@@ -226,17 +233,18 @@ func storeDotenvProposal(ctx context.Context, s *artifactSession, root *os.Root,
 	proposal := pathutil.Join(dir, dotenvProposalPrefix+hex.EncodeToString(suffix[:]))
 	// One rule covers every copy, so saving again leaves .gitignore alone.
 	if err := ignoreOutput(ctx, root, pathutil.Join(dir, dotenvProposalPrefix+strings.Repeat("?", 2*len(suffix)))); err != nil {
-		return "", err
+		return DotenvSaveResult{}, err
 	}
-	if err := writeDotenvProposal(root, path, proposal, revision, data); err != nil {
-		return "", err
+	cleanup, err := writeDotenvProposal(root, path, proposal, revision, data)
+	if err != nil {
+		return DotenvSaveResult{}, err
 	}
-	return proposal, nil
+	return DotenvSaveResult{Path: proposal, Temporary: cleanup}, nil
 }
 
 // The recheck rejects a known stale base, not a content compare-and-swap.
 // Changes after the recheck are safe: installation never targets the source.
-func writeDotenvProposal(root *os.Root, source, proposal, revision string, data []byte) error {
+func writeDotenvProposal(root *os.Root, source, proposal, revision string, data []byte) (string, error) {
 	return writeNewStaged(root, proposal, func(f *os.File) error {
 		_, err := f.Write(data)
 		return err

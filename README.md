@@ -91,7 +91,8 @@ and remove entries of files up to 64 KiB. **Save a local copy** writes the resul
 to a new private file beside the original, which Git ignores, and changes neither
 the working file nor what **Send changes** sends. Compare the copy, apply it
 yourself, and delete it afterwards: it holds plaintext values. If the working file
-changed since you opened it, enbu keeps your draft and asks you to reopen it.
+changed since you opened it, keep the editor open and note the edits securely
+before discarding the draft. Reopen the file and reapply those edits.
 For a remote-only file, **Save to this device** first. Files tracked as opaque
 retain their existing mode and are not converted automatically.
 
@@ -100,6 +101,8 @@ the workspace to a supported drive before editing. The editor never falls back
 to replacing a file. If a GitHub sign-in interrupts Desktop, reopen the file
 under the same account in the same window. The home screen keeps up to eight
 drafts in memory only. Leaving it or quitting discards them.
+
+Desktop and VS Code keep drafts in memory only. For GitHub-backed storage, VS Code drops remembered drafts when it detects a different account or sign-out. Workspaces that do not use GitHub login are unaffected by account switches.
 
 ## Invite a device
 
@@ -126,14 +129,15 @@ with its readers.
 ## Resolve or recover edits
 
 `enbu status` shows the file IDs, versions, pending publications and recovery
-work. To list readable history for one file, run `enbu history list ID`.
-It shows current candidates, retained archived edits and deletions, not file
-contents. Rows are ordered by Commit ID because edits have no trusted
-timestamp. The `export` field tells you whether to use `enbu export ID COMMIT`
-or add `--history`; a deletion has no export. Pruned or inaccessible history
-is omitted, and export still verifies that the material is available. Listing
-checks the retained original for each archived edit, so long histories can
-require many metadata reads.
+work. To list readable history for one file, run `enbu history list ID`. It
+shows current candidates, retained archived edits and deletions, not file
+contents. Each version is listed before the versions it replaced; edits have
+no trusted timestamp, so concurrent edits keep a fixed Commit ID order, not a
+time order. The `export` field tells you whether to use
+`enbu export ID COMMIT` or add `--history`; a deletion has no export. Pruned or
+inaccessible history is omitted, and export still verifies that the material
+is available. Listing checks the retained original for each archived edit, so
+long histories can require many metadata reads.
 
 Independent edits can produce a merged view. When candidates disagree,
 inspect each with `enbu export ID COMMIT`. Resolve only the set you reviewed.

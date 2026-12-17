@@ -3,7 +3,7 @@ import { Flex, VStack, styled } from "styled-system/jsx";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
 import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
-import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
+import type { ArtifactRow, DotenvEntry, DotenvSaveResult, DotenvSnapshot } from "../../lib/types";
 import { useHost } from "../../lib/use-host";
 import { m } from "../../paraglide/messages";
 import type { DraftEntry } from "./dotenv-draft";
@@ -54,7 +54,7 @@ function DotenvEditor({
   row: ArtifactRow;
   scope: string;
   load: (row: ArtifactRow) => Promise<DotenvSnapshot>;
-  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<string>;
+  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<DotenvSaveResult>;
   onClose: () => void;
 }) {
   const title = useId();
@@ -82,8 +82,13 @@ function DotenvEditor({
         {state.saved !== undefined && (
           <>
             <Text role="status">
-              {state.saved ? m.dotenv_copyWritten({ path: state.saved }) : m.dotenv_noChanges()}
+              {state.saved.path
+                ? m.dotenv_copyWritten({ path: state.saved.path })
+                : m.dotenv_noChanges()}
             </Text>
+            {state.saved.temporary && (
+              <Text role="alert">{m.dotenv_cleanupRequired({ path: state.saved.temporary })}</Text>
+            )}
             <Button onClick={close} disabled={state.saving}>
               {m.dotenv_done()}
             </Button>

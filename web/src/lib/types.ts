@@ -14,6 +14,7 @@ export type {
   ArtifactRecoveryPreview,
   ArtifactRow,
   DotenvEntry,
+  DotenvSaveResult,
   DotenvSnapshot,
 } from "../bindings/github.com/enbu-net/enbu/app/models";
 export type { PublicInfo } from "../bindings/github.com/enbu-net/enbu/pkg/identity/models";

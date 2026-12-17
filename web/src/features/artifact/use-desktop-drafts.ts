@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { dotenvDraftOwner } from "../../lib/dotenv-draft-owner";
 import { host } from "../../lib/host";
 import { useSession } from "../../lib/session";
 import type { DotenvDraft, DraftEntry } from "./dotenv-draft";
@@ -10,8 +11,9 @@ export const DesktopDrafts = createContext<Map<string, DotenvDraft> | null>(null
 export function useDesktopDraft(file: string) {
   const drafts = useContext(DesktopDrafts);
   const { repo, status } = useSession();
-  if (host !== "desktop" || !drafts || !status?.authenticated || !status.username) return;
-  const key = JSON.stringify([status.username, repo?.storage, file]);
+  const owner = dotenvDraftOwner(status);
+  if (host !== "desktop" || !drafts || !owner) return;
+  const key = JSON.stringify([owner, repo?.storage, file]);
   return {
     read: () => drafts.get(key),
     retain: (draft: DotenvDraft) => {

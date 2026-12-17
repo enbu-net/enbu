@@ -33,7 +33,7 @@ func TestDotenvWorkingCopyEditUsesOrdinaryPublication(t *testing.T) {
 	document.Entries[0].Value = "red"
 	proposal, err := a.SaveArtifactDotenv(ctx, loc, id, ".env", document.Revision, document.Entries)
 	artifactOK(t, err)
-	candidate, err := os.ReadFile(filepath.Join(a.RepositoryDir, proposal))
+	candidate, err := os.ReadFile(filepath.Join(a.RepositoryDir, proposal.Path))
 	artifactOK(t, err)
 	artifactOK(t, os.WriteFile(path, candidate, 0o600)) // Simulate the user applying their proposal.
 	_, err = a.ArtifactPush(ctx, loc)
