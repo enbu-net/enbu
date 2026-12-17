@@ -43,6 +43,7 @@ var definitions = map[Code]definition{
 	CodeKeyringLocked:            {message: "The OS keyring is locked. Unlock it (for example by logging in to the desktop) and try again.", params: []string{}},
 	CodeUpdateUnverified:         {message: "The downloaded update failed signature verification and was not installed.", params: []string{}},
 	CodeFilePathInvalid:          {message: "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.", params: []string{paramPath}},
+	CodeDotenvUnreadable:         {message: "enbu could not read the working file. Check that it exists and can be read, then try again.", params: []string{}},
 	CodeDotenvInvalid:            {message: "Check the dotenv file, variable names, and duplicate keys.", params: []string{}},
 	CodeDotenvChanged:            {message: "The working file changed. Close and reopen it before saving.", params: []string{}},
 	CodeDotenvTooLarge:           {message: "The dotenv editor accepts files up to 64 KiB.", params: []string{}},

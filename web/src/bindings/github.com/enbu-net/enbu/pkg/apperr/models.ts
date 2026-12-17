@@ -79,6 +79,11 @@ export enum Code {
     CodeFileTooLarge = "file_too_large",
 
     /**
+     * the local file could not be read
+     */
+    CodeDotenvUnreadable = "dotenv_unreadable",
+
+    /**
      * the working document or edit has invalid dotenv syntax
      */
     CodeDotenvInvalid = "dotenv_invalid",

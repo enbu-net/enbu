@@ -55,7 +55,7 @@ func TestDotenvTrackAndReadRejectUnsuitableWorkingFiles(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			a, l := newDotenvApp(t)
-			if err := a.TrackDotenvArtifactPath(t.Context(), l, ".env"); !apperr.Is(err, apperr.CodeDotenvInvalid) {
+			if err := a.TrackDotenvArtifactPath(t.Context(), l, ".env"); !apperr.Is(err, apperr.CodeDotenvUnreadable) || !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("missing path: %v", err)
 			}
 			writeDotenvFixture(t, a, "rejected.env", c.body)
@@ -257,5 +257,20 @@ func TestDotenvPublishedCopySurvivesCleanupFailure(t *testing.T) {
 	dotenvOK(t, err)
 	if string(got) != fixtureDotenv || calls != 1 {
 		t.Fatal("expected a readable published copy and one cleanup attempt")
+	}
+}
+
+func TestDotenvInstallReadFailureKeepsCause(t *testing.T) {
+	t.Parallel()
+	root, err := os.OpenRoot(t.TempDir())
+	dotenvOK(t, err)
+	defer root.Close()
+	const candidate = "fixture-candidate"
+	_, err = writeDotenvProposal(root, ".env", candidate, dotenvRevision([]byte(fixtureDotenv)), []byte(fixtureDotenv))
+	if !apperr.Is(err, apperr.CodeDotenvUnreadable) || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("read should report its cause rather than a revision conflict: %v", err)
+	}
+	if _, err := root.Stat(candidate); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("read failure published a copy: %v", err)
 	}
 }

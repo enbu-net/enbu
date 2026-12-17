@@ -33,14 +33,20 @@ export class DotenvDrafts {
   }
 }
 
-/** A panel must confirm its owner before the first read or any write. Reads
- * confirm current auth; writes reuse the panel's confirmation so keystrokes
- * never re-read the keyring. An observed transition drops the grant. */
+// A pending read of auth can be replaced by a fresher focus observation.
+// Waiters follow the current observation, not the order replies arrive in.
+type Observation = Readonly<{ settled: Promise<void>; settle: () => void }>;
+
+/** Read a draft before writing its key. Only a real identity/workspace
+ * transition clears the per-file grants; unknown auth suspends them. */
 export class DotenvDraftSession {
   readonly #drafts: DotenvDrafts;
   readonly #authenticate: () => Promise<unknown>;
-  #confirmed: string | undefined;
-  #epoch = 0;
+  readonly #opened = new Set<string>();
+  #scope = 0;
+  #owner: string | undefined;
+  #verified: string | undefined;
+  #pending: Observation | undefined;
 
   constructor(drafts: DotenvDrafts, authenticate: () => Promise<unknown>) {
     this.#drafts = drafts;
@@ -48,30 +54,58 @@ export class DotenvDraftSession {
   }
 
   invalidate(): void {
-    this.#confirmed = undefined;
-    this.#epoch++;
+    this.#scope++;
+    this.#verified = undefined;
+    this.#owner = undefined;
+    this.#opened.clear();
+    this.#pending?.settle();
+    this.#pending = undefined;
   }
 
   observe(status: unknown): void {
     const owner = this.#drafts.observe(status);
-    if (owner === undefined || owner !== this.#confirmed) this.invalidate();
+    const signedOut =
+      isRecord(status) && status.authenticated === false && status.github_auth_unknown !== true;
+    if ((owner !== undefined && owner !== this.#owner) || (owner === undefined && signedOut)) {
+      this.#opened.clear();
+      this.#owner = owner;
+    }
+    this.#verified = owner;
   }
 
   beginObservation(): (status: unknown) => void {
-    const epoch = ++this.#epoch;
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const pending = { settled, settle };
+    this.#pending?.settle();
+    this.#pending = pending;
     return (status) => {
-      if (epoch === this.#epoch) this.observe(status);
+      if (this.#pending !== pending) return;
+      this.#pending = undefined;
+      this.observe(status);
+      settle();
     };
   }
 
   async exchange(owner: string, file: string, value?: string): Promise<string | boolean> {
-    if (value === undefined) {
-      const epoch = ++this.#epoch;
-      const status = await this.#authenticate().catch(() => undefined);
-      if (this.#epoch !== epoch) return "";
-      this.#confirmed = this.#drafts.observe(status);
+    if (value !== undefined) {
+      return this.#verified === owner && this.#opened.has(file)
+        ? this.#drafts.exchange(owner, file, value)
+        : false;
     }
-    if (this.#confirmed !== owner) return value === undefined ? "" : false;
-    return this.#drafts.exchange(owner, file, value);
+    const scope = this.#scope;
+    if (!this.#pending) {
+      const observed = this.beginObservation();
+      void this.#authenticate().then(observed, () => observed(undefined));
+    }
+    while (this.#pending && scope === this.#scope) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- a replaced observation must be awaited before releasing its draft
+      await this.#pending.settled;
+    }
+    if (scope !== this.#scope || this.#verified !== owner) return false;
+    this.#opened.add(file);
+    return this.#drafts.exchange(owner, file, undefined);
   }
 }

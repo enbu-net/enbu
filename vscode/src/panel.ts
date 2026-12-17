@@ -18,6 +18,7 @@ export class EnbuPanel {
   readonly #panel: vscode.WebviewPanel;
   readonly #output: vscode.OutputChannel;
   #sidecar: Sidecar | undefined;
+  #draftSession: DotenvDraftSession | undefined;
   #disposed = false;
 
   /** Shows the panel, starting enbu the first time. */
@@ -98,10 +99,15 @@ export class EnbuPanel {
     const drafts = new DotenvDraftSession(EnbuPanel.#drafts, () =>
       sidecar.client.request("GetAuthStatus"),
     );
+    this.#draftSession = drafts;
     this.#panel.webview.onDidReceiveMessage((data: unknown) => {
       const message = parseWebviewMessage(data, methods);
       if (message?.type === "call") {
-        if (["Logout", "SwitchAccount", "SelectRepository"].includes(message.method)) {
+        if (
+          ["Logout", "SwitchAccount", "SelectRepository", "BrowseRepository"].includes(
+            message.method,
+          )
+        ) {
           drafts.invalidate();
         }
         const observeAuth =
@@ -173,6 +179,8 @@ export class EnbuPanel {
 
   #dispose(): void {
     this.#disposed = true;
+    this.#draftSession?.invalidate();
+    this.#draftSession = undefined;
     this.#sidecar?.dispose();
     this.#sidecar = undefined;
     if (EnbuPanel.#current === this) EnbuPanel.#current = undefined;
