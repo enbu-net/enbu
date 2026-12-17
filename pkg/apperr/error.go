@@ -40,6 +40,7 @@ const (
 	CodeUpdateUnverified    Code = "update_unverified" // a downloaded update failed its signature or checksum and was not installed
 	CodeFilePathInvalid     Code = "file_path_invalid" // an environment file's path is outside the folder or a place enbu never writes
 	CodeFileTooLarge        Code = "file_too_large"    // the dotenv input exceeds the run limit
+	CodeDotenvUnreadable    Code = "dotenv_unreadable" // the local file could not be read
 	CodeDotenvInvalid       Code = "dotenv_invalid"    // the working document or edit has invalid dotenv syntax
 	CodeDotenvChanged       Code = "dotenv_changed"    // the working file no longer matches the editor revision
 	CodeDotenvTooLarge      Code = "dotenv_too_large"  // the document exceeds the interactive editor limit

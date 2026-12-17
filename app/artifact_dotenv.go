@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	pathutil "path"
@@ -134,26 +135,35 @@ func (a *App) withArtifactDotenv(ctx context.Context, l ArtifactLocation, item, 
 
 func readDotenvSource(root *os.Root, path string) ([]byte, error) {
 	if err := checkWritablePath(root, path); err != nil {
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			return nil, dotenvReadError(err)
+		}
 		return nil, err
 	}
 	native := filepath.FromSlash(path)
 	info, err := root.Lstat(native)
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil {
+		return nil, dotenvReadError(err)
+	}
+	if !info.Mode().IsRegular() {
 		return nil, dotenvError(dotenv.ErrInvalid)
 	}
 	f, err := root.Open(native)
 	if err != nil {
-		return nil, err
+		return nil, dotenvReadError(err)
 	}
 	defer f.Close()
 	opened, err := f.Stat()
-	if err != nil || !os.SameFile(info, opened) {
+	if err != nil {
+		return nil, dotenvReadError(err)
+	}
+	if !os.SameFile(info, opened) {
 		return nil, artifact.ErrConflict
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, dotenvEditorLimit+1))
 	if err != nil {
 		clear(raw)
-		return nil, err
+		return nil, dotenvReadError(err)
 	}
 	if len(raw) > dotenvEditorLimit {
 		clear(raw)
@@ -251,11 +261,18 @@ func writeDotenvProposal(root *os.Root, source, proposal, revision string, data 
 	}, func() error {
 		now, err := readDotenvSource(root, source)
 		defer clear(now)
-		if err != nil || dotenvRevision(now) != revision {
+		if err != nil {
+			return err
+		}
+		if dotenvRevision(now) != revision {
 			return apperr.New(apperr.CodeDotenvChanged, "", nil)
 		}
 		return nil
 	})
+}
+
+func dotenvReadError(err error) error {
+	return apperr.Wrap(apperr.CodeDotenvUnreadable, "", err, nil)
 }
 
 func dotenvError(err error) error {

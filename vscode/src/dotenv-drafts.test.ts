@@ -56,7 +56,7 @@ it("invalidates a pending grant and keeps local workspace drafts independent of 
   const pending = panel.exchange("github:first", "fixture");
   panel.invalidate();
   finish(first);
-  await expect(pending).resolves.toBe("");
+  await expect(pending).resolves.toBe(false);
   await expect(panel.exchange("github:first", "fixture", "draft")).resolves.toBe(false);
   auth.mockResolvedValue({ authenticated: false, workspace_configured: true });
   await panel.exchange("local", "fixture");
@@ -76,7 +76,7 @@ it("blocks reads and writes while auth is unknown without discarding an acknowle
   observe(undefined);
   await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
   auth.mockRejectedValueOnce(new Error("fixture keyring busy"));
-  await expect(panel.exchange(owner, "fixture")).resolves.toBe("");
+  await expect(panel.exchange(owner, "fixture")).resolves.toBe(false);
   await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
   await expect(panel.exchange(owner, "fixture")).resolves.toBe("retained test draft");
 });
@@ -95,10 +95,49 @@ it("distinguishes local auth ambiguity from confirmed logout and ignores stale o
   });
   await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
   const staleLogout = panel.beginObservation();
-  await expect(panel.exchange(owner, "fixture")).resolves.toBe("retained test draft");
+  const fresh = panel.beginObservation();
+  const restoring = panel.exchange(owner, "fixture");
+  fresh(first);
+  await expect(restoring).resolves.toBe("retained test draft");
   staleLogout({ authenticated: false, workspace_configured: true });
   await expect(panel.exchange(owner, "fixture")).resolves.toBe("retained test draft");
   panel.beginObservation()({ authenticated: false, workspace_configured: true });
   await expect(panel.exchange(owner, "fixture", "do not retain")).resolves.toBe(false);
   await expect(panel.exchange(owner, "fixture")).resolves.toBe("");
+});
+
+it("waits for a newer same-owner observation without confusing retained and absent files", async () => {
+  const store = new DotenvDrafts();
+  const owner = "github:first";
+  expect(store.exchange(owner, "saved-file", "synthetic prior draft")).toBe(true);
+  const auth = vi.fn(async (): Promise<unknown> => first);
+  const panel = new DotenvDraftSession(store, auth);
+  await expect(panel.exchange(owner, "another-file")).resolves.toBe("");
+  await expect(panel.exchange(owner, "saved-file", "unobserved")).resolves.toBe(false);
+  let previous: (status: unknown) => void = () => {};
+  auth.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        previous = resolve;
+      }),
+  );
+  const restoring = panel.exchange(owner, "saved-file");
+  const fresh = panel.beginObservation();
+  previous(first);
+  fresh(first);
+  await expect(restoring).resolves.toBe("synthetic prior draft");
+});
+
+it("re-enables the same opened file after unknown auth without replacing its draft", async () => {
+  const store = new DotenvDrafts();
+  const panel = new DotenvDraftSession(store, async () => first);
+  const owner = "github:first";
+  await panel.exchange(owner, "saved-file");
+  await expect(panel.exchange(owner, "saved-file", "prior draft")).resolves.toBe(true);
+  panel.beginObservation()(undefined);
+  await expect(panel.exchange(owner, "saved-file", "edit")).resolves.toBe(false);
+  expect(store.exchange(owner, "saved-file", undefined)).toBe("prior draft");
+  panel.beginObservation()(first);
+  await expect(panel.exchange(owner, "saved-file", "edit")).resolves.toBe(true);
+  await expect(panel.exchange(owner, "saved-file", "")).resolves.toBe(true);
 });

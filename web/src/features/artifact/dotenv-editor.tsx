@@ -4,6 +4,7 @@ import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
 import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
 import type { ArtifactRow, DotenvEntry, DotenvSaveResult, DotenvSnapshot } from "../../lib/types";
+import type { DisplayError } from "../../lib/app-error";
 import { useHost } from "../../lib/use-host";
 import { m } from "../../paraglide/messages";
 import type { DraftEntry } from "./dotenv-draft";
@@ -77,7 +78,7 @@ function DotenvEditor({
         </Heading>
         <Text>{row.path}</Text>
         <Text id={desc}>{m.dotenv_saveHelp()}</Text>
-        {state.error && <ErrorAlert error={state.error} />}
+        {state.error && <DotenvErrorNotice error={state.error} />}
         {state.saved === undefined && <DraftNotice host={host} state={state} />}
         {state.saved !== undefined && (
           <>
@@ -157,6 +158,13 @@ function DotenvEditor({
   );
 }
 
+function DotenvErrorNotice({ error }: { error: DisplayError }) {
+  if (error.code === "unavailable" && error.params.draftAccess === "retry") {
+    return <Text role="alert">{m.dotenv_draftAccessUnavailable()}</Text>;
+  }
+  return <ErrorAlert error={error} />;
+}
+
 function DraftNotice({
   host,
   state,
@@ -183,7 +191,12 @@ function DraftNotice({
         <Text role="status">{m.dotenv_draftPending()}</Text>
       )}
       {state.dirty && state.status === "unavailable" && (
-        <Text role="status">{m.dotenv_draftUnavailable()}</Text>
+        <>
+          <Text role="status">{m.dotenv_draftUnavailable()}</Text>
+          <Button variant="outline" disabled={state.busy} onClick={() => void state.retryRetain()}>
+            {m.dotenv_retryRetain()}
+          </Button>
+        </>
       )}
       {state.dirty && state.status === "retained" && (
         <Text role="status">{m.dotenv_draftRetained()}</Text>

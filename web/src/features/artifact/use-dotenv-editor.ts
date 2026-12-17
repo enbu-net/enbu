@@ -46,15 +46,14 @@ export function useDotenvEditor(
   onClose: () => void,
 ) {
   const key = JSON.stringify([scope, row.id, row.path]);
-  const { status: auth } = useSession();
+  const { status: auth, refresh } = useSession();
   const desktop = useDesktopDraft(key);
   const owner = host === "vscode" ? dotenvDraftOwner(auth) : undefined;
   const query = useQuery(key, async () => {
     // Check that the local backend can still read the selected file before
     // asking either in-memory store for a draft.
     const current = await load(row);
-    const raw = owner ? await exchangeDotenvDraft(owner, key) : undefined;
-    const recovered = desktop?.read() ?? (typeof raw === "string" ? recoverDraft(raw) : undefined);
+    const recovered = desktop?.read() ?? (await readVsCodeDraft(owner, key));
     return { draft: recovered ?? startDraft(current), recovered: !!recovered };
   });
   const action = useAction();
@@ -92,9 +91,10 @@ export function useDotenvEditor(
   }
 
   async function clearDraft() {
+    sequence.current++;
     desktop?.clear(entries);
     if (owner && (await exchangeDotenvDraft(owner, key, "")) !== true) {
-      throw createAppError("internal");
+      throw createAppError("unavailable", { draftAccess: "retry" });
     }
   }
 
@@ -111,6 +111,14 @@ export function useDotenvEditor(
     status: status ?? (query.data?.recovered ? "retained" : undefined),
     recovered: query.data?.recovered === true,
     reload: query.reload,
+    retryRetain: async () => {
+      if (!owner || !original || !dirty) return;
+      const generation = ++sequence.current;
+      setStatus("pending");
+      await refresh({ force: true });
+      if (sequence.current !== generation) return;
+      await retain(owner, JSON.stringify({ revision: original.revision, entries }), generation);
+    },
     add: () => update([...entries, newDraftRow(entries)]),
     edit: (id: number, value: Partial<DraftEntry>) =>
       update(entries.map((entry) => (entry.id === id ? { ...entry, ...value } : entry))),
@@ -127,4 +135,14 @@ export function useDotenvEditor(
         await clearDraft();
       }),
   };
+}
+
+async function readVsCodeDraft(owner: string | undefined, key: string) {
+  if (host !== "vscode") return undefined;
+  if (!owner) throw createAppError("unavailable", { draftAccess: "retry" });
+  const raw = await exchangeDotenvDraft(owner, key);
+  if (raw === "") return undefined; // Confirmed absence, never a failed lookup.
+  const recovered = typeof raw === "string" ? recoverDraft(raw) : undefined;
+  if (!recovered) throw createAppError("unavailable", { draftAccess: "retry" });
+  return recovered;
 }
