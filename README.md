@@ -90,9 +90,14 @@ Track an existing .env file with **Use .env key-by-key merging** enabled, then c
 and remove entries of files up to 64 KiB. **Save a local copy** writes the result
 to a new private file beside the original, which Git ignores, and changes neither
 the working file nor what **Send changes** sends. Compare the copy, apply it
-yourself, and delete it afterwards: it holds plaintext values. If the working file
-changed since you opened it, keep the editor open and note the edits securely
-before discarding the draft. Reopen the file and reapply those edits.
+yourself, and delete it afterwards: it holds plaintext values.
+
+If the working file changes while you are editing, choose **Save a local copy**
+first. If enbu detects a conflict, it keeps your draft and does not create a
+copy. Choose **Compare with the current file**, decide what to keep for each
+difference, then select **Update draft**. This step does not write a file.
+If you want a copy of the updated draft, choose **Save a local copy** again.
+
 For a remote-only file, **Save to this device** first. Files tracked as opaque
 retain their existing mode and are not converted automatically.
 

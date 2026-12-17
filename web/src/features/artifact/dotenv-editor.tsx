@@ -8,6 +8,7 @@ import type { DisplayError } from "../../lib/app-error";
 import { useHost } from "../../lib/use-host";
 import { m } from "../../paraglide/messages";
 import type { DraftEntry } from "./dotenv-draft";
+import { DotenvReview } from "./dotenv-review";
 import { useDotenvEditor, useDotenvGuard } from "./use-dotenv-editor";
 import type { ArtifactsView } from "./use-artifacts";
 
@@ -64,6 +65,7 @@ function DotenvEditor({
   const state = useDotenvEditor(row, scope, load, save, onClose);
   const close = () => void state.close();
   const [confirm, setConfirm] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   return (
     <ModalDialog
       labelledBy={title}
@@ -81,30 +83,30 @@ function DotenvEditor({
         {state.error && <DotenvErrorNotice error={state.error} />}
         {state.saved === undefined && <DraftNotice host={host} state={state} />}
         {state.saved !== undefined && (
-          <>
-            <Text role="status">
-              {state.saved.path
-                ? m.dotenv_copyWritten({ path: state.saved.path })
-                : m.dotenv_noChanges()}
-            </Text>
-            {state.saved.temporary && (
-              <Text role="alert">{m.dotenv_cleanupRequired({ path: state.saved.temporary })}</Text>
-            )}
-            <Button onClick={close} disabled={state.saving}>
-              {m.dotenv_done()}
-            </Button>
-          </>
+          <SavedNotice result={state.saved} busy={state.saving} close={close} />
         )}
         {state.loading && <Text role="status">{m.common_loading()}</Text>}
-        {!state.loaded && state.error && (
-          <Button onClick={() => void state.reload()}>{m.common_retry()}</Button>
+        {state.canRetry && (
+          <Button disabled={state.loading} onClick={() => void state.reload()}>
+            {m.common_retry()}
+          </Button>
         )}
         {!state.loaded && (
           <Button variant="outline" onClick={close}>
             {m.artifact_cancel()}
           </Button>
         )}
-        {state.loaded && state.saved === undefined && (
+        {reviewing && state.review && (
+          <DotenvReview
+            {...state.review}
+            onBack={() => setReviewing(false)}
+            onResolve={(entries) => {
+              state.resolve(entries);
+              setReviewing(false);
+            }}
+          />
+        )}
+        {state.loaded && state.saved === undefined && !reviewing && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -112,6 +114,13 @@ function DotenvEditor({
             }}
           >
             <VStack alignItems="stretch" gap="3">
+              {state.changed &&
+                !confirm &&
+                (state.review ? (
+                  <Button onClick={() => setReviewing(true)}>{m.dotenv_compare()}</Button>
+                ) : (
+                  <Text role="alert">{m.error_dotenv_invalid()}</Text>
+                ))}
               {state.entries.map((item, index) => (
                 <EditVariable
                   key={item.id}
@@ -155,6 +164,30 @@ function DotenvEditor({
         )}
       </VStack>
     </ModalDialog>
+  );
+}
+
+function SavedNotice({
+  result,
+  busy,
+  close,
+}: {
+  result: DotenvSaveResult;
+  busy: boolean;
+  close: () => void;
+}) {
+  return (
+    <>
+      <Text role="status">
+        {result.path ? m.dotenv_copyWritten({ path: result.path }) : m.dotenv_noChanges()}
+      </Text>
+      {result.temporary && (
+        <Text role="alert">{m.dotenv_cleanupRequired({ path: result.temporary })}</Text>
+      )}
+      <Button onClick={close} disabled={busy}>
+        {m.dotenv_done()}
+      </Button>
+    </>
   );
 }
 
