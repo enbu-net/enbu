@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
@@ -43,6 +44,7 @@ type Service struct {
 	accounts   accountStore
 	updater    AppUpdater
 	updateMu   sync.Mutex
+	dotenvOpen atomic.Bool
 	AppVersion string
 }
 

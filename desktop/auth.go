@@ -18,6 +18,9 @@ type AuthStatus struct {
 	Authenticated       bool   `json:"authenticated"`
 	WorkspaceConfigured bool   `json:"workspace_configured"`
 	Username            string `json:"username,omitempty"`
+	// GitHubAuthUnknown is set when a local workspace can continue despite
+	// an auth lookup failure. It must not be treated as confirmed logout.
+	GitHubAuthUnknown bool `json:"github_auth_unknown,omitempty"`
 	// Accounts are the signed-in GitHub logins, the most recent sign-in last;
 	// Username is the one in use. GITHUB_TOKEN is not among them.
 	Accounts []string  `json:"accounts,omitempty"`
@@ -75,10 +78,14 @@ func (s *Service) GetAuthStatus() (_ AuthStatus, err error) {
 		return status, nil
 	}
 	_, username, err := s.app.TokenProvider()
-	if apperr.Is(err, apperr.CodeNotAuthenticated) || (err != nil && status.WorkspaceConfigured) {
+	if apperr.Is(err, apperr.CodeNotAuthenticated) {
 		return status, nil
 	}
 	if err != nil {
+		if status.WorkspaceConfigured {
+			status.GitHubAuthUnknown = true
+			return status, nil
+		}
 		return AuthStatus{}, err
 	}
 	status.Authenticated = true
