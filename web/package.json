@@ -33,7 +33,7 @@
   "devDependencies": {
     "@antithesishq/bombadil": "0.8.1",
     "@inlang/paraglide-js": "3.2.2",
-    "@inlang/plugin-message-format": "4.6.2",
+    "@inlang/plugin-message-format": "4.6.4",
     "@pandacss/dev": "2.5.0",
     "@pandacss/preset-base": "2.5.0",
     "@tanstack/router-plugin": "1.169.0",
