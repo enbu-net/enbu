@@ -130,6 +130,19 @@ uses that separately verified ID and runs
 enbu member approve request.json DEVICE
 ```
 
+To grant access only to the active scope, use its `scope` ID from
+`enbu.artifact.json`:
+
+```bash
+enbu member approve request.json DEVICE --scope SCOPE --role viewer
+```
+
+Choose `editor` for read and write access to that scope. This form requires
+the shipped policy already signed by the workspace and an administrator who
+can already read and write the scope. The scope role and its new key are
+applied together; the device never receives a workspace member role. Omitting
+both flags keeps the original workspace member approval.
+
 The new member can now run `enbu pull`. Approval starts a new key epoch
 with the current contents. Grant older history separately with
 `enbu member grant-history DEVICE KEYS`. Use `enbu member remove DEVICE`

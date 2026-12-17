@@ -1,11 +1,13 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"slices"
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
@@ -13,6 +15,37 @@ import (
 // Admit adds the verified device to this unlabelled scope as a member, with
 // current candidates re-encrypted under a fresh epoch.
 func (w *Workspace) Admit(ctx context.Context, manager signing.Signer, identity agefile.Identity, member *Principal) (artifact.Digest, error) {
+	return w.admit(ctx, manager, identity, member, "member", nil)
+}
+
+const (
+	ScopedViewerRole = "viewer"
+	ScopedEditorRole = "editor"
+)
+
+// AdmitScoped adds one scoped binding and the new reader's key in the same
+// Control. A custom policy can attach broader rights to role names, so this
+// form is restricted to the built-in policy. The approving signer must already
+// be a reader; rotate also requires a writer authorized for the change.
+func (w *Workspace) AdmitScoped(ctx context.Context, manager signing.Signer, identity agefile.Identity, member *Principal, scope artifact.ID, role string) (artifact.Digest, error) {
+	if scope != w.epoch.Scope || role != ScopedViewerRole && role != ScopedEditorRole {
+		return artifact.Digest{}, artifact.ErrInvalid
+	}
+	head := w.controls.Head
+	if !bytes.Equal(head.control.Policy, policy.DefaultSource()) {
+		return artifact.Digest{}, artifact.ErrAuthority
+	}
+	author, err := authorID(manager.Public())
+	if err != nil {
+		return artifact.Digest{}, err
+	}
+	if !head.decision.Allowed(deviceName(author), policy.EnvRead, policy.Target{Env: scopeName(scope)}) {
+		return artifact.Digest{}, artifact.ErrAuthority
+	}
+	return w.admit(ctx, manager, identity, member, role, &scope)
+}
+
+func (w *Workspace) admit(ctx context.Context, manager signing.Signer, identity agefile.Identity, member *Principal, role string, scope *artifact.ID) (artifact.Digest, error) {
 	next, err := w.nextControl()
 	if err != nil {
 		return artifact.Digest{}, err
@@ -22,7 +55,7 @@ func (w *Workspace) Admit(ctx context.Context, manager signing.Signer, identity 
 	}
 	next.Members = append(next.Members, *member)
 	slices.SortFunc(next.Members, func(a, b Principal) int { return artifact.CompareDigest(a.Device, b.Device) })
-	next.Bindings = append(next.Bindings, Binding{Device: member.Device, Role: "member"})
+	next.Bindings = append(next.Bindings, Binding{Device: member.Device, Role: role, Scope: scope})
 	slices.SortFunc(next.Bindings, compareBinding)
 	return w.rotate(ctx, manager, identity, next, nil)
 }

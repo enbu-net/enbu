@@ -73,6 +73,15 @@ func (a *App) ArtifactEnroll(ctx context.Context, where ArtifactLocation) (resul
 // expected device ID via a trusted channel.
 func (a *App) ArtifactAdmit(ctx context.Context, where ArtifactLocation, request []byte, expected artifact.Digest) (result artifact.Digest, err error) {
 	defer normalizeError(&err)
+	return a.artifactAdmit(ctx, where, request, expected, nil)
+}
+
+type scopedAdmission struct {
+	scope artifact.ID
+	role  string
+}
+
+func (a *App) artifactAdmit(ctx context.Context, where ArtifactLocation, request []byte, expected artifact.Digest, scoped *scopedAdmission) (artifact.Digest, error) {
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return artifact.Digest{}, err
@@ -86,8 +95,16 @@ func (a *App) ArtifactAdmit(ctx context.Context, where ArtifactLocation, request
 	if err != nil {
 		return artifact.Digest{}, err
 	}
-	return a.changeControl(ctx, where, s, []artifact.Digest{s.ControlID()}, controlRequest("admit", expected, sha512.Sum384(request)), func() (artifact.Digest, error) {
-		return s.Admit(ctx, s.device.Signer, s.device.Identity, p)
+	digest := sha512.Sum384(request)
+	op := controlRequest("admit", expected, digest)
+	if scoped != nil {
+		op = controlRequest("admit-"+scoped.role, expected, digest, sha512.Sum384(scoped.scope[:]))
+	}
+	return a.changeControl(ctx, where, s, []artifact.Digest{s.ControlID()}, op, func() (artifact.Digest, error) {
+		if scoped == nil {
+			return s.Admit(ctx, s.device.Signer, s.device.Identity, p)
+		}
+		return s.AdmitScoped(ctx, s.device.Signer, s.device.Identity, p, scoped.scope, scoped.role)
 	})
 }
 
