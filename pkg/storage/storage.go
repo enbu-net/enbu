@@ -106,7 +106,7 @@ func RevFromName(prefix, name string) (digest.Digest, bool) {
 		return "", false
 	}
 	d := digest.NewDigestFromEncoded(Algorithm, h)
-	if d.Validate() != nil {
+	if !IsDigest(d) {
 		return "", false
 	}
 	return d, true

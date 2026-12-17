@@ -1,4 +1,5 @@
 import { Box, Flex, VStack } from "styled-system/jsx";
+import { CopyField } from "../../components/copy-field";
 import { ErrorAlert } from "../../components/error-alert";
 import { Button, Heading, Text } from "../../components/ui";
 import { m } from "../../paraglide/messages";
@@ -6,7 +7,7 @@ import { ApproveDevice, RequestAccess } from "./membership";
 import { BranchReview } from "./branch-review";
 import { RecoveryReview } from "./recovery-review";
 import { collisions } from "./review";
-import { useArtifacts } from "./use-artifacts";
+import { useArtifacts, type ArtifactsView } from "./use-artifacts";
 import { ArtifactTrackForm } from "./artifact-track-form";
 import { ArtifactFile } from "./artifact-file";
 import { ArtifactHistory } from "./artifact-history";
@@ -34,6 +35,7 @@ export function Artifacts({ path, selection }: { path: string; selection: string
         )}
       </Flex>
       {view.error && <ErrorAlert error={view.error} />}
+      <ManagementResume view={view} />
       {view.join && <RequestAccess {...view.join} />}
       {view.data && !branches && (
         <ApproveDevice busy={view.busy} inspect={view.inspectEnrollment} admit={view.admit} />
@@ -78,6 +80,27 @@ export function Artifacts({ path, selection }: { path: string; selection: string
       {view.data?.files.map((row) => (
         <ArtifactFile key={row.id} row={row} duplicates={duplicates} view={view} />
       ))}
+    </VStack>
+  );
+}
+
+function ManagementResume({ view }: { view: ArtifactsView }) {
+  const management = view.data?.management;
+  if (!management || view.data?.branches) return null;
+  const { control, published } = management;
+  return (
+    <VStack gap="2" alignItems="stretch">
+      <Text role="status">
+        {published ? m.artifact_managementPublished() : m.artifact_managementPending()}
+      </Text>
+      <CopyField label={m.artifact_managementId()} value={control} />
+      <Button
+        variant="outline"
+        disabled={view.busy}
+        onClick={() => void view.resumeManagement(control)}
+      >
+        {published ? m.artifact_finishManagement() : m.artifact_retryManagement()}
+      </Button>
     </VStack>
   );
 }

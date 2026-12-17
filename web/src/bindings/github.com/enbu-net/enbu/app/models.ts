@@ -248,6 +248,31 @@ export class ArtifactJoinRequest {
     }
 }
 
+export class ArtifactManagement {
+    "control": string;
+    "published": boolean;
+
+    /** Creates a new ArtifactManagement instance. */
+    constructor($$source: Partial<ArtifactManagement> = {}) {
+        if (!("control" in $$source)) {
+            this["control"] = "";
+        }
+        if (!("published" in $$source)) {
+            this["published"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactManagement instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactManagement {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactManagement($$parsedSource as Partial<ArtifactManagement>);
+    }
+}
+
 export class ArtifactRecoveryChange {
     "id": string;
     "name": string;
@@ -378,6 +403,7 @@ export class ArtifactScreen {
     "outbox": number;
     "pending": number;
     "recovery": string[];
+    "management"?: ArtifactManagement | null;
     "branches"?: ArtifactBranch[];
 
     /** Creates a new ArtifactScreen instance. */
@@ -405,6 +431,7 @@ export class ArtifactScreen {
         const $$createField0_0 = $$createType13;
         const $$createField3_0 = $$createType0;
         const $$createField4_0 = $$createType15;
+        const $$createField5_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField0_0($$parsedSource["files"]);
@@ -412,8 +439,11 @@ export class ArtifactScreen {
         if ("recovery" in $$parsedSource) {
             $$parsedSource["recovery"] = $$createField3_0($$parsedSource["recovery"]);
         }
+        if ("management" in $$parsedSource) {
+            $$parsedSource["management"] = $$createField4_0($$parsedSource["management"]);
+        }
         if ("branches" in $$parsedSource) {
-            $$parsedSource["branches"] = $$createField4_0($$parsedSource["branches"]);
+            $$parsedSource["branches"] = $$createField5_0($$parsedSource["branches"]);
         }
         return new ArtifactScreen($$parsedSource as Partial<ArtifactScreen>);
     }
@@ -491,7 +521,7 @@ export class DotenvSnapshot {
      * Creates a new DotenvSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): DotenvSnapshot {
-        const $$createField1_0 = $$createType17;
+        const $$createField1_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("entries" in $$parsedSource) {
             $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
@@ -515,7 +545,9 @@ const $$createType10 = ArtifactCandidateSummary.createFrom;
 const $$createType11 = $Create.Array($$createType10);
 const $$createType12 = ArtifactRow.createFrom;
 const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = ArtifactBranch.createFrom;
-const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = DotenvEntry.createFrom;
+const $$createType14 = ArtifactManagement.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = ArtifactBranch.createFrom;
 const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = DotenvEntry.createFrom;
+const $$createType19 = $Create.Array($$createType18);

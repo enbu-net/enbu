@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/age"
@@ -170,6 +172,9 @@ func (d *controlDraft) verify(ctx context.Context, genesis artifact.Digest, pare
 	}
 	signerControl := c
 	if len(parents) > 0 {
+		if parents[0] == nil {
+			return nil, artifact.ErrAuthority
+		}
 		signerControl = &parents[0].control
 	}
 	author := signerControl.principal(c.Author)
@@ -179,30 +184,63 @@ func (d *controlDraft) verify(ctx context.Context, genesis artifact.Digest, pare
 	if err := signing.Verify(author.signingKey(), signatureDomain, sig.Body, sig.Signature); err != nil {
 		return nil, err
 	}
-	v, err := evaluateControl(ctx, id, c)
-	if err != nil {
-		return nil, err
-	}
-	for i, parent := range parents {
-		if parent.id != c.Parents[i] || parent.Workspace() != c.Workspace {
-			return nil, artifact.ErrAuthority
-		}
-		if err := parent.authorize(ctx, v, author); err != nil {
-			return nil, err
-		}
-	}
-	return v, nil
+	return evaluateControl(ctx, id, c, author, parents)
 }
 
-func evaluateControl(ctx context.Context, id artifact.Digest, c *Control) (*VerifiedControl, error) {
-	roster := c.roster()
+// A child can use an already authenticated module, but its proposed bytes
+// must not reach the compiler until every parent has authorized replacement.
+func (c *Control) approvedPolicy(ctx context.Context, author *Principal, parents []*VerifiedControl) (*policy.Policy, error) {
+	var inherited *policy.Policy
+	for i, parent := range parents {
+		if parent == nil || parent.id != c.Parents[i] || parent.Workspace() != c.Workspace {
+			return nil, artifact.ErrAuthority
+		}
+		p := parent.control.principal(author.Device)
+		if p == nil || !p.signingKey().Equal(author.signingKey()) || p.Recipient != author.Recipient {
+			return nil, artifact.ErrAuthority
+		}
+		if bytes.Equal(c.Policy, parent.control.Policy) {
+			inherited = parent.policy
+			continue
+		}
+		signer := deviceName(author.Device)
+		if !parent.decision.Allowed(signer, policy.PolicyChange, policy.Target{}) {
+			return nil, artifact.ErrAuthority
+		}
+		// AllowChange sees the complete transition in authorize. It may
+		// require a policy replacement to accompany another operation.
+	}
+	if inherited != nil {
+		return inherited, nil
+	}
 	p, err := policy.Compile(ctx, c.Policy)
+	if err != nil {
+		return nil, policyFailure(ctx, err)
+	}
+	return p, nil
+}
+
+// Bad policy data invalidates only that Control. A local interruption or
+// evaluation timeout must still abort loading, not change the selected head.
+func policyFailure(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", artifact.ErrInvalid, err)
+}
+
+func evaluateControl(ctx context.Context, id artifact.Digest, c *Control, author *Principal, parents []*VerifiedControl) (*VerifiedControl, error) {
+	p, err := c.approvedPolicy(ctx, author, parents)
 	if err != nil {
 		return nil, err
 	}
+	roster := c.roster()
 	d, err := p.Evaluate(ctx, roster)
 	if err != nil {
-		return nil, err
+		return nil, policyFailure(ctx, err)
 	}
 	if len(d.Holders(policy.PolicyChange, policy.Target{})) == 0 {
 		return nil, artifact.ErrAuthority
@@ -215,5 +253,11 @@ func evaluateControl(ctx context.Context, id artifact.Digest, c *Control) (*Veri
 			return nil, artifact.ErrAuthority
 		}
 	}
-	return &VerifiedControl{id: id, control: *c, policy: p, decision: d, roster: roster}, nil
+	v := &VerifiedControl{id: id, control: *c, policy: p, decision: d, roster: roster}
+	for _, parent := range parents {
+		if err := parent.authorize(ctx, v, author); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
 }

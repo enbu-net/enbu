@@ -60,6 +60,8 @@ export function useArtifacts(path: string, selection: string) {
     pull: (id: string, file: string) => apply(() => backend.PullArtifact(...args, id, file)),
     resolveCandidate: (item: string, chosen: string, reviewed: string[]) =>
       apply(() => backend.ResolveArtifactCandidate(...args, item, chosen, reviewed)),
+    resumeManagement: (control: string) =>
+      apply(() => backend.RetryArtifactControl(...args, control)),
     resolve: (selected: string, heads: string[]) =>
       apply(() => backend.ResolveArtifactControl(...args, selected, heads)),
     recovery,

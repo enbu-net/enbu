@@ -9,6 +9,7 @@ export {
     ArtifactHistoryList,
     ArtifactHistoryVersion,
     ArtifactJoinRequest,
+    ArtifactManagement,
     ArtifactRecoveryChange,
     ArtifactRecoveryPreview,
     ArtifactRow,

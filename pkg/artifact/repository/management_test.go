@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha512"
 	"encoding/binary"
+	"errors"
 	"slices"
 	"testing"
 
@@ -122,5 +123,28 @@ func TestArtifactThousandMemberControl(t *testing.T) {
 	}
 	if _, err := fetchManagement(ctx, store, storage.ArtifactControl, id); err == nil {
 		t.Fatal("accepted a partial roster")
+	}
+}
+
+// These byte slices exercise framing only: a transport failure must not be
+// mistaken for a conclusive format failure at the addressed digest.
+func TestManagementFrameLengthErrorClassification(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []storage.Kind{storage.ArtifactControl, storage.ArtifactKeys, storage.ArtifactPage} {
+		outsideFormat := make([]byte, artifact.MaxFrameBytes+1)
+		maximum := outsideFormat[:artifact.MaxFrameBytes]
+		if err := checkManagementFrame(maximum, kind, sha512.Sum384(maximum)); err != nil {
+			t.Fatalf("%s: rejected exact frame limit: %v", kind, err)
+		}
+		if err := checkManagementFrame(outsideFormat, kind, sha512.Sum384(outsideFormat)); !errors.Is(err, artifact.ErrInvalid) || !skippableControl(err) {
+			t.Fatalf("%s: expected definitive format failure: %v", kind, err)
+		}
+		if err := checkManagementFrame(outsideFormat, kind, sha512.Sum384(maximum)); !errors.Is(err, storage.ErrCorrupt) || skippableControl(err) {
+			t.Fatalf("%s: expected hard integrity failure: %v", kind, err)
+		}
+		outsideTransport := make([]byte, int(kind.HeadLimit())+1)
+		if err := checkManagementFrame(outsideTransport, kind, sha512.Sum384(outsideTransport)); !errors.Is(err, storage.ErrTooLarge) || skippableControl(err) {
+			t.Fatalf("%s: expected hard limit failure: %v", kind, err)
+		}
 	}
 }

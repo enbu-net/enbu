@@ -181,6 +181,7 @@ export const mockBackend: Backend = {
   async PreviewArtifactRecovery() {
     throw createAppError("conflict");
   },
+  async RetryArtifactControl() {},
   async RecoverArtifact() {
     throw createAppError("conflict");
   },

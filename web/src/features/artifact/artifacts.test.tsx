@@ -36,6 +36,27 @@ it("saves only the selected path and refreshes the same repository", async () =>
   expect(backend.PushArtifacts).not.toHaveBeenCalled();
 });
 
+it.each([false, true])(
+  "requires explicit retry for a saved change (published=%s)",
+  async (published) => {
+    const empty = { files: [], pending: 0, outbox: 0, recovery: [] };
+    const control = "a".repeat(96);
+    vi.mocked(backend.GetArtifacts)
+      .mockResolvedValueOnce({ ...empty, management: { control, published } })
+      .mockResolvedValue(empty);
+
+    await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+    const label = published ? m.artifact_finishManagement() : m.artifact_retryManagement();
+    const notice = published ? m.artifact_managementPublished() : m.artifact_managementPending();
+    expect(container.textContent).toContain(notice);
+    expect(container.textContent).toContain(control);
+    expect(backend.RetryArtifactControl).not.toHaveBeenCalled();
+    await click(queryButton(label));
+    expect(backend.RetryArtifactControl).toHaveBeenCalledExactlyOnceWith("/repo", "shown", control);
+    expect(queryButton(label)).toBeNull();
+  },
+);
+
 function fork(...ids: string[]) {
   return {
     files: [],

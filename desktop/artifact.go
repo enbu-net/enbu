@@ -43,6 +43,12 @@ func (s *Service) RecoverArtifact(path, selection, commit string) error {
 	return s.withRepo(s.onArtifact(path, selection, func(a *app.App, l app.ArtifactLocation) error { return a.RecoverArtifactCommit(s.context(), l, commit) }))
 }
 
+func (s *Service) RetryArtifactControl(path, selection, control string) error {
+	return s.withRepo(s.onArtifact(path, selection, func(a *app.App, l app.ArtifactLocation) error {
+		return a.RetryArtifactControl(s.context(), l, control)
+	}))
+}
+
 func (s *Service) ResolveArtifactControl(path, selection, chosen string, reviewed []string) error {
 	return s.withRepo(s.onArtifact(path, selection, func(a *app.App, l app.ArtifactLocation) error {
 		return a.ResolveArtifactBranches(s.context(), l, chosen, reviewed)

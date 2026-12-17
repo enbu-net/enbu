@@ -64,8 +64,8 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > artifact.MaxFrameBytes || sha512.Sum384(raw) != id {
-		return nil, artifact.ErrInvalid
+	if err := checkManagementFrame(raw, kind, id); err != nil {
+		return nil, err
 	}
 	// Both encodings are two-element arrays. Only a table starts with a uint.
 	if len(raw) < 2 || raw[0] != 0x82 || raw[1]>>5 != 0 {
@@ -94,11 +94,54 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 		if err != nil {
 			return nil, err
 		}
-		if len(page) != min(artifact.MaxFrameBytes, table.Size-len(result)) || sha512.Sum384(page) != ref {
+		if err := checkManagementFrame(page, storage.ArtifactPage, ref); err != nil {
+			return nil, err
+		}
+		if len(page) != min(artifact.MaxFrameBytes, table.Size-len(result)) {
 			return nil, artifact.ErrInvalid
 		}
 		result = append(result, page...)
 	}
 	reads.remember(key, result)
 	return result, nil
+}
+
+// VerifyStagedControl checks an unpublished management draft against the
+// current, verified parents before retrying its publication.
+func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Store, current *Controls, scope artifact.ID, root, author artifact.Digest) error {
+	frame, err := fetchManagement(ctx, stage, storage.ArtifactControl, root)
+	if err != nil {
+		return err
+	}
+	draft, err := parseControl(frame, root)
+	if err != nil {
+		return err
+	}
+	if draft.body.Author != author {
+		return artifact.ErrAuthority
+	}
+	if !slices.Equal(draft.body.Parents, current.Heads()) {
+		return artifact.ErrControlFork
+	}
+	parents, err := current.mutationParents(scope, &draft.body)
+	if err != nil {
+		return err
+	}
+	_, err = draft.verify(ctx, r.Genesis, parents)
+	return err
+}
+
+// Transport failures do not establish what the addressed bytes contain.
+// Once the digest matches, a format violation only invalidates this record.
+func checkManagementFrame(raw []byte, kind storage.Kind, id artifact.Digest) error {
+	if int64(len(raw)) > kind.HeadLimit() {
+		return storage.ErrTooLarge
+	}
+	if sha512.Sum384(raw) != id {
+		return storage.ErrCorrupt
+	}
+	if len(raw) > artifact.MaxFrameBytes {
+		return artifact.ErrInvalid
+	}
+	return nil
 }

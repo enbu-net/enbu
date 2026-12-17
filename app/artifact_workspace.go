@@ -255,7 +255,7 @@ func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result
 		return ArtifactQuery{}, err
 	}
 	var management string
-	if op := s.pin.Management; op != nil {
+	if op := s.pin.Management; op != nil && op.Selection == where.Selection() {
 		management = hex.EncodeToString(op.Root[:])
 	}
 	return ArtifactQuery{Management: management, Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]), Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]), Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending)}, nil

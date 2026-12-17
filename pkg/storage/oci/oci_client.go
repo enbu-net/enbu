@@ -75,6 +75,7 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transpor
 	r.Client = &auth.Client{Client: &http.Client{Transport: retry.NewTransport(transport)}, Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP
 	r.TagListPageSize = tagListPageSize
+	r.TagListMaxPages = tagListMaxPages
 	return ociStore{repo: r}, nil
 }
 
