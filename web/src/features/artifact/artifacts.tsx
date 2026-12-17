@@ -86,21 +86,29 @@ export function Artifacts({ path, selection }: { path: string; selection: string
 
 function ManagementResume({ view }: { view: ArtifactsView }) {
   const management = view.data?.management;
-  if (!management || view.data?.branches) return null;
-  const { control, published } = management;
+  if (!management) return null;
+  const { control, state } = management;
+  const published = state === "published";
+  const canResume = published || state === "retryable";
   return (
     <VStack gap="2" alignItems="stretch">
       <Text role="status">
-        {published ? m.artifact_managementPublished() : m.artifact_managementPending()}
+        {published
+          ? m.artifact_managementPublished()
+          : canResume
+            ? m.artifact_managementPending()
+            : m.artifact_managementStale()}
       </Text>
       <CopyField label={m.artifact_managementId()} value={control} />
-      <Button
-        variant="outline"
-        disabled={view.busy}
-        onClick={() => void view.resumeManagement(control)}
-      >
-        {published ? m.artifact_finishManagement() : m.artifact_retryManagement()}
-      </Button>
+      {canResume && (
+        <Button
+          variant="outline"
+          disabled={view.busy}
+          onClick={() => void view.resumeManagement(control)}
+        >
+          {published ? m.artifact_finishManagement() : m.artifact_retryManagement()}
+        </Button>
+      )}
     </VStack>
   );
 }

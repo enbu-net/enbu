@@ -250,15 +250,15 @@ export class ArtifactJoinRequest {
 
 export class ArtifactManagement {
     "control": string;
-    "published": boolean;
+    "state": string;
 
     /** Creates a new ArtifactManagement instance. */
     constructor($$source: Partial<ArtifactManagement> = {}) {
         if (!("control" in $$source)) {
             this["control"] = "";
         }
-        if (!("published" in $$source)) {
-            this["published"] = false;
+        if (!("state" in $$source)) {
+            this["state"] = "";
         }
 
         Object.assign(this, $$source);

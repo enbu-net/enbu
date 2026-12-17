@@ -62,8 +62,8 @@ type ArtifactPanel struct {
 }
 
 type ArtifactManagement struct {
-	Control   string `json:"control"`
-	Published bool   `json:"published"`
+	Control string `json:"control"`
+	State   string `json:"state"`
 }
 type ArtifactRow struct {
 	Candidates []ArtifactCandidateSummary `json:"candidates"`
@@ -81,9 +81,9 @@ func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result Art
 	if err != nil {
 		return ArtifactPanel{}, err
 	}
-	result = ArtifactPanel{Outbox: len(q.Outbox), Pending: len(q.Pending), Recovery: q.Recovery, Files: []ArtifactRow{}}
-	if q.Management != "" {
-		result.Management = &ArtifactManagement{Control: q.Management, Published: q.Management == q.Control}
+	result = ArtifactPanel{
+		Outbox: len(q.Outbox), Pending: len(q.Pending), Recovery: q.Recovery,
+		Files: []ArtifactRow{}, Management: q.management,
 	}
 	rows := map[string]int{}
 	for i := range q.Files {

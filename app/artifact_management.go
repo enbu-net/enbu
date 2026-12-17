@@ -26,6 +26,31 @@ type controlAttempt struct {
 	Objects   []controlObject
 }
 
+const (
+	managementRetryable = "retryable"
+	managementPublished = "published"
+	managementStale     = "stale"
+)
+
+// classifyManagement compares the saved parents with the current verified
+// heads. Both lists are supplied in canonical order.
+func classifyManagement(attempt *controlAttempt, heads []artifact.Digest) string {
+	if len(heads) == 1 && heads[0] == attempt.Root {
+		return managementPublished
+	}
+	if len(heads) != 0 && slices.Equal(attempt.Parents, heads) {
+		return managementRetryable
+	}
+	return managementStale
+}
+
+func artifactManagementStatus(attempt *controlAttempt, selection string, heads []artifact.Digest) *ArtifactManagement {
+	if attempt == nil || attempt.Selection != selection {
+		return nil
+	}
+	return &ArtifactManagement{Control: hex.EncodeToString(attempt.Root[:]), State: classifyManagement(attempt, heads)}
+}
+
 type controlObject struct {
 	Kind storage.Kind
 	Rev  digest.Digest
@@ -164,11 +189,18 @@ func (a *App) resumeControlAttempt(ctx context.Context, l ArtifactLocation, s *a
 		return err
 	}
 	attempt, heads := s.pin.Management, graph.Heads()
+	state := classifyManagement(attempt, heads)
+	if state == managementStale {
+		if len(heads) > 1 {
+			return artifact.ErrControlFork
+		}
+		return artifact.ErrConflict
+	}
 	author, err := repository.DeviceAddress(s.device.Signer.Public())
 	if err != nil {
 		return err
 	}
-	if len(heads) == 1 && heads[0] == attempt.Root {
+	if state == managementPublished {
 		published, err := graph.Branch(attempt.Root)
 		if err != nil {
 			return err
@@ -177,9 +209,6 @@ func (a *App) resumeControlAttempt(ctx context.Context, l ArtifactLocation, s *a
 			return artifact.ErrAuthority
 		}
 		return a.acceptControl(ctx, l, s, attempt.Root)
-	}
-	if !slices.Equal(attempt.Parents, heads) {
-		return artifact.ErrControlFork
 	}
 	if !draftName(attempt.Draft) || len(attempt.Objects) == 0 {
 		return artifact.ErrInvalid

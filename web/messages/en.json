@@ -217,6 +217,7 @@
   "artifact_wait": "Copy the entire request. Once the administrator approves it, select Refresh.",
   "artifact_managementPending": "A workspace change is saved on this device. Retrying uses only that change.",
   "artifact_managementPublished": "The saved workspace change is already published. Finish confirming it on this device.",
+  "artifact_managementStale": "The workspace changed after this operation was saved. It can’t be retried. Review the current workspace before starting a new change.",
   "artifact_managementId": "Saved change ID",
   "artifact_retryManagement": "Retry saved change",
   "artifact_finishManagement": "Finish confirming saved change",

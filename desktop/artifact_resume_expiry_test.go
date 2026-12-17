@@ -97,8 +97,12 @@ func (s *interruptedAdmission) checkExpiredRetry(t *testing.T, published bool) {
 	if err := s.admin.AdmitArtifact(s.path, s.selected, req.Request, req.Device); !apperr.Is(err, apperr.CodeEnrollmentExpired) {
 		t.Fatalf("approval no longer rejects expiry: %v", err)
 	}
+	state := "retryable"
+	if published {
+		state = "published"
+	}
 	status, err := s.admin.GetArtifacts(s.path, s.selected)
-	if err != nil || status.Management == nil || status.Management.Published != published {
+	if err != nil || status.Management == nil || status.Management.State != state {
 		t.Fatalf("missing or incorrect management status: %+v, %v", status.Management, err)
 	}
 	id := status.Management.Control
@@ -124,4 +128,49 @@ func (s *interruptedAdmission) checkExpiredRetry(t *testing.T, published bool) {
 	if _, err := s.peer.GetArtifacts(s.path, s.selected); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestStagedAdmissionDoesNotRetryAcrossNewSoleHead(t *testing.T) {
+	t.Parallel()
+	s := interruptAdmission(t, false)
+	before, err := s.admin.GetArtifacts(s.path, s.selected)
+	if err != nil || before.Management == nil || before.Management.State != "retryable" {
+		t.Fatalf("missing staged admission to review: %v", err)
+	}
+	s.advanceFromAnotherInstallation(t)
+	heads, err := s.admin.app.ArtifactBranches(t.Context(), s.location)
+	if err != nil || len(heads) != 1 || heads[0].Head == s.location.Genesis || heads[0].Head == before.Management.Control {
+		t.Fatalf("expected a new sole head distinct from the saved draft: %v", err)
+	}
+	after, err := s.admin.GetArtifacts(s.path, s.selected)
+	if err != nil || after.Management == nil || after.Management.Control != before.Management.Control || after.Management.State != "stale" {
+		t.Fatalf("expected the saved draft to remain visible: %v", err)
+	}
+	if err := s.admin.RetryArtifactControl(s.path, s.selected, after.Management.Control); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("superseded draft with only one current head was misclassified: %v", err)
+	}
+	if s.sent != 0 {
+		t.Fatalf("looking at or retrying the superseded draft sent %d objects", s.sent)
+	}
+}
+
+func (s *interruptedAdmission) advanceFromAnotherInstallation(t *testing.T) {
+	t.Helper()
+	// A separate local installation of the same authorized administrator
+	// has no pending local operation, but uses the same verified workspace.
+	otherApp, joinerApp := newTestApp(t), newTestApp(t)
+	otherApp.Identities = s.admin.app.Identities
+	otherApp.Runtime.Clock = s.admin.app.Runtime.Clock
+	joinerApp.Runtime.Clock = otherApp.Runtime.Clock
+	otherApp.Storage, joinerApp.Storage = s.admin.app.Storage, s.admin.app.Storage
+	other, joiner := NewService(otherApp), NewService(joinerApp)
+	other.repoPath, joiner.repoPath = s.path, s.path
+	request, err := joiner.EnrollArtifact(s.path, s.selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.AdmitArtifact(s.path, s.selected, request.Request, request.Device); err != nil {
+		t.Fatal(err)
+	}
+	s.sent = 0
 }

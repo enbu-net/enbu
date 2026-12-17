@@ -22,7 +22,7 @@ func (a *App) ArtifactScreen(ctx context.Context, l ArtifactLocation) (screen Ar
 	if !errors.Is(err, artifact.ErrControlFork) {
 		return screen, err
 	}
-	branches, err := a.ArtifactBranches(ctx, l)
+	branches, management, err := a.artifactBranchStatus(ctx, l)
 	if err != nil {
 		return ArtifactScreen{}, err
 	}
@@ -31,7 +31,7 @@ func (a *App) ArtifactScreen(ctx context.Context, l ArtifactLocation) (screen Ar
 		screen.ArtifactPanel, err = a.ArtifactPanel(ctx, l)
 		return screen, err
 	}
-	screen.ArtifactPanel = ArtifactPanel{Files: []ArtifactRow{}, Recovery: []string{}}
+	screen.ArtifactPanel = ArtifactPanel{Files: []ArtifactRow{}, Recovery: []string{}, Management: management}
 	for i := range branches {
 		if branches[i].Grants == nil {
 			branches[i].Grants = []string{}
