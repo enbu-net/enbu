@@ -14,8 +14,9 @@ import (
 
 // Protocol is the bridge protocol version. Both sides must speak the same
 // one; there is no compatibility layer, so the person installs the same enbu
-// in Windows and in WSL.
-const Protocol = 3
+// in Windows and in WSL. Version 4 distinguishes an absent device record
+// from missing keys for an existing record.
+const Protocol = 4
 
 // The wire format is a stream of JSON objects in each direction: one request,
 // then its response. The WSL side sends "hello" first.
@@ -110,6 +111,7 @@ type githubAuthParams struct {
 type wireError struct {
 	Message           string      `json:"message"`
 	NotExist          bool        `json:"not_exist,omitempty"`
+	Uninitialized     bool        `json:"uninitialized,omitempty"`
 	Unavailable       bool        `json:"unavailable,omitempty"`
 	Reason            string      `json:"reason,omitempty"`
 	Locked            bool        `json:"locked,omitempty"`
@@ -122,6 +124,7 @@ func encodeError(err error) *wireError {
 	w := &wireError{
 		Message:           err.Error(),
 		NotExist:          errors.Is(err, fs.ErrNotExist),
+		Uninitialized:     errors.Is(err, identity.ErrUninitialized),
 		Locked:            errors.Is(err, keystore.ErrLocked),
 		NoKeyring:         errors.Is(err, keystore.ErrNoKeyring),
 		IncorrectIdentity: errors.Is(err, age.ErrIncorrectIdentity),
@@ -153,7 +156,7 @@ func (w *wireError) decode() error {
 	for _, c := range []struct {
 		set bool
 		err error
-	}{{w.NotExist, fs.ErrNotExist}, {w.Locked, keystore.ErrLocked}, {w.NoKeyring, keystore.ErrNoKeyring}} {
+	}{{w.NotExist, fs.ErrNotExist}, {w.Uninitialized, identity.ErrUninitialized}, {w.Locked, keystore.ErrLocked}, {w.NoKeyring, keystore.ErrNoKeyring}} {
 		if c.set {
 			base.causes = append(base.causes, c.err)
 		}

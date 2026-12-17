@@ -27,6 +27,8 @@ export type Session = {
    * repository".
    */
   error: DisplayError | null;
+  /** A retained repository is not authoritative when its refresh failed. */
+  repoError: DisplayError | null;
   /** The selected repository, without a path when none is; null until it has been loaded. */
   repo: RepoInfo | null;
   refresh: (options?: AuthRefreshOptions) => Promise<void> | undefined;
@@ -41,6 +43,7 @@ export const SessionContext = createContext<Session>({
   status: null,
   loading: true,
   error: null,
+  repoError: null,
   repo: null,
   refresh: async () => {},
   setRepo: () => {},
@@ -57,7 +60,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const { status, error: statusError } = useSyncExternalStore(auth.subscribe, auth.getSnapshot);
   const repoQuery = useQuery("repo", () => backend.GetRepoStatus());
   const repo = repoQuery.data ?? null;
-  const error = statusError ?? repoQuery.error;
+  const { error: repoError } = repoQuery;
+  const error = statusError ?? repoError;
   const { reload: reloadRepo, setData: setRepoState } = repoQuery;
 
   const { refresh } = auth;
@@ -82,13 +86,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       status: status ?? null,
       loading: error === null && (status === undefined || repo === null),
       error,
+      repoError,
       repo,
       refresh,
       setRepo,
       reloadRepo,
       reloadAll,
     }),
-    [status, error, repo, refresh, setRepo, reloadRepo, reloadAll],
+    [status, error, repoError, repo, refresh, setRepo, reloadRepo, reloadAll],
   );
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }

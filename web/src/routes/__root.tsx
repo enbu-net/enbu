@@ -22,7 +22,7 @@ function RootWithProviders() {
 }
 
 function RootLayout() {
-  const { loading } = useSession();
+  const { loading, repo } = useSession();
   const navigate = useNavigate();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const settingsOpen = path === "/settings" || path === "/add-account";
@@ -91,7 +91,8 @@ function RootLayout() {
         </styled.span>
       </styled.header>
       <Flex minH="calc(100vh - 72px)">
-        {!loading && (
+        {/* Folder navigation is independent of a selected folder's sign-in refresh. */}
+        {(repo !== null || !loading) && (
           <Sidebar
             settingsOpen={settingsOpen}
             onOpenSettings={() => void navigate({ to: "/settings" })}

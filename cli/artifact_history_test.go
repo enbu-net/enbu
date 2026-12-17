@@ -13,6 +13,7 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -149,6 +150,7 @@ func TestArtifactHistoryRespectsEpochGrantsAndPruning(t *testing.T) {
 	}
 	invokeHistoryTest(t, owner, artifactPushCommand, id, file, "--base", old)
 	current := historyStatus(t, owner).Artifacts[0].Candidates[0].Commit
+	cachedOwner := warmHistoryPreview(t, owner)
 	peerDevice := historyTestAdmit(t, owner, peer, loc)
 	peer.Storage = metadataOnlyStore(store)
 	rows := readHistoryTest(t, peer, id).Versions
@@ -167,11 +169,13 @@ func TestArtifactHistoryRespectsEpochGrantsAndPruning(t *testing.T) {
 		t.Fatal(err)
 	}
 	invokeHistoryTest(t, owner, "history", "prune", hex.EncodeToString(control[:]))
-	rows = readHistoryTest(t, peer, id).Versions
-	if len(rows) != 1 {
-		t.Fatal("pruned version appeared as available", rows)
+	for _, device := range []*app.App{peer, cachedOwner} {
+		rows = readHistoryTest(t, device, id).Versions
+		if len(rows) != 1 {
+			t.Fatal("pruned version appeared as available", rows)
+		}
+		checkHistoryRow(t, rows, app.ArtifactHistoryVersion{Commit: current, Name: ".env", Export: "current", Current: true})
 	}
-	checkHistoryRow(t, rows, app.ArtifactHistoryVersion{Commit: current, Name: ".env", Export: "current", Current: true})
 	// A superseded checkpoint copy is not an exportable archived edit.
 	if err := os.WriteFile(file, []byte("EXAMPLE=latest\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -202,4 +206,37 @@ func historyTestAdmit(t *testing.T, owner, peer *app.App, loc app.ArtifactLocati
 		t.Fatal(err)
 	}
 	return req.Device
+}
+
+// Use the same legitimate identity with a separate, cold local data
+// directory, so the first preview cannot satisfy itself from a pinned replica.
+func warmHistoryPreview(t *testing.T, owner *app.App) *app.App {
+	t.Helper()
+	cached := newHistoryTestApp(t, owner.Storage)
+	cached.Identities = owner.Identities
+	cached.RepositoryDir = owner.RepositoryDir
+	historyStatus(t, cached)
+	cached.Storage = storagetest.Wrap(owner.Storage, storagetest.Hooks{
+		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, rev digest.Digest) ([]byte, error) {
+			if kind == storage.ArtifactCommit || kind == storage.ArtifactChanges {
+				return nil, errors.New("preview must use warmed metadata")
+			}
+			return next.FetchHead(ctx, kind, rev)
+		},
+	})
+	historyStatus(t, cached) // Older Commit headers and Changes must both be cached.
+	cached.Storage = owner.Storage
+	return cached
+}
+
+func TestArtifactHistoryListRejectsMalformedIDAsInvalidArgument(t *testing.T) {
+	t.Parallel()
+	a := newHistoryTestApp(t, storagetest.NewMemory())
+	invokeHistoryTest(t, a, "init", "s3://history-malformed")
+	for _, id := range []string{"zz", strings.Repeat("A", 32), strings.Repeat("1", 31)} {
+		_, _, err := run(t, a, "", "history", "list", id)
+		if !apperr.Is(err, apperr.CodeInvalidArgument) {
+			t.Fatalf("%q: want invalid_argument, got %v (code %q)", id, err, apperr.CodeOf(err))
+		}
+	}
 }

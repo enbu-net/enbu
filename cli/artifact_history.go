@@ -45,7 +45,7 @@ func (c *artifactCLI) prune(cmd *cobra.Command, args []string) error {
 func (c *artifactCLI) listHistory(cmd *cobra.Command, args []string) error {
 	var id artifact.ID
 	if err := parseArtifactHex(id[:], args[0]); err != nil {
-		return err
+		return invalidArgument("ID must be the file ID shown by enbu status (lowercase hexadecimal)", err)
 	}
 	loc, err := c.location()
 	if err != nil {

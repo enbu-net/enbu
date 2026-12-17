@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -276,3 +278,45 @@ func TestClientIDDefaultsToEnbuAndHonorsOverride(t *testing.T) {
 		t.Fatalf("overridden client ID = %q", got)
 	}
 }
+
+// A GitHub that cannot be reached must say so, so the sign-in screen can ask
+// the person to check the connection instead of showing an unexpected error.
+func TestDeviceLoginReportsUnreachableGitHub(t *testing.T) {
+	t.Parallel()
+	unreachable := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	})}
+	client := &deviceFlowClient{
+		clock:         clock.New(),
+		deviceCodeURL: "https://github.invalid/login/device/code",
+		tokenURL:      "https://github.invalid/login/oauth/access_token",
+		http:          unreachable,
+	}
+	_, err := client.login(t.Context(), "client-id", func(DeviceAuthorization) error { return nil })
+	if !apperr.Is(err, apperr.CodeNetworkUnreachable) {
+		t.Fatalf("error = %v, want code %q", err, apperr.CodeNetworkUnreachable)
+	}
+}
+
+// A sign-in the person cancelled stays a cancellation, not a network failure.
+func TestDeviceLoginCancelledRequestIsNotUnreachable(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	client := &deviceFlowClient{
+		clock:         clock.New(),
+		deviceCodeURL: "https://github.invalid/login/device/code",
+		tokenURL:      "https://github.invalid/login/oauth/access_token",
+		http: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			cancel()
+			return nil, context.Canceled
+		})},
+	}
+	_, err := client.login(ctx, "client-id", func(DeviceAuthorization) error { return nil })
+	if !errors.Is(err, context.Canceled) || apperr.Is(err, apperr.CodeNetworkUnreachable) {
+		t.Fatalf("error = %v, want a cancellation", err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
