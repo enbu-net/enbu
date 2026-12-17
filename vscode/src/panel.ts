@@ -84,15 +84,21 @@ export class EnbuPanel {
     this.#sidecar = sidecar;
     this.#output.appendLine(`enbu ${sidecar.info.app_version} (${binary})`);
 
-    // Open the workspace folder's repository, as choosing it in the desktop
-    // app would. When that fails the panel opens on the start screen, and the
-    // output channel says why.
+    // Do not show the sidecar's previously selected repository if opening
+    // this workspace failed.
     if (folder) {
-      await sidecar.client
-        .request("SelectRepository", [folder.uri.fsPath])
-        .catch((err: unknown) =>
-          this.#output.appendLine(`Could not open ${folder.uri.fsPath}: ${describeError(err)}`),
+      try {
+        await sidecar.client.request("SelectRepository", [folder.uri.fsPath]);
+      } catch (err: unknown) {
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- closing the panel cancels the request
+        if (this.#disposed) return;
+        this.#output.appendLine(`Could not open ${folder.uri.fsPath}: ${describeError(err)}`);
+        this.#panel.dispose();
+        void vscode.window.showErrorMessage(
+          "Could not open this workspace in enbu. See the enbu output for details, then fix the workspace or open a different folder and try again.",
         );
+        return;
+      }
     }
 
     const methods = new Set(sidecar.info.methods);

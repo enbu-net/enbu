@@ -49,6 +49,12 @@ func (s *Service) SelectRepository(path string) (_ RepoInfo, err error) {
 			nil,
 		)
 	}
+	// A bad workspace descriptor must not change the selected folder. The
+	// frontend keeps its former selection when this call returns an error.
+	info, err := s.repoInfo(repo)
+	if err != nil {
+		return RepoInfo{}, err
+	}
 	s.repoMu.Lock()
 	if err := s.context().Err(); err != nil {
 		s.repoMu.Unlock()
@@ -68,7 +74,7 @@ func (s *Service) SelectRepository(path string) (_ RepoInfo, err error) {
 	if saveErr != nil {
 		return RepoInfo{}, saveErr
 	}
-	return s.repoInfo(repo)
+	return info, nil
 }
 
 func (s *Service) ListRepositories() (_ []RepoInfo, err error) {
