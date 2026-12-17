@@ -118,6 +118,77 @@ export class ArtifactCandidateSummary {
 }
 
 /**
+ * ArtifactHistoryList is a metadata-only view, not an export guarantee.
+ */
+export class ArtifactHistoryList {
+    "id": string;
+    "versions": ArtifactHistoryVersion[];
+    "pending": number;
+
+    /** Creates a new ArtifactHistoryList instance. */
+    constructor($$source: Partial<ArtifactHistoryList> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("versions" in $$source)) {
+            this["versions"] = [];
+        }
+        if (!("pending" in $$source)) {
+            this["pending"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactHistoryList instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactHistoryList {
+        const $$createField1_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("versions" in $$parsedSource) {
+            $$parsedSource["versions"] = $$createField1_0($$parsedSource["versions"]);
+        }
+        return new ArtifactHistoryList($$parsedSource as Partial<ArtifactHistoryList>);
+    }
+}
+
+/**
+ * ArtifactHistoryVersion identifies an accepted edit. Export is "current"
+ * for normal export, "history" for --history, and absent for a deletion.
+ */
+export class ArtifactHistoryVersion {
+    "commit": string;
+    "name"?: string;
+    "export"?: string;
+    "current": boolean;
+    "deleted": boolean;
+
+    /** Creates a new ArtifactHistoryVersion instance. */
+    constructor($$source: Partial<ArtifactHistoryVersion> = {}) {
+        if (!("commit" in $$source)) {
+            this["commit"] = "";
+        }
+        if (!("current" in $$source)) {
+            this["current"] = false;
+        }
+        if (!("deleted" in $$source)) {
+            this["deleted"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactHistoryVersion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactHistoryVersion {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactHistoryVersion($$parsedSource as Partial<ArtifactHistoryVersion>);
+    }
+}
+
+/**
  * ArtifactJoinRequest keeps the CLI's entire request document available to
  * copy. The administrator enters the expected device ID separately.
  */
@@ -211,7 +282,7 @@ export class ArtifactRecoveryPreview {
      * Creates a new ArtifactRecoveryPreview instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactRecoveryPreview {
-        const $$createField1_0 = $$createType6;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("changes" in $$parsedSource) {
             $$parsedSource["changes"] = $$createField1_0($$parsedSource["changes"]);
@@ -254,7 +325,7 @@ export class ArtifactRow {
      * Creates a new ArtifactRow instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactRow {
-        const $$createField0_0 = $$createType8;
+        const $$createField0_0 = $$createType10;
         const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
@@ -300,9 +371,9 @@ export class ArtifactScreen {
      * Creates a new ArtifactScreen instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactScreen {
-        const $$createField0_0 = $$createType10;
+        const $$createField0_0 = $$createType12;
         const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType12;
+        const $$createField4_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField0_0($$parsedSource["files"]);
@@ -343,6 +414,32 @@ export class DotenvEntry {
     }
 }
 
+/**
+ * DotenvSaveResult describes files already written; Temporary is only set
+ * when the atomic no-replace link succeeded but staging cleanup did not.
+ */
+export class DotenvSaveResult {
+    "path": string;
+    "temporary"?: string;
+
+    /** Creates a new DotenvSaveResult instance. */
+    constructor($$source: Partial<DotenvSaveResult> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DotenvSaveResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DotenvSaveResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DotenvSaveResult($$parsedSource as Partial<DotenvSaveResult>);
+    }
+}
+
 export class DotenvSnapshot {
     "revision": string;
     "entries": DotenvEntry[];
@@ -363,7 +460,7 @@ export class DotenvSnapshot {
      * Creates a new DotenvSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): DotenvSnapshot {
-        const $$createField1_0 = $$createType14;
+        const $$createField1_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("entries" in $$parsedSource) {
             $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
@@ -378,13 +475,15 @@ const $$createType1 = ArtifactBinding.createFrom;
 const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = artifact$0.Metadata.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = ArtifactRecoveryChange.createFrom;
+const $$createType5 = ArtifactHistoryVersion.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = ArtifactCandidateSummary.createFrom;
+const $$createType7 = ArtifactRecoveryChange.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = ArtifactRow.createFrom;
+const $$createType9 = ArtifactCandidateSummary.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = ArtifactBranch.createFrom;
+const $$createType11 = ArtifactRow.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = DotenvEntry.createFrom;
+const $$createType13 = ArtifactBranch.createFrom;
 const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = DotenvEntry.createFrom;
+const $$createType16 = $Create.Array($$createType15);

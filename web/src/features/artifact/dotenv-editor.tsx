@@ -3,7 +3,7 @@ import { Flex, VStack, styled } from "styled-system/jsx";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
 import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
-import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
+import type { ArtifactRow, DotenvEntry, DotenvSaveResult, DotenvSnapshot } from "../../lib/types";
 import { useHost } from "../../lib/use-host";
 import { m } from "../../paraglide/messages";
 import type { DraftEntry } from "./dotenv-draft";
@@ -55,7 +55,7 @@ function DotenvEditor({
   row: ArtifactRow;
   scope: string;
   load: (row: ArtifactRow) => Promise<DotenvSnapshot>;
-  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<string>;
+  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<DotenvSaveResult>;
   onClose: () => void;
 }) {
   const title = useId();
@@ -82,14 +82,7 @@ function DotenvEditor({
         {state.error && <ErrorAlert error={state.error} />}
         {state.saved === undefined && <DraftNotice host={host} state={state} />}
         {state.saved !== undefined && (
-          <>
-            <Text role="status">
-              {state.saved ? m.dotenv_copyWritten({ path: state.saved }) : m.dotenv_noChanges()}
-            </Text>
-            <Button onClick={close} disabled={state.saving}>
-              {m.dotenv_done()}
-            </Button>
-          </>
+          <SavedNotice result={state.saved} busy={state.saving} close={close} />
         )}
         {state.loading && <Text role="status">{m.common_loading()}</Text>}
         {state.canRetry && (
@@ -170,6 +163,30 @@ function DotenvEditor({
         )}
       </VStack>
     </ModalDialog>
+  );
+}
+
+function SavedNotice({
+  result,
+  busy,
+  close,
+}: {
+  result: DotenvSaveResult;
+  busy: boolean;
+  close: () => void;
+}) {
+  return (
+    <>
+      <Text role="status">
+        {result.path ? m.dotenv_copyWritten({ path: result.path }) : m.dotenv_noChanges()}
+      </Text>
+      {result.temporary && (
+        <Text role="alert">{m.dotenv_cleanupRequired({ path: result.temporary })}</Text>
+      )}
+      <Button onClick={close} disabled={busy}>
+        {m.dotenv_done()}
+      </Button>
+    </>
   );
 }
 

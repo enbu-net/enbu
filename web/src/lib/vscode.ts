@@ -51,15 +51,19 @@ export class VsCodeBridge {
     return this.#request((id) => ({ type: "call", id, method, params }));
   }
 
-  dotenvDraft(key: string, value?: string): Promise<unknown> {
+  dotenvDraft(owner: string, key: string, value?: string): Promise<unknown> {
     // The extension drops oversized messages without a reply. A key it can
     // never retain is always empty, and there is nothing to clear.
     if (key.length > 16384) return Promise.resolve(value === undefined ? "" : value === "");
-    if (value !== undefined && value.length > 2 * 1024 * 1024) return Promise.resolve(false);
+    if (value !== undefined && value.length > 2 * 1024 * 1024) {
+      // Invalidate the older acknowledged version without sending the large
+      // snapshot. Only report the new draft unavailable after the reply.
+      return this.dotenvDraft(owner, key, "").then(() => false);
+    }
     return this.#request((id) =>
       value === undefined
-        ? { type: "dotenvDraft", id, key }
-        : { type: "dotenvDraft", id, key, value },
+        ? { type: "dotenvDraft", id, owner, key }
+        : { type: "dotenvDraft", id, owner, key, value },
     );
   }
 

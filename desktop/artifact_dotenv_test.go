@@ -77,7 +77,7 @@ func TestDotenvEditorRoundTripRejectsStaleFileAndLeavesSharingExplicit(t *testin
 	if read() != original+"# externally edited\n" {
 		t.Fatal("saving a copy changed the working file")
 	}
-	candidate, err := os.ReadFile(filepath.Join(dir, copyName))
+	candidate, err := os.ReadFile(filepath.Join(dir, copyName.Path))
 	if err != nil {
 		t.Fatal(err)
 	}

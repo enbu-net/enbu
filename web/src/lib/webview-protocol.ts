@@ -23,7 +23,7 @@ export type AppErrorPayload = {
 export type WebviewMessage =
   | { type: "call"; id: number; method: string; params: unknown[] }
   | { type: "openExternal"; url: string }
-  | { type: "dotenvDraft"; id: number; key: string; value?: string };
+  | { type: "dotenvDraft"; id: number; owner: string; key: string; value?: string };
 
 export type HostMessage =
   | { type: "result"; id: number; result: unknown }

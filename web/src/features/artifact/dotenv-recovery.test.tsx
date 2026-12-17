@@ -13,6 +13,7 @@ import {
   settle,
   typeInto,
   unmount,
+  withSession,
 } from "../../test/dom";
 import { defined } from "../../test/must";
 import { Artifacts } from "./artifacts";
@@ -43,13 +44,17 @@ async function openEditor() {
     outbox: 0,
     pending: 0,
   });
-  await renderAndSettle(<Artifacts path="/example" selection="selected" />);
+  await renderAndSettle(
+    withSession(<Artifacts path="/example" selection="selected" />, {
+      status: { authenticated: true, workspace_configured: false, username: "fixture" },
+    }),
+  );
   await click(m.dotenv_edit());
 }
 
 it("checks a restored VS Code draft, requires each choice and checks again on a later conflict", async () => {
   let retained = "";
-  vi.mocked(exchangeDotenvDraft).mockImplementation(async (_key, value) => {
+  vi.mocked(exchangeDotenvDraft).mockImplementation(async (_owner, _key, value) => {
     if (value === undefined) return retained;
     retained = value;
     return true;
@@ -112,7 +117,7 @@ it("checks a restored VS Code draft, requires each choice and checks again on a 
   expect(backend.PushArtifacts).not.toHaveBeenCalled();
 });
 
-it("keeps the draft on read failure and requires approval even for a layout-only change", async () => {
+it("does not retrieve the draft on a failed eligibility read and requires layout-only approval after retry", async () => {
   const retained = JSON.stringify({
     revision: "old",
     entries: [{ id: 0, key: "KEY", value: "test", exact: false, originalKey: "KEY" }],
@@ -123,8 +128,9 @@ it("keeps the draft on read failure and requires approval even for a layout-only
     .mockResolvedValueOnce({ revision: "layout", entries: [{ key: "KEY", value: "test" }] });
   await openEditor();
   expect(container.textContent).toContain(m.error_dotenv_invalid());
-  expect(defined(labelledInput(m.dotenv_key({ number: 1 }))).value).toBe("KEY");
-  expect(defined(queryButton(m.dotenv_save())).disabled).toBe(true);
+  expect(labelledInput(m.dotenv_key({ number: 1 }))).toBeNull();
+  expect(queryButton(m.dotenv_save())).toBeNull();
+  expect(exchangeDotenvDraft).not.toHaveBeenCalled();
   await click(m.common_retry());
   expect(defined(queryButton(m.dotenv_save())).disabled).toBe(true);
   await click(m.dotenv_compare());
@@ -195,7 +201,8 @@ it("keeps save disabled until a recovered revision is verified, then needs no re
       }),
   );
   await openEditor();
-  expect(defined(queryButton(m.dotenv_save())).disabled).toBe(true);
+  expect(queryButton(m.dotenv_save())).toBeNull();
+  expect(exchangeDotenvDraft).not.toHaveBeenCalled();
   await act(async () => finish());
   expect(queryButton(m.dotenv_compare())).toBeNull();
   await click(m.dotenv_save());

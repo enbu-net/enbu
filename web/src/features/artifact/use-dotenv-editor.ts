@@ -1,10 +1,12 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { createAppError, displayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
+import { dotenvDraftOwner } from "../../lib/dotenv-draft-owner";
 import { host } from "../../lib/host";
-import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
+import type { ArtifactRow, DotenvEntry, DotenvSaveResult, DotenvSnapshot } from "../../lib/types";
+import { useSession } from "../../lib/session";
 import { useAction } from "../../lib/use-action";
-import { useQuery } from "../../lib/use-query";
+import { useQuery, type Query } from "../../lib/use-query";
 import { exchangeDotenvDraft } from "../../lib/platform";
 import { useDesktopDraft } from "./use-desktop-drafts";
 import { createCloseGroup } from "./close-gate";
@@ -41,15 +43,17 @@ export function useDotenvEditor(
   row: ArtifactRow,
   scope: string,
   load: (row: ArtifactRow) => Promise<DotenvSnapshot>,
-  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<string>,
+  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<DotenvSaveResult>,
   onClose: () => void,
 ) {
   const key = JSON.stringify([scope, row.id, row.path]);
+  const { status: auth } = useSession();
   const desktop = useDesktopDraft(key);
-  const source = useDraftSource(key, () => load(row), desktop);
+  const owner = host === "vscode" ? dotenvDraftOwner(auth) : undefined;
+  const source = useDraftSource(key, () => load(row), desktop, owner);
   const action = useAction();
   const [draft, setDraft] = useState<DraftEntry[]>();
-  const [saved, setSaved] = useState<string>();
+  const [saved, setSaved] = useState<DotenvSaveResult>();
   const [status, setStatus] = useState<DraftStatus>();
   const sequence = useRef(0);
   const original = source.draft;
@@ -67,25 +71,24 @@ export function useDotenvEditor(
       setStatus(retained ? "retained" : "unavailable");
       return;
     }
-    if (host !== "vscode") return;
-    const snapshot = JSON.stringify({ revision, entries: next });
-    const generation = ++sequence.current;
-    if (snapshot.length > 2 * 1024 * 1024 || key.length > 16384) {
-      setStatus("unavailable");
+    if (!owner) {
+      if (host === "vscode") setStatus("unavailable");
       return;
     }
+    const snapshot = JSON.stringify({ revision, entries: next });
+    const generation = ++sequence.current;
     setStatus("pending");
-    void retain(snapshot, generation);
+    void retain(owner, snapshot, generation);
   }
 
-  async function retain(snapshot: string, generation: number) {
-    const ack = await exchangeDotenvDraft(key, snapshot).catch(() => false);
+  async function retain(scopeOwner: string, snapshot: string, generation: number) {
+    const ack = await exchangeDotenvDraft(scopeOwner, key, snapshot).catch(() => false);
     if (sequence.current === generation) setStatus(ack === true ? "retained" : "unavailable");
   }
 
   async function clearDraft() {
     desktop?.clear(entries);
-    if (host === "vscode" && (await exchangeDotenvDraft(key, "")) !== true) {
+    if (owner && (await exchangeDotenvDraft(owner, key, "")) !== true) {
       throw createAppError("internal");
     }
   }
@@ -133,37 +136,33 @@ export function useDotenvEditor(
   };
 }
 
+type DraftRead = { draft: DotenvDraft; recovered: boolean; current?: DotenvSnapshot };
+
 function useDraftSource(
   key: string,
   load: () => Promise<DotenvSnapshot>,
   desktop: ReturnType<typeof useDesktopDraft>,
+  owner: string | undefined,
 ) {
-  const query = useQuery(key, async () => {
-    if (desktop) {
-      // Confirm the current account can still open this file before showing
-      // any draft. Keep its original revision for the stale-save check.
-      const current = await load();
-      const recovered = desktop.read();
-      return { draft: recovered ?? startDraft(current), recovered: !!recovered };
-    }
-    const raw = await exchangeDotenvDraft(key);
-    const recovered = typeof raw === "string" ? recoverDraft(raw) : undefined;
-    return recovered
-      ? { draft: recovered, recovered: true }
-      : { draft: startDraft(await load()), recovered: false };
+  const query = useQuery<DraftRead>(key, async () => {
+    // A cached draft is not permission to read. Confirm local eligibility
+    // before asking either memory store, and reuse that fresh revision.
+    const current = await load();
+    const raw = owner ? await exchangeDotenvDraft(owner, key) : undefined;
+    const recovered = desktop?.read() ?? (typeof raw === "string" ? recoverDraft(raw) : undefined);
+    return { draft: recovered ?? startDraft(current), recovered: !!recovered, current };
   });
   const original = query.data?.draft;
   const recovered = query.data?.recovered === true;
   const [conflicts, setConflicts] = useState(0);
-  const checking = recovered || conflicts > 0;
+  const checking = conflicts > 0;
   const latest = useQuery(
     checking && original ? JSON.stringify([key, original.revision, conflicts]) : null,
     load,
   );
-  // useQuery retains its previous data while loading and on failure. Never use
-  // that stale snapshot to approve a new revision.
+  // A failed or pending recheck must never approve a previous snapshot.
   const checkError = checking ? latest.error : null;
-  const current = checking && !latest.loading && !checkError ? latest.data : undefined;
+  const current = checking ? settledData(latest) : settledData(query)?.current;
   const changed = current && current.revision !== original?.revision ? current : undefined;
   return {
     draft: original,
@@ -179,4 +178,8 @@ function useDraftSource(
       setConflicts(0);
     },
   };
+}
+
+function settledData<T>(query: Query<T>): T | undefined {
+  return query.loading || query.error ? undefined : query.data;
 }

@@ -61,3 +61,13 @@ func (a *App) ArtifactHistory(ctx context.Context, where ArtifactLocation, id ar
 	}
 	return out, nil
 }
+
+// ArtifactHistoryForSelection validates a screen's canonical Artifact ID.
+func (a *App) ArtifactHistoryForSelection(ctx context.Context, where ArtifactLocation, item string) (result ArtifactHistoryList, err error) {
+	defer normalizeError(&err)
+	var id artifact.ID
+	if err := parseArtifactSelection(item, id[:]); err != nil {
+		return ArtifactHistoryList{}, err
+	}
+	return a.ArtifactHistory(ctx, where, id)
+}

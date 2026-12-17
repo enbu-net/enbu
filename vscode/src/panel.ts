@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
-import { DotenvDrafts } from "./dotenv-drafts";
+import { DotenvDrafts, DotenvDraftSession } from "./dotenv-drafts";
 import { internalError, isWebURL, parseWebviewMessage, type HostMessage } from "./protocol";
 import { RpcError } from "./rpc";
 import { resolveBinary, startSidecar, type Sidecar } from "./sidecar";
@@ -95,21 +95,35 @@ export class EnbuPanel {
     }
 
     const methods = new Set(sidecar.info.methods);
+    const drafts = new DotenvDraftSession(EnbuPanel.#drafts, () =>
+      sidecar.client.request("GetAuthStatus"),
+    );
     this.#panel.webview.onDidReceiveMessage((data: unknown) => {
       const message = parseWebviewMessage(data, methods);
       if (message?.type === "call") {
+        if (["Logout", "SwitchAccount", "SelectRepository"].includes(message.method)) {
+          drafts.invalidate();
+        }
         sidecar.client.request(message.method, message.params).then(
-          (result) => this.#post({ type: "result", id: message.id, result }),
-          (err: unknown) =>
+          (result) => {
+            if (message.method === "GetAuthStatus") drafts.observe(result);
+            this.#post({ type: "result", id: message.id, result });
+            return;
+          },
+          (err: unknown) => {
+            if (message.method === "GetAuthStatus") drafts.observe(undefined);
             this.#post({
               type: "error",
               id: message.id,
               error: err instanceof RpcError && err.data ? err.data : internalError,
-            }),
+            });
+          },
         );
       } else if (message?.type === "dotenvDraft") {
-        const result = EnbuPanel.#drafts.exchange(message.key, message.value);
-        this.#post({ type: "result", id: message.id, result });
+        void drafts.exchange(message.owner, message.key, message.value).then((result) => {
+          this.#post({ type: "result", id: message.id, result });
+          return;
+        });
       } else if (message?.type === "openExternal") {
         void this.#openExternal(message.url);
       }

@@ -138,7 +138,7 @@ func TestDotenvStagedInstallDoesNotReplaceNewRevision(t *testing.T) {
 	const name = ".env"
 	const later = "COLOR=yellow\n"
 	dotenvOK(t, root.WriteFile(name, []byte(later), 0o600))
-	if err := writeDotenvProposal(root, name, ".enbu-dotenv-fixture", dotenvRevision([]byte(fixtureDotenv)), []byte("COLOR=red\n")); !apperr.Is(err, apperr.CodeDotenvChanged) {
+	if _, err := writeDotenvProposal(root, name, ".enbu-dotenv-fixture", dotenvRevision([]byte(fixtureDotenv)), []byte("COLOR=red\n")); !apperr.Is(err, apperr.CodeDotenvChanged) {
 		t.Fatalf("staged update did not check revision: %v", err)
 	}
 	raw, err := root.ReadFile(name)
@@ -168,7 +168,7 @@ func TestDotenvProposalUsesOriginalEncodedLimit(t *testing.T) {
 	doc.Entries[1].Value = "red"
 	proposal, err := a.SaveArtifactDotenv(ctx, l, id, ".env", doc.Revision, doc.Entries)
 	dotenvOK(t, err)
-	data, err := os.ReadFile(filepath.Join(a.RepositoryDir, proposal))
+	data, err := os.ReadFile(filepath.Join(a.RepositoryDir, proposal.Path))
 	dotenvOK(t, err)
 	if len(data) >= dotenvEditorLimit || data[0] != 0xff || data[1] != 0xfe {
 		t.Fatal("proposal lost its UTF-16 encoding or ignored the encoded size")
@@ -188,7 +188,8 @@ func TestDotenvProposalDoesNotReplaceAnyExistingFile(t *testing.T) {
 	dotenvOK(t, root.WriteFile(".env", []byte(fixtureDotenv), 0o600))
 	dotenvOK(t, root.WriteFile(proposed, []byte("existing output"), 0o600))
 	edit := func(name string) error {
-		return writeDotenvProposal(root, ".env", name, dotenvRevision([]byte(fixtureDotenv)), []byte("COLOR=red\n"))
+		_, err := writeDotenvProposal(root, ".env", name, dotenvRevision([]byte(fixtureDotenv)), []byte("COLOR=red\n"))
+		return err
 	}
 	if err := edit(proposed); !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("expected no-replace collision: %v", err)
@@ -221,7 +222,7 @@ func TestDotenvProposalsShareOneIgnoreRule(t *testing.T) {
 		doc.Entries[0].Value = value
 		proposal, err := a.SaveArtifactDotenv(ctx, l, id, ".env", doc.Revision, doc.Entries)
 		dotenvOK(t, err)
-		assertGitIgnored(t, dir, proposal, true)
+		assertGitIgnored(t, dir, proposal.Path, true)
 		after = append(after, readIgnoreTestFile(t, filepath.Join(dir, ".gitignore")))
 	}
 	if after[0] != after[1] {
@@ -244,8 +245,12 @@ func TestDotenvPublishedCopySurvivesCleanupFailure(t *testing.T) {
 		}
 		return fs.ErrPermission
 	}
-	dotenvOK(t, publishNew(root, src, dst, busy))
-	if err := publishNew(root, src, dst, busy); !errors.Is(err, fs.ErrExist) {
+	leftover, err := publishNew(root, src, dst, busy)
+	dotenvOK(t, err)
+	if leftover != src {
+		t.Fatalf("cleanup warning should identify the staged name, got %q", leftover)
+	}
+	if _, err := publishNew(root, src, dst, busy); !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("link failure not reported: %v", err)
 	}
 	got, err := root.ReadFile(dst)

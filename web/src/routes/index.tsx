@@ -12,6 +12,7 @@ import { RepositorySetup } from "../features/repository/repository-setup";
 import { needsGitHubSignIn } from "../features/repository/setup-step";
 import { Welcome } from "../features/repository/welcome";
 import type { DisplayError } from "../lib/app-error";
+import { dotenvDraftOwner } from "../lib/dotenv-draft-owner";
 import { useSession } from "../lib/session";
 import { m } from "../paraglide/messages";
 
@@ -42,7 +43,7 @@ export function HomePage() {
     return (
       <DesktopDrafts.Provider value={drafts}>
         <Artifacts
-          key={JSON.stringify([repo.path, repo.artifact, repo.storage, status?.username])}
+          key={JSON.stringify([repo.path, repo.artifact, repo.storage, dotenvDraftOwner(status)])}
           path={repo.path}
           selection={repo.artifact}
         />
