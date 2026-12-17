@@ -259,7 +259,7 @@ func TestWorkspaceCommandsAreAlwaysAtRoot(t *testing.T) {
 		for _, path := range []string{
 			"init", "status", "add", "push", "pull", "rm", "resolve", "run",
 			"checkout", "sync", "export", "retry", "recover",
-			"control heads", "member request", "member approve", "history prepare-prune",
+			"control heads", "member request", "member approve", "history list", "history prepare-prune",
 		} {
 			cmd, _, err := root.Find(strings.Fields(path))
 			if err != nil || cmd.CommandPath() != "enbu "+path || cmd.Hidden || !cmd.Runnable() {
