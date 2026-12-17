@@ -298,6 +298,7 @@ export class ArtifactRow {
     "state": string;
     "versions": number;
     "base"?: string[];
+    "mode"?: string;
 
     /** Creates a new ArtifactRow instance. */
     constructor($$source: Partial<ArtifactRow> = {}) {
@@ -387,6 +388,87 @@ export class ArtifactScreen {
     }
 }
 
+export class DotenvEntry {
+    "key": string;
+    "value": string;
+    "originalKey"?: string;
+
+    /** Creates a new DotenvEntry instance. */
+    constructor($$source: Partial<DotenvEntry> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DotenvEntry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DotenvEntry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DotenvEntry($$parsedSource as Partial<DotenvEntry>);
+    }
+}
+
+/**
+ * DotenvSaveResult describes files already written; Temporary is only set
+ * when the atomic no-replace link succeeded but staging cleanup did not.
+ */
+export class DotenvSaveResult {
+    "path": string;
+    "temporary"?: string;
+
+    /** Creates a new DotenvSaveResult instance. */
+    constructor($$source: Partial<DotenvSaveResult> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DotenvSaveResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DotenvSaveResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DotenvSaveResult($$parsedSource as Partial<DotenvSaveResult>);
+    }
+}
+
+export class DotenvSnapshot {
+    "revision": string;
+    "entries": DotenvEntry[];
+
+    /** Creates a new DotenvSnapshot instance. */
+    constructor($$source: Partial<DotenvSnapshot> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("entries" in $$source)) {
+            this["entries"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DotenvSnapshot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DotenvSnapshot {
+        const $$createField1_0 = $$createType16;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("entries" in $$parsedSource) {
+            $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
+        }
+        return new DotenvSnapshot($$parsedSource as Partial<DotenvSnapshot>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = ArtifactBinding.createFrom;
@@ -403,3 +485,5 @@ const $$createType11 = ArtifactRow.createFrom;
 const $$createType12 = $Create.Array($$createType11);
 const $$createType13 = ArtifactBranch.createFrom;
 const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = DotenvEntry.createFrom;
+const $$createType16 = $Create.Array($$createType15);

@@ -83,6 +83,27 @@ enbu run -- my-command
 dotenv file. Approvals belong to the device and file. Loader variables
 require `--allow` each time.
 
+### Edit .env variables in Desktop or VS Code
+
+Track an existing .env file with **Use .env key-by-key merging** enabled, then choose
+**Edit .env variables**. Values are hidden until you show them. You can add, edit
+and remove entries of files up to 64 KiB. **Save a local copy** writes the result
+to a new private file beside the original, which Git ignores, and changes neither
+the working file nor what **Send changes** sends. Compare the copy, apply it
+yourself, and delete it afterwards: it holds plaintext values. If the working file
+changed since you opened it, keep the editor open and note the edits securely
+before discarding the draft. Reopen the file and reapply those edits.
+For a remote-only file, **Save to this device** first. Files tracked as opaque
+retain their existing mode and are not converted automatically.
+
+Use a drive that supports hard links for copies. On exFAT or FAT32, move
+the workspace to a supported drive before editing. The editor never falls back
+to replacing a file. If a GitHub sign-in interrupts Desktop, reopen the file
+under the same account in the same window. The home screen keeps up to eight
+drafts in memory only. Leaving it or quitting discards them.
+
+Desktop and VS Code keep drafts in memory only. For GitHub-backed storage, VS Code drops remembered drafts when it detects a different account or sign-out. Workspaces that do not use GitHub login are unaffected by account switches.
+
 ## Invite a device
 
 The new device opens the project with the shared descriptor and runs

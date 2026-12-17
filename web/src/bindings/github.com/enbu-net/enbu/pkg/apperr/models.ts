@@ -79,6 +79,26 @@ export enum Code {
     CodeFileTooLarge = "file_too_large",
 
     /**
+     * the local file could not be read
+     */
+    CodeDotenvUnreadable = "dotenv_unreadable",
+
+    /**
+     * the working document or edit has invalid dotenv syntax
+     */
+    CodeDotenvInvalid = "dotenv_invalid",
+
+    /**
+     * the working file no longer matches the editor revision
+     */
+    CodeDotenvChanged = "dotenv_changed",
+
+    /**
+     * the document exceeds the interactive editor limit
+     */
+    CodeDotenvTooLarge = "dotenv_too_large",
+
+    /**
      * Command line mistakes. Their parameters are command names, flag names
      * and usage lines enbu itself defines, never what was typed as a value,
      * so a secret given in the wrong place does not reach a terminal log.

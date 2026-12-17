@@ -27,6 +27,24 @@ describe("VsCodeBridge", () => {
     await expect(first).resolves.toEqual({ files: [], recovery: [], pending: 0, outbox: 0 });
   });
 
+  it("clears the older snapshot without posting an oversized replacement", async () => {
+    const { bridge, posted, reply } = setup();
+    const owner = "github:fixture";
+    const key = "k".repeat(16384);
+    const longer = key + "x";
+    await expect(bridge.dotenvDraft(owner, longer)).resolves.toBe("");
+    await expect(bridge.dotenvDraft(owner, longer, "fixture")).resolves.toBe(false);
+    await expect(bridge.dotenvDraft(owner, longer, "")).resolves.toBe(true);
+    expect(posted).toHaveLength(0);
+    const write = bridge.dotenvDraft(owner, key, "prior fixture");
+    reply({ type: "result", id: 1, result: true });
+    await expect(write).resolves.toBe(true);
+    const oversize = bridge.dotenvDraft(owner, key, "x".repeat(2 * 1024 * 1024 + 1));
+    expect(posted.at(-1)).toEqual({ type: "dotenvDraft", id: 2, owner, key, value: "" });
+    reply({ type: "result", id: 2, result: true });
+    await expect(oversize).resolves.toBe(false);
+  });
+
   it("rejects with the AppError payload as the cause", async () => {
     const { bridge, reply } = setup();
     const call = bridge.call("AdmitArtifact", ["/repo", "selection", "request", "device"]);

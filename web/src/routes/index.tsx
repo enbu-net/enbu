@@ -1,14 +1,18 @@
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { VStack } from "styled-system/jsx";
 import { ErrorAlert } from "../components/error-alert";
 import { Button, Spinner, Text } from "../components/ui";
 import { PageCenter } from "../components/layout";
 import { Artifacts } from "../features/artifact/artifacts";
+import { DesktopDrafts } from "../features/artifact/use-desktop-drafts";
+import type { DotenvDraft } from "../features/artifact/dotenv-draft";
 import { SignIn } from "../features/auth/sign-in";
 import { RepositorySetup } from "../features/repository/repository-setup";
 import { needsGitHubSignIn } from "../features/repository/setup-step";
 import { Welcome } from "../features/repository/welcome";
 import type { DisplayError } from "../lib/app-error";
+import { dotenvDraftOwner } from "../lib/dotenv-draft-owner";
 import { useSession } from "../lib/session";
 import { m } from "../paraglide/messages";
 
@@ -18,6 +22,7 @@ export const Route = createFileRoute("/")({
 
 export function HomePage() {
   const { status, loading, error, repoError, repo } = useSession();
+  const [drafts] = useState(() => new Map<string, DotenvDraft>());
 
   if (repoError) return <ReadFailed error={repoError} />;
   if (error && !repo) return <ReadFailed error={error} />;
@@ -36,11 +41,13 @@ export function HomePage() {
   if (repo.artifact && error && !status) return <ReadFailed error={error} />;
   if (repo.artifact)
     return (
-      <Artifacts
-        key={JSON.stringify([repo.path, repo.artifact])}
-        path={repo.path}
-        selection={repo.artifact}
-      />
+      <DesktopDrafts.Provider value={drafts}>
+        <Artifacts
+          key={JSON.stringify([repo.path, repo.artifact, repo.storage, dotenvDraftOwner(status)])}
+          path={repo.path}
+          selection={repo.artifact}
+        />
+      </DesktopDrafts.Provider>
     );
   return <RepositorySetup key={repo.path} path={repo.path} />;
 }

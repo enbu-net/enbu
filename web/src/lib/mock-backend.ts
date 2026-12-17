@@ -1,5 +1,5 @@
 import type { Backend } from "./backend";
-import type { ArtifactRow } from "./types";
+import type { ArtifactRow, DotenvSnapshot } from "./types";
 import { createAppError } from "./app-error";
 import { accountMethods } from "./mock-backend-account";
 import { mock, mockRepoHistory } from "./mock-state";
@@ -59,6 +59,7 @@ function find(path: string, selection: string, item: string) {
   return row;
 }
 let sequence = 0;
+const dotenv = new Map<string, DotenvSnapshot>();
 
 export const mockBackend: Backend = {
   ...accountMethods,
@@ -101,6 +102,26 @@ export const mockBackend: Backend = {
     if (rows.some((row) => row.path === file)) throw createAppError("conflict");
     rows.push({ id: String(++sequence), path: file, state: "added", versions: 0, candidates: [] });
   },
+
+  async TrackDotenvArtifact(path, selection, file) {
+    await mockBackend.TrackArtifact(path, selection, file);
+    const row = selected(path, selection).find((entry) => entry.path === file);
+    if (!row) throw createAppError("conflict");
+    row.mode = "dotenv";
+    dotenv.set(row.id, { revision: "preview-" + String(++sequence), entries: [] });
+  },
+  async ReadArtifactDotenv(path, selection, item, file) {
+    const row = find(path, selection, item);
+    const document = dotenv.get(item);
+    if (row.path !== file || !document) throw createAppError("conflict");
+    return structuredClone(document);
+  },
+  async SetDotenvEditorOpen() {},
+  async SaveArtifactDotenv(path, selection, item, file, revision) {
+    const current = await mockBackend.ReadArtifactDotenv(path, selection, item, file);
+    if (current.revision !== revision) throw createAppError("dotenv_changed");
+    return { path: ".enbu-dotenv-preview" };
+  },
   async PushArtifacts(path, selection) {
     for (const row of selected(path, selection)) {
       if (row.state !== "added") continue;
@@ -108,7 +129,13 @@ export const mockBackend: Backend = {
       row.state = "unchanged";
       row.versions = 1;
       row.base = [commit];
-      row.candidates = [{ commit, metadata: { ...metadata, name: row.path }, size: 0 }];
+      row.candidates = [
+        {
+          commit,
+          metadata: { ...metadata, name: row.path, mode: row.mode ?? metadata.mode },
+          size: 0,
+        },
+      ];
     }
   },
   async PullArtifact(path, selection, item, file) {

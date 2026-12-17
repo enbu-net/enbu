@@ -4,6 +4,7 @@ import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { Button, Input, Text } from "../../components/ui";
 import type { ArtifactRow } from "../../lib/types";
 import { m } from "../../paraglide/messages";
+import { EditDotenv } from "./dotenv-editor";
 import { CandidateReview } from "./candidate-review";
 import { fileActions } from "./file-row";
 import type { ArtifactsView } from "./use-artifacts";
@@ -50,6 +51,7 @@ export function ArtifactFile({
           {stateLabel(row.state)} {m.artifact_versions({ count: row.versions })}
         </Text>
       </Box>
+      {actions.editDotenv && <EditDotenv row={row} view={view} disabled={blocked} />}
       {actions.removable && (
         <RemoveTracked
           row={row}

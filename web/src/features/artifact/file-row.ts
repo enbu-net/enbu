@@ -18,6 +18,8 @@ export function fileActions(row: ArtifactRow, duplicates: ReadonlySet<string>) {
   else if (remote && (!row.path || duplicates.has(row.path.toLowerCase()))) pull = "choosePath";
   return {
     removable: !remote,
+    editDotenv:
+      row.mode === "dotenv" && !remote && row.state !== "unavailable" && row.candidates.length < 2,
     pull,
     /** Several heads were written at once: the person picks one. */
     review: row.candidates.length > 1,
