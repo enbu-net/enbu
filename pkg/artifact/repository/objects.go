@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
+	"fmt"
 	"strings"
 
 	agefile "filippo.io/age"
@@ -93,9 +94,12 @@ func (e *Epoch) get(ctx context.Context, s storage.Store, kind storage.Kind, id 
 	if sealed.Kind != strings.TrimPrefix(string(kind), storage.ArtifactPrefix) {
 		return artifact.ErrInvalid
 	}
+	// Only classify failures of the already fetched, digest-checked bytes.
+	// The epoch identity was opened locally and matched to its recipient;
+	// storage errors and failures opening that identity remain distinct.
 	data, err := age.Decrypt(sealed.File, e.Identity)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", artifact.ErrInvalid, err)
 	}
 	defer clear(data)
 	var body plaintext

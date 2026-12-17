@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -95,10 +96,17 @@ func (w *Workspace) replayCommits(ctx context.Context, ids []digest.Digest) (*Wo
 		seen[id] = true
 		changes, err := w.loadCommit(ctx, id, verification{metadataOnly: w.preview || w.verified[id]})
 		switch {
+		case ctx.Err() != nil:
+			return nil, nil, ctx.Err()
 		case errors.Is(err, errOldEpoch):
 			w.late = append(w.late, id)
-		case errors.Is(err, artifact.ErrAuthority), errors.Is(err, artifact.ErrInvalid), errors.Is(err, signing.ErrInvalidSignature):
-		case errors.Is(err, storage.ErrNotFound):
+		case invalidRecord(err):
+			if w.verified[id] {
+				return nil, nil, err
+			}
+			// Replay also excludes descendants, independent of listing order.
+			queue[id] = nil
+		case unavailableCommit(err):
 			pending = append(pending, id)
 		case err != nil:
 			return nil, nil, err
@@ -120,6 +128,22 @@ func (w *Workspace) replayCommits(ctx context.Context, ids []digest.Digest) (*Wo
 		}
 		w.current[id] = true
 	}
+	w.incompleteReplay = len(pending) != 0
 	slices.SortFunc(pending, artifact.CompareDigest)
 	return w, pending, nil
+}
+
+// A storage read failure is not evidence that a Commit is invalid. Let
+// integrity and read-limit failures abort replay rather than discarding work.
+func invalidRecord(err error) bool {
+	return errors.Is(err, artifact.ErrAuthority) || errors.Is(err, artifact.ErrInvalid) ||
+		errors.Is(err, signing.ErrInvalidSignature)
+}
+
+func unavailableCommit(err error) bool {
+	var timeout interface{ Timeout() bool }
+	var temporary interface{ Temporary() bool }
+	return errors.Is(err, storage.ErrNotFound) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout() ||
+		errors.As(err, &temporary) && temporary.Temporary()
 }

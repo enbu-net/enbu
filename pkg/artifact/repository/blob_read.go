@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha512"
 	"io"
+	"math"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -43,15 +44,7 @@ func (r *blobReader) visit(ctx context.Context, c *child, expected int) error {
 	if m.Kind != manifestKind || m.Level > 63 || expected >= 0 && uint64(expected) != m.Level || len(m.Children) == 0 || len(m.Children) > manifestFanout {
 		return artifact.ErrInvalid
 	}
-	remaining := c.Size
-	for i := range m.Children {
-		item := &m.Children[i]
-		if item.Size > remaining || item.Size == 0 && (c.Size != 0 || len(m.Children) != 1 || m.Level != 0) {
-			return artifact.ErrInvalid
-		}
-		remaining -= item.Size
-	}
-	if remaining != 0 {
+	if !m.validSizes(c.Size) {
 		return artifact.ErrInvalid
 	}
 	for i := range m.Children {
@@ -67,10 +60,44 @@ func (r *blobReader) visit(ctx context.Context, c *child, expected int) error {
 	r.objects.add(storage.ArtifactManifest, c.Object)
 	return nil
 }
-func (r *blobReader) chunk(ctx context.Context, item *child) error {
-	if item.Size > chunkBytes {
-		return artifact.ErrInvalid
+
+// A level-zero child is a chunk; every additional level can cover at most
+// fanout times as much data. Saturate at the wire range, not a file-size cap.
+func maxChildSize(level uint64) uint64 {
+	limit := uint64(chunkBytes)
+	for ; level > 0; level-- {
+		if limit > math.MaxUint64/manifestFanout {
+			return math.MaxUint64
+		}
+		limit *= manifestFanout
 	}
+	return limit
+}
+
+// Check the whole page before fetching its children. Shared objects must
+// agree on length but each occurrence contributes to the plaintext size.
+func (m *manifest) validSizes(size uint64) bool {
+	limit := maxChildSize(m.Level)
+	seen := make(map[artifact.Digest]uint64, len(m.Children))
+	remaining := size
+	for i := range m.Children {
+		item := &m.Children[i]
+		if item.Size > limit || item.Size > remaining {
+			return false
+		}
+		if item.Size == 0 && (size != 0 || len(m.Children) != 1 || m.Level != 0) {
+			return false
+		}
+		if n, ok := seen[item.Object]; ok && n != item.Size {
+			return false
+		}
+		seen[item.Object] = item.Size
+		remaining -= item.Size
+	}
+	return remaining == 0
+}
+
+func (r *blobReader) chunk(ctx context.Context, item *child) error {
 	var c chunk
 	if err := r.epoch.get(ctx, r.store, storage.ArtifactChunk, item.Object, &c); err != nil {
 		return err

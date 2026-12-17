@@ -23,7 +23,12 @@ allow_change := false
 		"unknown field":        head + `grants contains {"device": "admin", "action": "member.approve", "target": {}, "why": "x"}`,
 		"unknown target field": head + `grants contains {"device": "admin", "action": "member.approve", "target": {"team": "x"}}`,
 		"target not an object": head + `grants contains {"device": "admin", "action": "member.approve", "target": "x"}`,
-		"roles null":           "package enbu\n\nallow_change := false\n\nroles := null\n",
+		"write without read":   head + `grants contains {"device": "dev", "action": "env.write", "target": {"env": "prod"}}`,
+		"unlisted write with read elsewhere": head + `grants := [
+			{"device": "dev", "action": "env.read", "target": {"env": "dev-env"}},
+			{"device": "dev", "action": "env.write", "target": {"env": "*"}}
+		]`,
+		"roles null": "package enbu\n\nallow_change := false\n\nroles := null\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

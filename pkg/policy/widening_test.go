@@ -27,6 +27,25 @@ func TestCheckWideningNeedsACurrentReader(t *testing.T) {
 	}
 }
 
+func TestViewerPromotionNeedsAReaderEvenWhenReadersAreUnchanged(t *testing.T) {
+	t.Parallel()
+	p := compileDefault(t)
+	r := team()
+	before := evaluate(t, p, r)
+	r.Bindings = append(r.Bindings, Binding{Device: "guest", Role: "editor", Env: "prod"})
+	after := evaluate(t, p, r)
+	if _, _, ok := after.NewReader([]*Decision{before}); ok {
+		t.Fatal("promotion added a reader")
+	}
+	var we *WideningError
+	if err := CheckWidening(before, after, []string{"admin"}); !errors.As(err, &we) || we.Action != EnvWrite || we.Env != "prod" {
+		t.Fatal(err)
+	}
+	if err := CheckWidening(before, after, []string{"ops"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckWideningLetsAReaderCreateAnEnvironment(t *testing.T) {
 	t.Parallel()
 	before := team()
