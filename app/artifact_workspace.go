@@ -235,6 +235,7 @@ type ArtifactQuery struct {
 	Keys         string            `json:"keys"`
 	Artifacts    []ArtifactSummary `json:"artifacts"`
 	Pending      []artifact.Digest `json:"pending"`
+	management   *ArtifactManagement
 }
 
 func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result ArtifactQuery, err error) {
@@ -254,11 +255,16 @@ func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result
 	if err := a.describeFiles(s); err != nil {
 		return ArtifactQuery{}, err
 	}
-	var management string
-	if op := s.pin.Management; op != nil {
-		management = hex.EncodeToString(op.Root[:])
+	result = ArtifactQuery{
+		Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]),
+		Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]),
+		Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending),
+		management: artifactManagementStatus(s.pin.Management, where.Selection(), []artifact.Digest{control}),
 	}
-	return ArtifactQuery{Management: management, Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]), Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]), Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending)}, nil
+	if result.management != nil {
+		result.Management = result.management.Control
+	}
+	return result, nil
 }
 
 func (s *artifactSession) spool(name string) string {

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/local"
 	"github.com/opencontainers/go-digest"
@@ -23,6 +24,31 @@ type controlAttempt struct {
 	Root      artifact.Digest
 	Draft     string
 	Objects   []controlObject
+}
+
+const (
+	managementRetryable = "retryable"
+	managementPublished = "published"
+	managementStale     = "stale"
+)
+
+// classifyManagement compares the saved parents with the current verified
+// heads. Both lists are supplied in canonical order.
+func classifyManagement(attempt *controlAttempt, heads []artifact.Digest) string {
+	if len(heads) == 1 && heads[0] == attempt.Root {
+		return managementPublished
+	}
+	if len(heads) != 0 && slices.Equal(attempt.Parents, heads) {
+		return managementRetryable
+	}
+	return managementStale
+}
+
+func artifactManagementStatus(attempt *controlAttempt, selection string, heads []artifact.Digest) *ArtifactManagement {
+	if attempt == nil || attempt.Selection != selection {
+		return nil
+	}
+	return &ArtifactManagement{Control: hex.EncodeToString(attempt.Root[:]), State: classifyManagement(attempt, heads)}
 }
 
 type controlObject struct {
@@ -163,17 +189,32 @@ func (a *App) resumeControlAttempt(ctx context.Context, l ArtifactLocation, s *a
 		return err
 	}
 	attempt, heads := s.pin.Management, graph.Heads()
-	if len(heads) == 1 && heads[0] == attempt.Root {
-		return a.acceptControl(ctx, l, s, attempt.Root)
+	state := classifyManagement(attempt, heads)
+	if state == managementStale {
+		if len(heads) > 1 {
+			return artifact.ErrControlFork
+		}
+		return artifact.ErrConflict
 	}
-	if !slices.Equal(attempt.Parents, heads) {
-		return artifact.ErrControlFork
+	author, err := repository.DeviceAddress(s.device.Signer.Public())
+	if err != nil {
+		return err
+	}
+	if state == managementPublished {
+		published, err := graph.Branch(attempt.Root)
+		if err != nil {
+			return err
+		}
+		if published.Author != author {
+			return artifact.ErrAuthority
+		}
+		return a.acceptControl(ctx, l, s, attempt.Root)
 	}
 	if !draftName(attempt.Draft) || len(attempt.Objects) == 0 {
 		return artifact.ErrInvalid
 	}
 	stage := local.New(s.spool(attempt.Draft))
-	if err := s.repo.VerifyStagedControl(ctx, stage, graph, s.scope, attempt.Root); err != nil {
+	if err := s.repo.VerifyStagedControl(ctx, stage, graph, s.scope, attempt.Root, author); err != nil {
 		return err
 	}
 	return a.publishControlAttempt(ctx, l, s)

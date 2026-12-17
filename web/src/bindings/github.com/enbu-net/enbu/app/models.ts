@@ -118,6 +118,29 @@ export class ArtifactCandidateSummary {
 }
 
 /**
+ * ArtifactEnrollmentDetails is display metadata from the verified request,
+ * never a proof of identity. The zero value is a legacy version 1 request.
+ */
+export class ArtifactEnrollmentDetails {
+    "comparison_code"?: string;
+    "expires_at"?: string;
+
+    /** Creates a new ArtifactEnrollmentDetails instance. */
+    constructor($$source: Partial<ArtifactEnrollmentDetails> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactEnrollmentDetails instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactEnrollmentDetails {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactEnrollmentDetails($$parsedSource as Partial<ArtifactEnrollmentDetails>);
+    }
+}
+
+/**
  * ArtifactHistoryList is a metadata-only view, not an export guarantee.
  */
 export class ArtifactHistoryList {
@@ -195,6 +218,7 @@ export class ArtifactHistoryVersion {
 export class ArtifactJoinRequest {
     "device": string;
     "request": string;
+    "review": ArtifactEnrollmentDetails;
 
     /** Creates a new ArtifactJoinRequest instance. */
     constructor($$source: Partial<ArtifactJoinRequest> = {}) {
@@ -204,6 +228,9 @@ export class ArtifactJoinRequest {
         if (!("request" in $$source)) {
             this["request"] = "";
         }
+        if (!("review" in $$source)) {
+            this["review"] = (new ArtifactEnrollmentDetails());
+        }
 
         Object.assign(this, $$source);
     }
@@ -212,8 +239,37 @@ export class ArtifactJoinRequest {
      * Creates a new ArtifactJoinRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactJoinRequest {
+        const $$createField2_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("review" in $$parsedSource) {
+            $$parsedSource["review"] = $$createField2_0($$parsedSource["review"]);
+        }
         return new ArtifactJoinRequest($$parsedSource as Partial<ArtifactJoinRequest>);
+    }
+}
+
+export class ArtifactManagement {
+    "control": string;
+    "state": string;
+
+    /** Creates a new ArtifactManagement instance. */
+    constructor($$source: Partial<ArtifactManagement> = {}) {
+        if (!("control" in $$source)) {
+            this["control"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactManagement instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactManagement {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactManagement($$parsedSource as Partial<ArtifactManagement>);
     }
 }
 
@@ -282,7 +338,7 @@ export class ArtifactRecoveryPreview {
      * Creates a new ArtifactRecoveryPreview instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactRecoveryPreview {
-        const $$createField1_0 = $$createType8;
+        const $$createField1_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("changes" in $$parsedSource) {
             $$parsedSource["changes"] = $$createField1_0($$parsedSource["changes"]);
@@ -325,7 +381,7 @@ export class ArtifactRow {
      * Creates a new ArtifactRow instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactRow {
-        const $$createField0_0 = $$createType10;
+        const $$createField0_0 = $$createType11;
         const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
@@ -347,6 +403,7 @@ export class ArtifactScreen {
     "outbox": number;
     "pending": number;
     "recovery": string[];
+    "management"?: ArtifactManagement | null;
     "branches"?: ArtifactBranch[];
 
     /** Creates a new ArtifactScreen instance. */
@@ -371,9 +428,10 @@ export class ArtifactScreen {
      * Creates a new ArtifactScreen instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactScreen {
-        const $$createField0_0 = $$createType12;
+        const $$createField0_0 = $$createType13;
         const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType14;
+        const $$createField4_0 = $$createType15;
+        const $$createField5_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField0_0($$parsedSource["files"]);
@@ -381,8 +439,11 @@ export class ArtifactScreen {
         if ("recovery" in $$parsedSource) {
             $$parsedSource["recovery"] = $$createField3_0($$parsedSource["recovery"]);
         }
+        if ("management" in $$parsedSource) {
+            $$parsedSource["management"] = $$createField4_0($$parsedSource["management"]);
+        }
         if ("branches" in $$parsedSource) {
-            $$parsedSource["branches"] = $$createField4_0($$parsedSource["branches"]);
+            $$parsedSource["branches"] = $$createField5_0($$parsedSource["branches"]);
         }
         return new ArtifactScreen($$parsedSource as Partial<ArtifactScreen>);
     }
@@ -460,7 +521,7 @@ export class DotenvSnapshot {
      * Creates a new DotenvSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): DotenvSnapshot {
-        const $$createField1_0 = $$createType16;
+        const $$createField1_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("entries" in $$parsedSource) {
             $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
@@ -477,13 +538,16 @@ const $$createType3 = artifact$0.Metadata.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
 const $$createType5 = ArtifactHistoryVersion.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = ArtifactRecoveryChange.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = ArtifactCandidateSummary.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = ArtifactRow.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = ArtifactBranch.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = DotenvEntry.createFrom;
-const $$createType16 = $Create.Array($$createType15);
+const $$createType7 = ArtifactEnrollmentDetails.createFrom;
+const $$createType8 = ArtifactRecoveryChange.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = ArtifactCandidateSummary.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = ArtifactRow.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = ArtifactManagement.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = ArtifactBranch.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = DotenvEntry.createFrom;
+const $$createType19 = $Create.Array($$createType18);

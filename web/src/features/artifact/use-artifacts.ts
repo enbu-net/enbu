@@ -42,6 +42,7 @@ export function useArtifacts(path: string, selection: string) {
       !busy && (enrollmentRequired || visibleRequest)
         ? { request: visibleRequest, enroll: enrollmentRequired ? enroll : undefined }
         : undefined,
+    inspectEnrollment: (document: string) => backend.InspectArtifactEnrollment(...args, document),
     admit: (document: string, device: string) =>
       apply(() => backend.AdmitArtifact(...args, document, device)),
     refresh: () => action.run(query.reload),
@@ -59,6 +60,8 @@ export function useArtifacts(path: string, selection: string) {
     pull: (id: string, file: string) => apply(() => backend.PullArtifact(...args, id, file)),
     resolveCandidate: (item: string, chosen: string, reviewed: string[]) =>
       apply(() => backend.ResolveArtifactCandidate(...args, item, chosen, reviewed)),
+    resumeManagement: (control: string) =>
+      apply(() => backend.RetryArtifactControl(...args, control)),
     resolve: (selected: string, heads: string[]) =>
       apply(() => backend.ResolveArtifactControl(...args, selected, heads)),
     recovery,

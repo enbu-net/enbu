@@ -108,7 +108,7 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 
 // VerifyStagedControl checks an unpublished management draft against the
 // current, verified parents before retrying its publication.
-func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Store, current *Controls, scope artifact.ID, root artifact.Digest) error {
+func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Store, current *Controls, scope artifact.ID, root, author artifact.Digest) error {
 	frame, err := fetchManagement(ctx, stage, storage.ArtifactControl, root)
 	if err != nil {
 		return err
@@ -116,6 +116,9 @@ func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Stor
 	draft, err := parseControl(frame, root)
 	if err != nil {
 		return err
+	}
+	if draft.body.Author != author {
+		return artifact.ErrAuthority
 	}
 	if !slices.Equal(draft.body.Parents, current.Heads()) {
 		return artifact.ErrControlFork

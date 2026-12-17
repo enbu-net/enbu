@@ -109,6 +109,7 @@ it("does not carry a join document into another scope in the same folder", async
   vi.mocked(backend.EnrollArtifact).mockResolvedValueOnce({
     device: "scope-a-device",
     request: "scope-a-document",
+    review: {},
   });
   await renderAndSettle(withSession(<HomePage />, { repo: configured }));
   await click(m.artifact_request());

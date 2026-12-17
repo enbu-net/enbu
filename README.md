@@ -118,8 +118,13 @@ enbu member request > request.json
 enbu identity show --json
 ```
 
-Send the request file to an administrator. Compare `device_id` over an
-independent channel. The administrator uses the verified ID and runs
+Send the request file to an administrator. Requests issued by this version
+expire 24 hours after creation. The request command prints a comparison code
+and the time on stderr, so redirecting stdout still writes just the request.
+The administrator can view this information with `enbu member inspect-request request.json`
+or the GUI’s **Review request** button. Compare the code as a quick check and
+always verify the full device ID over an independent channel. The administrator
+uses that separately verified ID and runs
 
 ```bash
 enbu member approve request.json DEVICE

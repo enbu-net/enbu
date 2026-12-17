@@ -54,10 +54,16 @@ func (l ArtifactLocation) Selection() string {
 }
 
 type ArtifactPanel struct {
-	Files    []ArtifactRow `json:"files"`
-	Outbox   int           `json:"outbox"`
-	Pending  int           `json:"pending"`
-	Recovery []string      `json:"recovery"`
+	Files      []ArtifactRow       `json:"files"`
+	Outbox     int                 `json:"outbox"`
+	Pending    int                 `json:"pending"`
+	Recovery   []string            `json:"recovery"`
+	Management *ArtifactManagement `json:"management,omitempty"`
+}
+
+type ArtifactManagement struct {
+	Control string `json:"control"`
+	State   string `json:"state"`
 }
 type ArtifactRow struct {
 	Candidates []ArtifactCandidateSummary `json:"candidates"`
@@ -75,7 +81,10 @@ func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result Art
 	if err != nil {
 		return ArtifactPanel{}, err
 	}
-	result = ArtifactPanel{Outbox: len(q.Outbox), Pending: len(q.Pending), Recovery: q.Recovery, Files: []ArtifactRow{}}
+	result = ArtifactPanel{
+		Outbox: len(q.Outbox), Pending: len(q.Pending), Recovery: q.Recovery,
+		Files: []ArtifactRow{}, Management: q.management,
+	}
 	rows := map[string]int{}
 	for i := range q.Files {
 		f := &q.Files[i]

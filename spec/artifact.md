@@ -277,8 +277,18 @@ one that staged the edit. Base cleanup retains versions referenced by any copy.
 
 The CLI writes an `enbu.artifact.json` descriptor containing only the storage
 location, workspace ID, scope ID and genesis digest. Share the descriptor by a
-trusted channel. Keep the device ID next to its signed enrollment request and
-compare the ID with the joining device before approval.
+trusted channel. Compare the full device ID with the joining device over an
+independent channel before approval. Version 2 enrollment signs the workspace,
+principal and Unix issue time. The approving client checks that its local clock
+is within the request’s 24-hour lifetime and at most five minutes before issue
+time. The supplemental six-digit comparison code is derived from the signed
+bytes; it is not an authentication factor or a substitute for checking the full
+ID. It does not make requests one-time credentials; an already authorized,
+staged Control update may still be retried through the normal management
+operation after the request expires. Legacy version 1 requests
+have no signed deadline or short code and still require the same full-ID check;
+the review UI calls this out and suggests regeneration. Use updated clients on
+both ends, since an old client cannot accept the version 2 request structure.
 
 - `enbu init STORAGE` initializes a repository and its first scope.
   Inside that workspace, use `enbu add`, `enbu push`, `enbu status` and

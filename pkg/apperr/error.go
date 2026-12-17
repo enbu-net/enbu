@@ -10,15 +10,17 @@ import (
 type Code string
 
 const (
-	CodeInternal         Code = "internal"
-	CodeInvalidArgument  Code = "invalid_argument"
-	CodeNotAuthenticated Code = "not_authenticated"
-	CodeAccessDenied     Code = "access_denied"
-	CodeGHCRAccessDenied Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
-	CodeAuthExpired      Code = "authentication_expired"
-	CodeNotInitialized   Code = "not_initialized"
-	CodeConflict         Code = "conflict"
-	CodeUnavailable      Code = "unavailable"
+	CodeInternal              Code = "internal"
+	CodeInvalidArgument       Code = "invalid_argument"
+	CodeNotAuthenticated      Code = "not_authenticated"
+	CodeAccessDenied          Code = "access_denied"
+	CodeGHCRAccessDenied      Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
+	CodeAuthExpired           Code = "authentication_expired"
+	CodeEnrollmentExpired     Code = "enrollment_expired"
+	CodeEnrollmentNotYetValid Code = "enrollment_not_yet_valid" // the request's signed issue time is ahead of this device's clock
+	CodeNotInitialized        Code = "not_initialized"
+	CodeConflict              Code = "conflict"
+	CodeUnavailable           Code = "unavailable"
 
 	// Storage.
 	CodeStorageURLInvalid  Code = "storage_url_invalid" // the storage URL names no registry repository

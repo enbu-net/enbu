@@ -13,6 +13,7 @@ export function createBackendMock() {
   return {
     InitArtifact: vi.fn(async () => {}),
     EnrollArtifact: vi.fn(),
+    InspectArtifactEnrollment: vi.fn(async () => ({})),
     AdmitArtifact: vi.fn(async () => {}),
     GetArtifacts: vi.fn(),
     GetArtifactHistory: vi.fn(),
@@ -27,6 +28,7 @@ export function createBackendMock() {
     SetDotenvEditorOpen: vi.fn(async () => {}),
     SaveArtifactDotenv: vi.fn(async () => ({ path: ".enbu-dotenv-test", temporary: "" })),
     PreviewArtifactRecovery: vi.fn(),
+    RetryArtifactControl: vi.fn(async () => {}),
     RecoverArtifact: vi.fn(async () => {}),
     GetAuthStatus: vi.fn(async () => ({ authenticated: false, workspace_configured: false })),
     StartOAuthLogin: vi.fn(),

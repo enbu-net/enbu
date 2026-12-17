@@ -166,7 +166,14 @@ export const mockBackend: Backend = {
     row.candidates = [candidate];
   },
   async EnrollArtifact() {
-    return { device: "preview", request: "preview" };
+    return {
+      device: "preview",
+      request: "preview",
+      review: { comparison_code: "123456", expires_at: "2027-01-01T03:00:00Z" },
+    };
+  },
+  async InspectArtifactEnrollment() {
+    return { comparison_code: "123456", expires_at: "2027-01-01T03:00:00Z" };
   },
   async AdmitArtifact() {
     throw createAppError("invalid_argument");
@@ -174,6 +181,7 @@ export const mockBackend: Backend = {
   async PreviewArtifactRecovery() {
     throw createAppError("conflict");
   },
+  async RetryArtifactControl() {},
   async RecoverArtifact() {
     throw createAppError("conflict");
   },
