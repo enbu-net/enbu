@@ -36,7 +36,7 @@ func readHistoryTest(t *testing.T, a *app.App, id string) app.ArtifactHistoryLis
 	if err := json.Unmarshal([]byte(invokeHistoryTest(t, a, "history", "list", id, "--json")), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Data.ID != id || !slices.IsSortedFunc(result.Data.Versions, func(a, b app.ArtifactHistoryVersion) int { return strings.Compare(a.Commit, b.Commit) }) {
+	if result.Data.ID != id {
 		t.Fatal(result)
 	}
 	return result.Data
@@ -79,7 +79,7 @@ func TestArtifactHistoryListsEditsWithoutFetchingBlobs(t *testing.T) {
 	store := a.Storage
 	a.Storage = metadataOnlyStore(store)
 	rows := readHistoryTest(t, a, id).Versions
-	if len(rows) != 2 {
+	if len(rows) != 2 || rows[0].Commit != second || rows[1].Commit != first {
 		t.Fatal(rows)
 	}
 	checkHistoryRow(t, rows, app.ArtifactHistoryVersion{Commit: first, Name: ".env", Export: "history"})
@@ -89,7 +89,7 @@ func TestArtifactHistoryListsEditsWithoutFetchingBlobs(t *testing.T) {
 	status = historyStatus(t, a)
 	last := status.Artifacts[0].Candidates[0].Commit
 	rows = readHistoryTest(t, a, id).Versions
-	if len(rows) != 3 {
+	if len(rows) != 3 || rows[0].Commit != last || rows[1].Commit != second || rows[2].Commit != first {
 		t.Fatal(rows)
 	}
 	checkHistoryRow(t, rows, app.ArtifactHistoryVersion{Commit: last, Current: true, Deleted: true})

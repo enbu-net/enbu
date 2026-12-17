@@ -71,9 +71,19 @@ export function GetAppVersion(): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAppVersion");
 }
 
+/**
+ * GetArtifactHistory exposes the CLI's authorized metadata-only history to
+ * Wails and the editor sidecar.
+ */
+export function GetArtifactHistory(path: string, selection: string, item: string): $CancellablePromise<app$0.ArtifactHistoryList> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetArtifactHistory", path, selection, item).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
 export function GetArtifacts(path: string, selection: string): $CancellablePromise<app$0.ArtifactScreen> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetArtifacts", path, selection).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -84,7 +94,7 @@ export function GetArtifacts(path: string, selection: string): $CancellablePromi
  */
 export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAuthStatus").then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -94,13 +104,13 @@ export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
  */
 export function GetIdentity(): $CancellablePromise<identity$0.PublicInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetIdentity").then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
 export function GetOAuthLoginStatus(sessionID: string): $CancellablePromise<$models.OAuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetOAuthLoginStatus", sessionID).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -127,7 +137,7 @@ export function InstallUpdate(): $CancellablePromise<$models.UpdateStatus> {
 
 export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRepositories").then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
@@ -142,7 +152,7 @@ export function Logout(login: string): $CancellablePromise<void> {
 
 export function PreviewArtifactRecovery(path: string, selection: string, commit: string): $CancellablePromise<app$0.ArtifactRecoveryPreview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PreviewArtifactRecovery", path, selection, commit).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -189,7 +199,7 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -216,10 +226,11 @@ const $$createType0 = $models.RepoInfo.createFrom;
 const $$createType1 = selfupdate$0.Status.createFrom;
 const $$createType2 = $models.IdentityDiagnosis.createFrom;
 const $$createType3 = app$0.ArtifactJoinRequest.createFrom;
-const $$createType4 = app$0.ArtifactScreen.createFrom;
-const $$createType5 = $models.AuthStatus.createFrom;
-const $$createType6 = identity$0.PublicInfo.createFrom;
-const $$createType7 = $models.OAuthStatus.createFrom;
-const $$createType8 = $Create.Array($$createType0);
-const $$createType9 = app$0.ArtifactRecoveryPreview.createFrom;
-const $$createType10 = $models.OAuthStart.createFrom;
+const $$createType4 = app$0.ArtifactHistoryList.createFrom;
+const $$createType5 = app$0.ArtifactScreen.createFrom;
+const $$createType6 = $models.AuthStatus.createFrom;
+const $$createType7 = identity$0.PublicInfo.createFrom;
+const $$createType8 = $models.OAuthStatus.createFrom;
+const $$createType9 = $Create.Array($$createType0);
+const $$createType10 = app$0.ArtifactRecoveryPreview.createFrom;
+const $$createType11 = $models.OAuthStart.createFrom;

@@ -15,6 +15,7 @@ export function createBackendMock() {
     EnrollArtifact: vi.fn(),
     AdmitArtifact: vi.fn(async () => {}),
     GetArtifacts: vi.fn(),
+    GetArtifactHistory: vi.fn(),
     ResolveArtifactCandidate: vi.fn(async () => {}),
     ResolveArtifactControl: vi.fn(async () => {}),
     PushArtifacts: vi.fn(async () => {}),

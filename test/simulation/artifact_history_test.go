@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,9 +26,10 @@ func TestArtifactHistoryListTracksGrantsAndPrunedOriginals(t *testing.T) {
 	artifactOK(t, err)
 	device := enrollArtifactActor(t, admin, reader, loc)
 
+	item := hex.EncodeToString(id[:])
 	list := func() []app.ArtifactHistoryVersion {
 		t.Helper()
-		history, err := reader.ArtifactHistory(ctx, loc, id)
+		history, err := reader.ArtifactHistoryForSelection(ctx, loc, item)
 		artifactOK(t, err)
 		return history.Versions
 	}
@@ -38,8 +40,13 @@ func TestArtifactHistoryListTracksGrantsAndPrunedOriginals(t *testing.T) {
 			t.Fatal(rows)
 		}
 	}
+	direct, err := reader.ArtifactHistory(ctx, loc, id)
+	artifactOK(t, err)
+	if fromSelection := list(); !slices.Equal(direct.Versions, fromSelection) {
+		t.Fatal("desktop selection and CLI ID returned different history")
+	}
 	expectSingle(original.Commit)
-	edit, err := app.ObservedEdit(hex.EncodeToString(id[:]), []string{original.Commit}, false)
+	edit, err := app.ObservedEdit(item, []string{original.Commit}, false)
 	artifactOK(t, err)
 	edit.Source = strings.NewReader("A=two\n")
 	latest, err := reader.ArtifactApply(ctx, loc, []app.ArtifactInput{edit})
@@ -52,17 +59,16 @@ func TestArtifactHistoryListTracksGrantsAndPrunedOriginals(t *testing.T) {
 	_, err = admin.ArtifactGrantHistory(ctx, loc, device, key)
 	artifactOK(t, err)
 	rows := list()
-	if len(rows) != 2 {
-		t.Fatal(rows)
+	if len(rows) != 2 || rows[0].Commit != latest.Commit || rows[1].Commit != original.Commit {
+		t.Fatal("expected the replacement before its archived parent", rows)
 	}
-	for _, row := range rows {
-		if row.Commit == original.Commit && (row.Current || row.Export != "history" || row.Deleted) {
-			t.Fatal(row)
-		}
+	if row := rows[1]; row.Current || row.Export != "history" || row.Deleted {
+		t.Fatal(row)
 	}
 	cut, err := admin.ArtifactPreparePrune(ctx, loc)
 	artifactOK(t, err)
 	_, err = admin.ArtifactPrune(ctx, loc, cut)
 	artifactOK(t, err)
+	// The parent receipt still orders the child even when its material was pruned.
 	expectSingle(latest.Commit)
 }

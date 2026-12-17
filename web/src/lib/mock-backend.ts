@@ -77,6 +77,25 @@ export const mockBackend: Backend = {
       recovery: [],
     };
   },
+  async GetArtifactHistory(path, selection, id) {
+    const row = selected(path, selection).find((file) => file.id === id);
+    return {
+      id,
+      pending: 0,
+      versions:
+        row?.candidates.map((c) =>
+          c.metadata
+            ? {
+                commit: c.commit,
+                name: c.metadata.name,
+                export: "current",
+                deleted: false,
+                current: true,
+              }
+            : { commit: c.commit, deleted: true, current: true },
+        ) ?? [],
+    };
+  },
   async TrackArtifact(path, selection, file) {
     const rows = selected(path, selection);
     if (rows.some((row) => row.path === file)) throw createAppError("conflict");
