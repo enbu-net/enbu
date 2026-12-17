@@ -54,7 +54,12 @@ func (w *Workspace) nextControl() (*Control, error) {
 }
 
 func (w *Workspace) rotate(ctx context.Context, manager signing.Signer, identity agefile.Identity, next *Control, retired []RetiredObject) (artifact.Digest, error) {
-	parents, err := w.mutationParents(next)
+	// A cut replaces the live baseline. A usable partial view is not
+	// complete enough to carry it forward into a new epoch.
+	if w.incompleteReplay {
+		return artifact.Digest{}, artifact.ErrDependency
+	}
+	parents, err := w.controls.mutationParents(w.epoch.Scope, next)
 	if err != nil {
 		return artifact.Digest{}, err
 	}
@@ -131,7 +136,7 @@ func (w *Workspace) completeCut(ctx context.Context, manager signing.Signer, nex
 }
 
 func (w *Workspace) publishControl(ctx context.Context, manager signing.Signer, next *Control) (artifact.Digest, error) {
-	parents, err := w.mutationParents(next)
+	parents, err := w.controls.mutationParents(w.epoch.Scope, next)
 	if err != nil {
 		return artifact.Digest{}, err
 	}
@@ -148,17 +153,17 @@ func (w *Workspace) publishControl(ctx context.Context, manager signing.Signer, 
 // Current management operations can rotate only the workspace's single
 // scope. Historical Controls may describe more; this restriction is on
 // preparing and publishing a new Control, not on verification of history.
-func (w *Workspace) mutationParents(next *Control) ([]*VerifiedControl, error) {
-	if len(next.Spaces) != 1 || next.Spaces[0].Scope != w.epoch.Scope {
+func (c *Controls) mutationParents(scope artifact.ID, next *Control) ([]*VerifiedControl, error) {
+	if len(next.Spaces) != 1 || next.Spaces[0].Scope != scope {
 		return nil, artifact.ErrInvalid
 	}
 	parents := make([]*VerifiedControl, 0, len(next.Parents))
 	for _, ref := range next.Parents {
-		parent := w.controls.records[ref]
+		parent := c.records[ref]
 		if parent == nil {
 			return nil, artifact.ErrAuthority
 		}
-		if len(parent.control.Spaces) != 1 || parent.control.Spaces[0].Scope != w.epoch.Scope {
+		if len(parent.control.Spaces) != 1 || parent.control.Spaces[0].Scope != scope {
 			return nil, artifact.ErrInvalid
 		}
 		parents = append(parents, parent)

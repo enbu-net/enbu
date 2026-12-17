@@ -128,6 +128,7 @@ func (w *Workspace) replayCommits(ctx context.Context, ids []digest.Digest) (*Wo
 		}
 		w.current[id] = true
 	}
+	w.incompleteReplay = len(pending) != 0
 	slices.SortFunc(pending, artifact.CompareDigest)
 	return w, pending, nil
 }

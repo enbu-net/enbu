@@ -106,6 +106,28 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	return result, nil
 }
 
+// VerifyStagedControl checks an unpublished management draft against the
+// current, verified parents before retrying its publication.
+func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Store, current *Controls, scope artifact.ID, root artifact.Digest) error {
+	frame, err := fetchManagement(ctx, stage, storage.ArtifactControl, root)
+	if err != nil {
+		return err
+	}
+	draft, err := parseControl(frame, root)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(draft.body.Parents, current.Heads()) {
+		return artifact.ErrControlFork
+	}
+	parents, err := current.mutationParents(scope, &draft.body)
+	if err != nil {
+		return err
+	}
+	_, err = draft.verify(ctx, r.Genesis, parents)
+	return err
+}
+
 // Transport failures do not establish what the addressed bytes contain.
 // Once the digest matches, a format violation only invalidates this record.
 func checkManagementFrame(raw []byte, kind storage.Kind, id artifact.Digest) error {

@@ -70,10 +70,13 @@ func (a *App) changeControl(ctx context.Context, l ArtifactLocation, s *artifact
 		if err != nil {
 			return artifact.Digest{}, err
 		}
-	} else if attempt.Request != request {
+		// prepare already verified these bytes under current rules.
+		return attempt.Root, a.publishControlAttempt(ctx, l, s)
+	}
+	if attempt.Request != request {
 		return artifact.Digest{}, artifact.ErrConflict
 	}
-	return attempt.Root, a.finishControl(ctx, l, s, heads)
+	return attempt.Root, a.resumeControlAttempt(ctx, l, s)
 }
 
 func (s *artifactSession) stageControl(ctx context.Context, selection string, heads []artifact.Digest, request artifact.Digest, prepare prepareControl) (*controlAttempt, error) {
@@ -151,24 +154,35 @@ func (a *App) RetryArtifactControl(ctx context.Context, l ArtifactLocation, conf
 	if attempt == nil || attempt.Selection != l.Selection() || attempt.Root != root {
 		return artifact.ErrConflict
 	}
+	return a.resumeControlAttempt(ctx, l, s)
+}
+
+func (a *App) resumeControlAttempt(ctx context.Context, l ArtifactLocation, s *artifactSession) error {
 	graph, err := a.artifactBranches(ctx, l, s)
 	if err != nil {
 		return err
 	}
-	return a.finishControl(ctx, l, s, graph.Heads())
-}
-
-func (a *App) finishControl(ctx context.Context, l ArtifactLocation, s *artifactSession, heads []artifact.Digest) error {
-	attempt := s.pin.Management
-	root := attempt.Root
-	if len(heads) == 1 && heads[0] == root {
-		return a.acceptControl(ctx, l, s, root)
+	attempt, heads := s.pin.Management, graph.Heads()
+	if len(heads) == 1 && heads[0] == attempt.Root {
+		return a.acceptControl(ctx, l, s, attempt.Root)
 	}
 	if !slices.Equal(attempt.Parents, heads) {
 		return artifact.ErrControlFork
 	}
+	if !draftName(attempt.Draft) || len(attempt.Objects) == 0 {
+		return artifact.ErrInvalid
+	}
+	stage := local.New(s.spool(attempt.Draft))
+	if err := s.repo.VerifyStagedControl(ctx, stage, graph, s.scope, attempt.Root); err != nil {
+		return err
+	}
+	return a.publishControlAttempt(ctx, l, s)
+}
+
+func (a *App) publishControlAttempt(ctx context.Context, l ArtifactLocation, s *artifactSession) error {
+	attempt := s.pin.Management
 	if err := attempt.send(ctx, s); err != nil {
 		return err
 	}
-	return a.acceptControl(ctx, l, s, root)
+	return a.acceptControl(ctx, l, s, attempt.Root)
 }
