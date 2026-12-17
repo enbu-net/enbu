@@ -104,14 +104,16 @@ export class EnbuPanel {
         if (["Logout", "SwitchAccount", "SelectRepository"].includes(message.method)) {
           drafts.invalidate();
         }
+        const observeAuth =
+          message.method === "GetAuthStatus" ? drafts.beginObservation() : undefined;
         sidecar.client.request(message.method, message.params).then(
           (result) => {
-            if (message.method === "GetAuthStatus") drafts.observe(result);
+            observeAuth?.(result);
             this.#post({ type: "result", id: message.id, result });
             return;
           },
           (err: unknown) => {
-            if (message.method === "GetAuthStatus") drafts.observe(undefined);
+            observeAuth?.(undefined);
             this.#post({
               type: "error",
               id: message.id,
