@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"io/fs"
 	"sync"
 
@@ -43,7 +44,7 @@ func (s *Identities) get(workspaceID string, create bool) (*keys, bool, error) {
 		return k, false, nil
 	}
 	if !create {
-		return nil, false, fs.ErrNotExist
+		return nil, false, errors.Join(identity.ErrUninitialized, fs.ErrNotExist)
 	}
 	k := &keys{age: s.Age}
 	if k.age == nil {

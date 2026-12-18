@@ -3,6 +3,7 @@ package oci
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -11,6 +12,10 @@ import (
 	"oras.land/oras-go/v2/registry/remote/credentials"
 	"oras.land/oras-go/v2/registry/remote/retry"
 )
+
+// ErrInvalidRepository reports a reference that does not name one OCI
+// repository: a registry host and a repository path, without a tag or digest.
+var ErrInvalidRepository = errors.New("storage OCI URL must name a repository")
 
 // New publishes each revision as one OCI manifest under a unique tag. No
 // Referrers `subject` is set: GHCR has no native Referrers support and the
@@ -38,10 +43,10 @@ func NewGHCR(ref string, credential auth.CredentialFunc, token func() (string, e
 func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transport http.RoundTripper) (ociStore, error) {
 	r, err := remote.NewRepository(ref)
 	if err != nil {
-		return ociStore{}, err
+		return ociStore{}, fmt.Errorf("%w: %w", ErrInvalidRepository, err)
 	}
 	if r.Reference.Reference != "" {
-		return ociStore{}, errors.New("storage OCI URL must identify a repository without a tag or digest")
+		return ociStore{}, fmt.Errorf("%w: it has a tag or digest", ErrInvalidRepository)
 	}
 	if credential == nil && !plainHTTP {
 		store, err := credentials.NewStoreFromDocker(credentials.StoreOptions{})
@@ -70,6 +75,7 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transpor
 	r.Client = &auth.Client{Client: &http.Client{Transport: retry.NewTransport(transport)}, Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP
 	r.TagListPageSize = tagListPageSize
+	r.TagListMaxPages = tagListMaxPages
 	return ociStore{repo: r}, nil
 }
 

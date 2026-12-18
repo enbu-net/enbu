@@ -225,10 +225,7 @@ func (c *artifactCLI) pull(cmd *cobra.Command, paths []string) error {
 		return err
 	}
 	written, err := c.app.ArtifactPull(cmd.Context(), loc, paths)
-	if err != nil {
-		return err
-	}
-	return writeJSON(cmd, written)
+	return writePullResult(cmd, written, written, err)
 }
 
 func (c *artifactCLI) checkout(cmd *cobra.Command, args []string) error {

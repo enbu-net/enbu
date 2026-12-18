@@ -35,22 +35,28 @@ func (a *App) artifactBranches(ctx context.Context, where ArtifactLocation, s *a
 // ArtifactBranches remains available when the normal sync stops at a fork.
 func (a *App) ArtifactBranches(ctx context.Context, where ArtifactLocation) (result []ArtifactBranch, err error) {
 	defer normalizeError(&err)
+	result, _, err = a.artifactBranchStatus(ctx, where)
+	return result, err
+}
+
+func (a *App) artifactBranchStatus(ctx context.Context, where ArtifactLocation) (result []ArtifactBranch, management *ArtifactManagement, err error) {
 	s, err := a.localArtifactSession(ctx, where)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer s.close()
 	graph, err := a.artifactBranches(ctx, where, s)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for _, id := range graph.Heads() {
+	heads := graph.Heads()
+	for _, id := range heads {
 		c, err := graph.Branch(id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if hex.EncodeToString(c.Workspace[:]) != where.Workspace {
-			return nil, artifact.ErrAuthority
+			return nil, nil, artifact.ErrAuthority
 		}
 		branch := ArtifactBranch{Head: hex.EncodeToString(id[:]), Policy: string(c.Policy)}
 		for _, member := range c.Members {
@@ -68,7 +74,7 @@ func (a *App) ArtifactBranches(ctx context.Context, where ArtifactLocation) (res
 		}
 		result = append(result, branch)
 	}
-	return result, nil
+	return result, artifactManagementStatus(s.pin.Management, where.Selection(), heads), nil
 }
 
 func (a *App) ArtifactResolveControl(ctx context.Context, where ArtifactLocation, selected artifact.Digest, reviewed []artifact.Digest) (result artifact.Digest, err error) {

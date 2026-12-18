@@ -21,9 +21,26 @@ export enum Code {
      */
     CodeGHCRAccessDenied = "ghcr_access_denied",
     CodeAuthExpired = "authentication_expired",
+    CodeEnrollmentExpired = "enrollment_expired",
+
+    /**
+     * the request's signed issue time is ahead of this device's clock
+     */
+    CodeEnrollmentNotYetValid = "enrollment_not_yet_valid",
     CodeNotInitialized = "not_initialized",
     CodeConflict = "conflict",
     CodeUnavailable = "unavailable",
+
+    /**
+     * Storage.
+     * the storage URL names no registry repository
+     */
+    CodeStorageURLInvalid = "storage_url_invalid",
+
+    /**
+     * the storage or GitHub could not be reached
+     */
+    CodeNetworkUnreachable = "network_unreachable",
 
     /**
      * Workspace security protocol.
@@ -31,6 +48,7 @@ export enum Code {
      */
     CodeUntrusted = "untrusted_state",
     CodeControlForked = "control_forked",
+    CodeEnrollmentRequired = "enrollment_required",
 
     /**
      * Local device.
@@ -65,6 +83,31 @@ export enum Code {
      * the dotenv input exceeds the run limit
      */
     CodeFileTooLarge = "file_too_large",
+
+    /**
+     * the local file could not be read
+     */
+    CodeDotenvUnreadable = "dotenv_unreadable",
+
+    /**
+     * the working document or edit has invalid dotenv syntax
+     */
+    CodeDotenvInvalid = "dotenv_invalid",
+
+    /**
+     * the working file no longer matches the editor revision
+     */
+    CodeDotenvChanged = "dotenv_changed",
+
+    /**
+     * the document exceeds the interactive editor limit
+     */
+    CodeDotenvTooLarge = "dotenv_too_large",
+
+    /**
+     * the file was installed but its tracking state was not saved
+     */
+    CodeArtifactTrackingUnsaved = "artifact_tracking_unsaved",
 
     /**
      * Command line mistakes. Their parameters are command names, flag names

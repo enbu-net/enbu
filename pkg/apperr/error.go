@@ -10,20 +10,27 @@ import (
 type Code string
 
 const (
-	CodeInternal         Code = "internal"
-	CodeInvalidArgument  Code = "invalid_argument"
-	CodeNotAuthenticated Code = "not_authenticated"
-	CodeAccessDenied     Code = "access_denied"
-	CodeGHCRAccessDenied Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
-	CodeAuthExpired      Code = "authentication_expired"
-	CodeNotInitialized   Code = "not_initialized"
-	CodeConflict         Code = "conflict"
-	CodeUnavailable      Code = "unavailable"
+	CodeInternal              Code = "internal"
+	CodeInvalidArgument       Code = "invalid_argument"
+	CodeNotAuthenticated      Code = "not_authenticated"
+	CodeAccessDenied          Code = "access_denied"
+	CodeGHCRAccessDenied      Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
+	CodeAuthExpired           Code = "authentication_expired"
+	CodeEnrollmentExpired     Code = "enrollment_expired"
+	CodeEnrollmentNotYetValid Code = "enrollment_not_yet_valid" // the request's signed issue time is ahead of this device's clock
+	CodeNotInitialized        Code = "not_initialized"
+	CodeConflict              Code = "conflict"
+	CodeUnavailable           Code = "unavailable"
+
+	// Storage.
+	CodeStorageURLInvalid  Code = "storage_url_invalid" // the storage URL names no registry repository
+	CodeNetworkUnreachable Code = "network_unreachable" // the storage or GitHub could not be reached
 
 	// Workspace security protocol.
 	CodeUntrusted Code = "untrusted_state" // signature, author or encoding failed verification
 
-	CodeControlForked Code = "control_forked"
+	CodeControlForked      Code = "control_forked"
+	CodeEnrollmentRequired Code = "enrollment_required"
 
 	// Local device.
 	CodeIdentityUnavailable Code = "identity_unavailable" // no hardware or keyring backend can hold a key here
@@ -35,6 +42,12 @@ const (
 	CodeUpdateUnverified    Code = "update_unverified" // a downloaded update failed its signature or checksum and was not installed
 	CodeFilePathInvalid     Code = "file_path_invalid" // an environment file's path is outside the folder or a place enbu never writes
 	CodeFileTooLarge        Code = "file_too_large"    // the dotenv input exceeds the run limit
+	CodeDotenvUnreadable    Code = "dotenv_unreadable" // the local file could not be read
+	CodeDotenvInvalid       Code = "dotenv_invalid"    // the working document or edit has invalid dotenv syntax
+	CodeDotenvChanged       Code = "dotenv_changed"    // the working file no longer matches the editor revision
+	CodeDotenvTooLarge      Code = "dotenv_too_large"  // the document exceeds the interactive editor limit
+
+	CodeArtifactTrackingUnsaved Code = "artifact_tracking_unsaved" // the file was installed but its tracking state was not saved
 
 	// Command line mistakes. Their parameters are command names, flag names
 	// and usage lines enbu itself defines, never what was typed as a value,
@@ -209,9 +222,9 @@ func ExitCode(err error) int {
 		return exit.Code
 	}
 	switch CodeOf(err) {
-	case CodeInvalidArgument, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
+	case CodeInvalidArgument, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid, CodeStorageURLInvalid:
 		return 2
-	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
+	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied, CodeEnrollmentRequired:
 		return 3
 	case CodeConflict, CodeControlForked:
 		return 4

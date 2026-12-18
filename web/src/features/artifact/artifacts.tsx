@@ -1,18 +1,19 @@
-import { useState } from "react";
 import { Box, Flex, VStack } from "styled-system/jsx";
+import { CopyField } from "../../components/copy-field";
 import { ErrorAlert } from "../../components/error-alert";
-import { Button, Heading, Input, Text } from "../../components/ui";
+import { Button, Heading, Text } from "../../components/ui";
 import { m } from "../../paraglide/messages";
 import { ApproveDevice, RequestAccess } from "./membership";
 import { BranchReview } from "./branch-review";
 import { RecoveryReview } from "./recovery-review";
 import { collisions } from "./review";
-import { useArtifacts } from "./use-artifacts";
+import { useArtifacts, type ArtifactsView } from "./use-artifacts";
+import { ArtifactTrackForm } from "./artifact-track-form";
 import { ArtifactFile } from "./artifact-file";
+import { ArtifactHistory } from "./artifact-history";
 
 export function Artifacts({ path, selection }: { path: string; selection: string }) {
   const view = useArtifacts(path, selection);
-  const [file, setFile] = useState("");
   const branches = view.data?.branches;
   const duplicates = collisions(view.data?.files ?? []);
   return (
@@ -34,8 +35,11 @@ export function Artifacts({ path, selection }: { path: string; selection: string
         )}
       </Flex>
       {view.error && <ErrorAlert error={view.error} />}
-      {!view.data && !view.busy && <RequestAccess request={view.request} enroll={view.enroll} />}
-      {view.data && !branches && <ApproveDevice busy={view.busy} admit={view.admit} />}
+      <ManagementResume view={view} />
+      {view.join && <RequestAccess {...view.join} />}
+      {view.data && !branches && (
+        <ApproveDevice busy={view.busy} inspect={view.inspectEnrollment} admit={view.admit} />
+      )}
       {branches && (
         <BranchReview
           key={JSON.stringify(branches.map((b) => b.head))}
@@ -44,33 +48,19 @@ export function Artifacts({ path, selection }: { path: string; selection: string
           resolve={view.resolve}
         />
       )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!file || view.busy) return;
-          void view.track(file).then((error) => {
-            if (!error) setFile("");
-            return error;
-          });
-        }}
-      >
-        <Flex gap="2">
-          <Input
-            aria-label={m.artifact_path()}
-            placeholder={m.artifact_path()}
-            value={file}
-            disabled={view.busy}
-            onChange={(event) => setFile(event.target.value)}
-          />
-          <Button type="submit" disabled={view.busy || !file}>
-            {m.artifact_add()}
-          </Button>
-        </Flex>
-      </form>
+      <ArtifactTrackForm busy={view.busy} track={view.track} />
       {view.data && !branches && (
-        <Text color="fg.muted" role="status">
-          {m.artifact_summary({ count: view.data.files.length, pending: view.data.pending })}
-        </Text>
+        <>
+          <Text color="fg.muted" role="status">
+            {m.artifact_summary({ count: view.data.files.length, pending: view.data.pending })}
+          </Text>
+          <ArtifactHistory
+            key={JSON.stringify([path, selection])}
+            path={path}
+            selection={selection}
+            files={view.data.files}
+          />
+        </>
       )}
       {view.data?.recovery.map((commit) => (
         <Box key={commit}>
@@ -90,6 +80,35 @@ export function Artifacts({ path, selection }: { path: string; selection: string
       {view.data?.files.map((row) => (
         <ArtifactFile key={row.id} row={row} duplicates={duplicates} view={view} />
       ))}
+    </VStack>
+  );
+}
+
+function ManagementResume({ view }: { view: ArtifactsView }) {
+  const management = view.data?.management;
+  if (!management) return null;
+  const { control, state } = management;
+  const published = state === "published";
+  const canResume = published || state === "retryable";
+  return (
+    <VStack gap="2" alignItems="stretch">
+      <Text role="status">
+        {published
+          ? m.artifact_managementPublished()
+          : canResume
+            ? m.artifact_managementPending()
+            : m.artifact_managementStale()}
+      </Text>
+      <CopyField label={m.artifact_managementId()} value={control} />
+      {canResume && (
+        <Button
+          variant="outline"
+          disabled={view.busy}
+          onClick={() => void view.resumeManagement(control)}
+        >
+          {published ? m.artifact_finishManagement() : m.artifact_retryManagement()}
+        </Button>
+      )}
     </VStack>
   );
 }

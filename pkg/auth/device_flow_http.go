@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
 func (c *deviceFlowClient) requestDeviceCode(
@@ -74,6 +76,10 @@ func (c *deviceFlowClient) postForm(
 
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if ctx.Err() == nil && IsNetworkFailure(err) {
+			// No answer from GitHub: the person can check the connection and retry.
+			return apperr.Wrap(apperr.CodeNetworkUnreachable, "reach GitHub", err, nil)
+		}
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {

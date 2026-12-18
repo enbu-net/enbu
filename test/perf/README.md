@@ -27,3 +27,37 @@ bytes transferred. A 200 ms estimate per call helps compare request counts.
 Real HTTP pagination, parallel transfers and registry-specific calls can
 change the elapsed time. The request limits in `budget.go` apply at the
 default writer count for workspaces up to six members.
+
+## Paged OCI discovery
+
+`go test -run '^$' -bench '^BenchmarkLargeTeamInventory$' -benchmem ./pkg/storage/oci`
+lists 122,000 names through the OCI client: 1,000 people × two devices × 60
+Commit tags plus one Control tag per device. A fixture supplies 100 names
+per page. Both searches must return the exact sorted digests and share all
+1,220 pages of the same operation. Preparation is outside the measurement.
+This measures local pagination, decoding and selection, **not** registry
+latency, signed Control verification, or 2,000 sequential admissions.
+
+Discovery remains bounded: 131,072 results per kind, 262,144 raw names,
+32 MiB of raw name bytes, and 4,096 OCI pages. Duplicate and unrelated names
+count toward the raw limits. An incomplete listing fails rather than
+silently returning a prefix. No history is removed by discovery.
+
+## Cold Control ancestry
+
+`go test -count=1 -run '^TestDeepPinnedControlHistory$' -v ./pkg/artifact/repository`
+publishes 1,025 signed label changes after genesis and opens from a cold
+pin while the listing only shows genesis. The fixture checks that all 1,026
+records verify, once each. It does not model a growing roster.
+
+A Control open budgets 131,072 first visits, including unlisted ancestors,
+and 1,048,576 parent links. A walk keeps up to 64 MiB of pending signed
+bodies and signatures (not a bound on total memory); beyond that it retains
+the parent links and rereads each omitted draft once by digest before
+verification. Verified rosters and decisions still occupy memory.
+
+To exercise both former thresholds, run
+`go test -run '^$' -bench '^BenchmarkColdControlHistory$' -benchtime=1x ./pkg/artifact/repository`.
+It reopens 20,002 signed Controls with a stable one-device roster. Fixture
+construction is outside the timed loop. The read count includes draft
+rereads but excludes initial publication.

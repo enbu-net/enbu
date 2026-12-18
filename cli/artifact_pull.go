@@ -24,11 +24,19 @@ func (c *artifactCLI) pullAll(cmd *cobra.Command, loc app.ArtifactLocation) erro
 		}
 	}
 	written, err := c.app.ApplyArtifactPull(cmd.Context(), loc, plan, allow)
-	if err != nil {
-		return err
-	}
 	if allow {
 		plan.Pending = nil
 	}
-	return writeJSON(cmd, map[string]any{"written": nonNil(written), "pending": nonNil(plan.Pending)})
+	return writePullResult(cmd, written, map[string]any{"written": nonNil(written), "pending": nonNil(plan.Pending)}, err)
+}
+
+// A later output can fail after earlier files were installed and recorded.
+func writePullResult(cmd *cobra.Command, written []string, data any, err error) error {
+	if err != nil {
+		if len(written) != 0 {
+			return &partialError{error: err, data: data}
+		}
+		return err
+	}
+	return writeJSON(cmd, data)
 }

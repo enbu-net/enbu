@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -86,11 +88,15 @@ func (a *App) artifactSession(ctx context.Context, where ArtifactLocation) (*art
 }
 
 func (a *App) openArtifactSession(ctx context.Context, where ArtifactLocation, preview bool) (*artifactSession, error) {
+	return a.openArtifactSessionMode(ctx, where, preview, false)
+}
+
+func (a *App) openArtifactSessionMode(ctx context.Context, where ArtifactLocation, preview, freshMetadata bool) (*artifactSession, error) {
 	s, err := a.localArtifactSession(ctx, where)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.openArtifact(ctx, where, s, preview); err != nil {
+	if err := a.openArtifactMode(ctx, where, s, preview, freshMetadata); err != nil {
 		s.close()
 		return nil, err
 	}
@@ -114,7 +120,10 @@ func (a *App) localArtifactSession(ctx context.Context, where ArtifactLocation) 
 	dev, err := a.Identities.Load(ctx, where.Workspace)
 	if err != nil {
 		_ = root.Close()
-		return nil, err
+		if errors.Is(err, identity.ErrUninitialized) {
+			return nil, apperr.Wrap(apperr.CodeEnrollmentRequired, "", err, nil)
+		}
+		return nil, identityError(err)
 	}
 	s := &artifactSession{repo: repo, scope: scope, root: root, clock: a.clock(), device: dev, directory: key}
 	s.pin, err = s.readPin(ctx)
@@ -146,11 +155,15 @@ func (l ArtifactLocation) addresses() (artifact.ID, artifact.Digest, error) {
 }
 
 func (a *App) openArtifact(ctx context.Context, l ArtifactLocation, s *artifactSession, preview bool) error {
+	return a.openArtifactMode(ctx, l, s, preview, false)
+}
+
+func (a *App) openArtifactMode(ctx context.Context, l ArtifactLocation, s *artifactSession, preview, freshMetadata bool) error {
 	store, err := a.openStorage(l.Storage)
 	if err != nil {
 		return err
 	}
-	if preview && !storage.ArtifactGraph(store) {
+	if preview && !freshMetadata && !storage.ArtifactGraph(store) {
 		store = artifactCache(store, s.directory)
 	}
 	s.repo.Store = store
@@ -177,6 +190,9 @@ func openArtifactFor(ctx context.Context, repo *repository.Repository, controls 
 	id, err := repository.DeviceAddress(dev.Signer.Public())
 	if err != nil {
 		return nil, nil, err
+	}
+	if controls.Head.NeedsEnrollment(scope, id) {
+		return nil, nil, apperr.Wrap(apperr.CodeEnrollmentRequired, "", artifact.ErrInvalid, nil)
 	}
 	epoch, err := repo.OpenEpoch(ctx, controls, scope, id, dev.Identity)
 	if err != nil {
@@ -219,6 +235,7 @@ type ArtifactQuery struct {
 	Keys         string            `json:"keys"`
 	Artifacts    []ArtifactSummary `json:"artifacts"`
 	Pending      []artifact.Digest `json:"pending"`
+	management   *ArtifactManagement
 }
 
 func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result ArtifactQuery, err error) {
@@ -238,11 +255,16 @@ func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result
 	if err := a.describeFiles(s); err != nil {
 		return ArtifactQuery{}, err
 	}
-	var management string
-	if op := s.pin.Management; op != nil {
-		management = hex.EncodeToString(op.Root[:])
+	result = ArtifactQuery{
+		Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]),
+		Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]),
+		Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending),
+		management: artifactManagementStatus(s.pin.Management, where.Selection(), []artifact.Digest{control}),
 	}
-	return ArtifactQuery{Management: management, Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]), Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]), Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending)}, nil
+	if result.management != nil {
+		result.Management = result.management.Control
+	}
+	return result, nil
 }
 
 func (s *artifactSession) spool(name string) string {

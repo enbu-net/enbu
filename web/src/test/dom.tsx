@@ -63,6 +63,7 @@ function testSession(overrides: Partial<Session> = {}): Session {
     status: { authenticated: true, workspace_configured: false, username: "u" },
     loading: false,
     error: null,
+    repoError: null,
     repo: noRepo,
     refresh: async () => {},
     setRepo: () => {},

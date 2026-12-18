@@ -10,9 +10,13 @@ export type {
 } from "../bindings/github.com/enbu-net/enbu/desktop/models";
 export type {
   ArtifactBranch,
+  ArtifactEnrollmentDetails,
   ArtifactJoinRequest,
   ArtifactRecoveryPreview,
   ArtifactRow,
+  DotenvEntry,
+  DotenvSaveResult,
+  DotenvSnapshot,
 } from "../bindings/github.com/enbu-net/enbu/app/models";
 export type { PublicInfo } from "../bindings/github.com/enbu-net/enbu/pkg/identity/models";
 export { Method as UpdateMethod } from "../bindings/github.com/enbu-net/enbu/pkg/selfupdate/models";

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
 
@@ -211,7 +212,11 @@ func (s *artifactSession) installVerified(ctx context.Context, root *os.Root, pl
 	if err != nil {
 		return err
 	}
-	return lock.writePin()
+	if err := lock.writePin(); err != nil {
+		// The verified file is already in place, even though its base was not saved.
+		return apperr.Wrap(apperr.CodeArtifactTrackingUnsaved, "", err, nil)
+	}
+	return nil
 }
 
 // ArtifactCheckout assigns a distinct output to one selected ID. Never move

@@ -85,6 +85,32 @@ dotenv file. Approvals belong to the device and file. Loader variables
 require `--allow NAME` each time, even if approved previously. This filters
 the shared file; it does not clear values inherited from the shell.
 
+### Edit .env variables in Desktop or VS Code
+
+Track an existing .env file with **Use .env key-by-key merging** enabled, then choose
+**Edit .env variables**. Values are hidden until you show them. You can add, edit
+and remove entries of files up to 64 KiB. **Save a local copy** writes the result
+to a new private file beside the original, which Git ignores, and changes neither
+the working file nor what **Send changes** sends. Compare the copy, apply it
+yourself, and delete it afterwards: it holds plaintext values.
+
+If the working file changes while you are editing, choose **Save a local copy**
+first. If enbu detects a conflict, it keeps your draft and does not create a
+copy. Choose **Compare with the current file**, decide what to keep for each
+difference, then select **Update draft**. This step does not write a file.
+If you want a copy of the updated draft, choose **Save a local copy** again.
+
+For a remote-only file, **Save to this device** first. Files tracked as opaque
+retain their existing mode and are not converted automatically.
+
+Use a drive that supports hard links for copies. On exFAT or FAT32, move
+the workspace to a supported drive before editing. The editor never falls back
+to replacing a file. If a GitHub sign-in interrupts Desktop, reopen the file
+under the same account in the same window. The home screen keeps up to eight
+drafts in memory only. Leaving it or quitting discards them.
+
+Desktop and VS Code keep drafts in memory only. For GitHub-backed storage, VS Code drops remembered drafts when it detects a different account or sign-out. Workspaces that do not use GitHub login are unaffected by account switches.
+
 ## Invite a device
 
 The new device opens the project with the shared descriptor and runs
@@ -94,8 +120,13 @@ enbu member request > request.json
 enbu identity show --json
 ```
 
-Send the request file to an administrator. Compare `device_id` over an
-independent channel. The administrator uses the verified ID and runs
+Send the request file to an administrator. Requests issued by this version
+expire 24 hours after creation. The request command prints a comparison code
+and the time on stderr, so redirecting stdout still writes just the request.
+The administrator can view this information with `enbu member inspect-request request.json`
+or the GUI’s **Review request** button. Compare the code as a quick check and
+always verify the full device ID over an independent channel. The administrator
+uses that separately verified ID and runs
 
 ```bash
 enbu member approve request.json DEVICE
@@ -110,7 +141,17 @@ with its readers.
 ## Resolve or recover edits
 
 `enbu status` shows the file IDs, versions, pending publications and recovery
-work. Independent edits can produce a merged view. When candidates disagree,
+work. To list readable history for one file, run `enbu history list ID`. It
+shows current candidates, retained archived edits and deletions, not file
+contents. Each version is listed before the versions it replaced; edits have
+no trusted timestamp, so concurrent edits keep a fixed Commit ID order, not a
+time order. The `export` field tells you whether to use
+`enbu export ID COMMIT` or add `--history`; a deletion has no export. Pruned or
+inaccessible history is omitted, and export still verifies that the material
+is available. Listing checks the retained original for each archived edit, so
+long histories can require many metadata reads.
+
+Independent edits can produce a merged view. When candidates disagree,
 inspect each with `enbu export ID COMMIT`. Resolve only the set you reviewed.
 
 ```bash

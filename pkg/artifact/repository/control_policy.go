@@ -3,6 +3,7 @@ package repository
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -80,10 +81,6 @@ func (c *Control) roster() policy.Roster {
 }
 
 func (v *VerifiedControl) authorize(ctx context.Context, next *VerifiedControl, author *Principal) error {
-	p := v.control.principal(author.Device)
-	if p == nil || !p.signingKey().Equal(author.signingKey()) || p.Recipient != author.Recipient {
-		return artifact.ErrAuthority
-	}
 	required, err := v.required(next)
 	if err != nil {
 		return err
@@ -95,19 +92,33 @@ func (v *VerifiedControl) authorize(ctx context.Context, next *VerifiedControl, 
 	if len(required) == 0 {
 		return artifact.ErrAuthority
 	}
+	if err := policy.CheckWidening(v.decision, next.decision, []string{signer}); err != nil {
+		return fmt.Errorf("%w: %w", artifact.ErrAuthority, err)
+	}
+	return v.allow(ctx, v.changeRoster(next), signer, slices.Compact(required))
+}
+
+// An added scope has no previous labels or bindings. To authorize a
+// historical scope addition, let the parent's policy address its ID while
+// keeping all existing policy inputs (roles, members, and labels) intact.
+func (v *VerifiedControl) changeRoster(next *VerifiedControl) policy.Roster {
 	roster := v.roster
-	for _, env := range next.roster.Envs {
-		if !slices.ContainsFunc(roster.Envs, func(old policy.Env) bool { return old.ID == env.ID }) {
-			if len(roster.Envs) == len(v.roster.Envs) {
-				roster.Envs = slices.Clone(roster.Envs)
-			}
-			roster.Envs = append(roster.Envs, policy.Env{ID: env.ID})
+	if len(next.roster.Envs) == len(roster.Envs) {
+		return roster
+	}
+	roster.Envs = slices.Clone(roster.Envs)
+	for i := range next.control.Spaces {
+		if v.control.space(next.control.Spaces[i].Scope) == nil {
+			roster.Envs = append(roster.Envs, policy.Env{ID: next.roster.Envs[i].ID})
 		}
 	}
-	required = slices.Compact(required)
+	return roster
+}
+
+func (v *VerifiedControl) allow(ctx context.Context, roster policy.Roster, signer string, required []policy.Request) error {
 	allowed, err := v.policy.AllowChange(ctx, roster, policy.Change{Required: required, Signers: []string{signer}})
 	if err != nil {
-		return err
+		return policyFailure(ctx, err)
 	}
 	if !allowed {
 		return artifact.ErrAuthority

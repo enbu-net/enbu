@@ -20,6 +20,11 @@ func TestArtifactPanelAcrossCut(t *testing.T) {
 	artifactOK(t, err)
 	req, err := peer.ArtifactRequestDocument(ctx, loc)
 	artifactOK(t, err)
+	review, err := admin.InspectArtifactEnrollment(loc, req.Request)
+	artifactOK(t, err)
+	if review != req.Review || review.ComparisonCode == "" {
+		t.Fatalf("request review did not match the verified request: %+v", review)
+	}
 	_, err = admin.AdmitArtifactRequest(ctx, loc, req.Request, req.Device)
 	artifactOK(t, err)
 	descriptor, err := json.Marshal(loc)

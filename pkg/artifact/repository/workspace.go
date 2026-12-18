@@ -25,6 +25,8 @@ type Workspace struct {
 	preview  bool
 	verified map[artifact.Digest]bool
 	loadBase func(artifact.Version) (*Base, error)
+
+	incompleteReplay bool
 }
 
 type ArtifactState struct {

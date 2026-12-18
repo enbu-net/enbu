@@ -184,26 +184,86 @@ it("does not offer removal for a remote file or interrupt a queued publication",
   expect(queryButton(m.artifact_stopSharing())).toBeNull();
 });
 
+it.each([
+  ["unavailable", m.error_unavailable],
+  ["internal", m.error_internal],
+  ["access_denied", m.error_access_denied],
+  ["untrusted_state", m.error_untrusted_state],
+] as const)(
+  "does not mistake a workspace read failure (%s) for an invitation",
+  async (code, message) => {
+    vi.mocked(backend.GetArtifacts)
+      .mockRejectedValueOnce(createAppError(code))
+      .mockResolvedValue({ files: [], pending: 0, outbox: 0, recovery: [] });
+    await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+    expect(queryButton(m.artifact_request())).toBeNull();
+    expect(container.textContent).toContain(message());
+    await click(queryButton(m.artifact_refresh()));
+    expect(container.textContent).toContain(m.artifact_membership());
+    expect(backend.EnrollArtifact).not.toHaveBeenCalled();
+  },
+);
+
 it("lets a new device copy the request while the repository cannot open, then refresh after approval", async () => {
   vi.mocked(backend.GetArtifacts)
-    .mockRejectedValueOnce(createAppError("internal"))
-    .mockResolvedValue({ files: [], pending: 0, outbox: 0, recovery: [] });
+    .mockRejectedValueOnce(createAppError("enrollment_required"))
+    .mockRejectedValueOnce(createAppError("unavailable"))
+    .mockResolvedValueOnce({ files: [], pending: 0, outbox: 0, recovery: [] })
+    .mockRejectedValue(createAppError("unavailable"));
   const enrollment = {
     device: "trusted-device",
     request: JSON.stringify({ device: "trusted-device", request: "encoded" }),
+    review: { comparison_code: "012345", expires_at: "2027-01-01T03:00:00Z" },
   };
   vi.mocked(backend.EnrollArtifact).mockResolvedValue(enrollment);
   await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
   await click(queryButton(m.artifact_request()));
   expect(backend.EnrollArtifact).toHaveBeenCalledWith("/repo", "shown");
   expect(container.textContent).toContain(enrollment.device);
+  expect(container.textContent).toContain(enrollment.review.expires_at);
+  expect(queryButton(m.artifact_reissueEnrollment())).not.toBeNull();
   const document = defined(container.querySelector<HTMLTextAreaElement>("#artifact-document"));
   expect(document.value).toBe(enrollment.request);
   expect(document.readOnly).toBe(true);
   await click(queryButton(m.artifact_refresh()));
+  expect(defined(container.querySelector<HTMLTextAreaElement>("#artifact-document")).value).toBe(
+    enrollment.request,
+  );
+  expect(container.textContent).toContain(m.error_unavailable());
+  expect(queryButton(m.artifact_request())).toBeNull();
+  expect(queryButton(m.artifact_reissueEnrollment())).toBeNull();
+  await click(queryButton(m.artifact_refresh()));
   expect(container.querySelector("#artifact-document")).toBeNull();
   expect(container.textContent).toContain(m.artifact_membership());
+  await click(queryButton(m.artifact_refresh()));
+  expect(container.querySelector("#artifact-document")).toBeNull();
+  expect(backend.EnrollArtifact).toHaveBeenCalledOnce();
 });
+
+it.each(["access_denied", "keyring_locked"] as const)(
+  "keeps a created join request visible when the next read fails with %s",
+  async (code) => {
+    vi.mocked(backend.GetArtifacts)
+      .mockRejectedValueOnce(createAppError("enrollment_required"))
+      .mockRejectedValue(createAppError(code));
+    const enrollment = {
+      device: "trusted-device",
+      request: "signed request",
+      review: { comparison_code: "012345", expires_at: "2027-01-01T03:00:00Z" },
+    };
+    vi.mocked(backend.EnrollArtifact).mockResolvedValue(enrollment);
+    await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+    await click(queryButton(m.artifact_request()));
+    await click(queryButton(m.artifact_refresh()));
+    expect(defined(container.querySelector<HTMLTextAreaElement>("#artifact-document")).value).toBe(
+      enrollment.request,
+    );
+    expect(container.textContent).toContain(enrollment.review.expires_at);
+    expect(queryButton(m.artifact_request())).toBeNull();
+    expect(queryButton(m.artifact_reissueEnrollment())).toBeNull();
+    expect(backend.EnrollArtifact).toHaveBeenCalledOnce();
+  },
+);
 
 it("requires independent device confirmation and keeps the request on failed approval", async () => {
   vi.mocked(backend.GetArtifacts).mockResolvedValue({
@@ -213,6 +273,10 @@ it("requires independent device confirmation and keeps the request on failed app
     recovery: [],
   });
   vi.mocked(backend.AdmitArtifact).mockRejectedValueOnce(createAppError("invalid_argument"));
+  vi.mocked(backend.InspectArtifactEnrollment).mockResolvedValueOnce({
+    comparison_code: "012345",
+    expires_at: "2027-01-01T03:00:00Z",
+  });
   await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
   await click(container.querySelector("summary"));
   const request = defined(container.querySelector<HTMLTextAreaElement>("#artifact-request"));
@@ -228,6 +292,11 @@ it("requires independent device confirmation and keeps the request on failed app
   expect(confirm.disabled).toBe(true);
   const input = defined(container.querySelector<HTMLInputElement>("#artifact-device"));
   expect(input.value).toBe("");
+  await click(queryButton(m.artifact_inspectEnrollment()));
+  expect(backend.InspectArtifactEnrollment).toHaveBeenCalledExactlyOnceWith("/repo", "shown", json);
+  expect(container.textContent).toContain("2027-01-01T03:00:00Z");
+  expect(input.value).toBe("");
+  expect(confirm.disabled).toBe(true);
   typeInto(input, "other");
   await click(confirm);
   expect(backend.AdmitArtifact).toHaveBeenCalledWith("/repo", "shown", json, "other");
@@ -238,6 +307,33 @@ it("requires independent device confirmation and keeps the request on failed app
   expect(request.value).toBe("");
   expect(input.value).toBe("");
   expect(container.textContent).toContain(m.artifact_approved({ device: "claimed" }));
+});
+
+it("does not enable approval when the pasted request is expired", async () => {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue({
+    files: [],
+    pending: 0,
+    outbox: 0,
+    recovery: [],
+  });
+  vi.mocked(backend.InspectArtifactEnrollment).mockRejectedValueOnce(
+    createAppError("enrollment_expired"),
+  );
+  await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+  await click(container.querySelector("summary"));
+  const request = defined(container.querySelector<HTMLTextAreaElement>("#artifact-request"));
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      request,
+      "signed request",
+    );
+    request.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  typeInto(container.querySelector("#artifact-device"), "independently confirmed ID");
+  await click(queryButton(m.artifact_inspectEnrollment()));
+  expect(container.textContent).toContain(m.error_enrollment_expired());
+  expect(defined(queryButton(m.artifact_approve())).disabled).toBe(true);
+  expect(backend.AdmitArtifact).not.toHaveBeenCalled();
 });
 
 function alternatives(...edits: string[]) {

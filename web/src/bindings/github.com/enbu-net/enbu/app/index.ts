@@ -5,9 +5,16 @@ export {
     ArtifactBinding,
     ArtifactBranch,
     ArtifactCandidateSummary,
+    ArtifactEnrollmentDetails,
+    ArtifactHistoryList,
+    ArtifactHistoryVersion,
     ArtifactJoinRequest,
+    ArtifactManagement,
     ArtifactRecoveryChange,
     ArtifactRecoveryPreview,
     ArtifactRow,
-    ArtifactScreen
+    ArtifactScreen,
+    DotenvEntry,
+    DotenvSaveResult,
+    DotenvSnapshot
 } from "./models.js";
