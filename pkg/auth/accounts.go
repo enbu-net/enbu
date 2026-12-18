@@ -215,7 +215,7 @@ func (c *deviceFlowClient) finishDeviceLogin(ctx context.Context, accessToken st
 	token := &StoredToken{AccessToken: accessToken, Username: login, UserID: userID}
 	if c.pruneUserID != 0 {
 		if userID != c.pruneUserID {
-			return nil, apperr.New(apperr.CodeAccessDenied, "authorize pruning with the active GitHub account", nil)
+			return nil, apperr.New(apperr.CodeAuthPruneAccount, "authorize pruning with the active GitHub account", apperr.Params{"account": login})
 		}
 		return token, nil
 	}

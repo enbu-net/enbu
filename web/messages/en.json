@@ -106,6 +106,8 @@
   "error_auth_tpm_access_denied": "Cannot access the TPM for GitHub credentials. Check TPM permissions with 'enbu doctor'.",
   "error_auth_tpm_recovery": "The saved GitHub credentials cannot be opened. If the original TPM and files cannot be restored, run 'enbu auth reset --yes' and sign in again.",
   "error_auth_backend_conflict": "ENBU_AUTH_BACKEND conflicts with saved GitHub credentials. Run 'enbu doctor' to inspect the store.",
+  "error_auth_prune_account": "The history cleanup was approved as {account}, not the GitHub account enbu is signed in with. Approve it again while GitHub in your browser is signed in to that same account.",
+  "error_auth_extra_scopes": "GitHub granted enbu more permissions than it asked for, usually left over from an earlier approval. In GitHub, open Settings, Applications, Authorized OAuth Apps, revoke enbu, then sign in again.",
   "error_keyring_locked": "The OS keyring is locked. Unlock it (for example by logging in to the desktop) and try again.",
   "error_output_unreadable": "{file} is not a dotenv file enbu can read.",
   "error_file_path_invalid": "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.",

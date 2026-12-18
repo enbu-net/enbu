@@ -242,6 +242,11 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 	if err := validateToken(valid, deviceScopes); err != nil {
 		t.Fatalf("valid token rejected: %v", err)
 	}
+	extra := valid
+	extra.Scope = "repo read:packages write:packages"
+	if err := validateToken(extra, deviceScopes); !apperr.Is(err, apperr.CodeAuthExtraScopes) {
+		t.Fatalf("extra scope: %v, want %s", err, apperr.CodeAuthExtraScopes)
+	}
 	for _, mutate := range []func(*deviceTokenResponse){
 		func(token *deviceTokenResponse) { token.AccessToken = "" },
 		func(token *deviceTokenResponse) { token.TokenType = "mac" },
@@ -261,16 +266,17 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 func TestPruneAuthorizationIsLazyAccountBoundAndNotSaved(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		userID int64
-		scope  string
-		wantOK bool
+		name     string
+		userID   int64
+		scope    string
+		wantOK   bool
+		wantCode apperr.Code
 	}{
-		{"same account", 123, "delete:packages,read:packages", true},
-		{"read implied by write", 123, "delete:packages,write:packages", true},
-		{"unexpected unrelated permission", 123, "read:packages,delete:packages,repo", false},
-		{"other account selected", 456, "delete:packages,read:packages", false},
-		{"read only", 123, "read:packages", false},
+		{"same account", 123, "delete:packages,read:packages", true, ""},
+		{"read implied by write", 123, "delete:packages,write:packages", true, ""},
+		{"unexpected unrelated permission", 123, "read:packages,delete:packages,repo", false, apperr.CodeAuthExtraScopes},
+		{"other account selected", 456, "delete:packages,read:packages", false, apperr.CodeAuthPruneAccount},
+		{"read only", 123, "read:packages", false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -303,6 +309,15 @@ func TestPruneAuthorizationIsLazyAccountBoundAndNotSaved(t *testing.T) {
 				}
 				if !tc.wantOK && (err == nil || got != "") {
 					t.Fatal("expected no prune credential")
+				}
+				if tc.wantCode != "" && !apperr.Is(err, tc.wantCode) {
+					t.Fatalf("prune authorization: %v, want %s", err, tc.wantCode)
+				}
+				if tc.wantCode == apperr.CodeAuthPruneAccount {
+					var appErr *apperr.Error
+					if !errors.As(err, &appErr) || appErr.Params()["account"] != "octo" {
+						t.Fatalf("account param missing from %v", err)
+					}
 				}
 			}
 			if prompts != 1 {

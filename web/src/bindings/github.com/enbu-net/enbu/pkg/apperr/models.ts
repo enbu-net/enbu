@@ -65,6 +65,16 @@ export enum Code {
     CodeAuthBackendConflict = "auth_backend_conflict",
 
     /**
+     * a history prune was approved by another GitHub account
+     */
+    CodeAuthPruneAccount = "auth_prune_account",
+
+    /**
+     * GitHub granted more permissions than enbu asked for
+     */
+    CodeAuthExtraScopes = "auth_extra_scopes",
+
+    /**
      * the OS keyring exists but is locked; the person must unlock it
      */
     CodeKeyringLocked = "keyring_locked",

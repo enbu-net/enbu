@@ -138,7 +138,7 @@ func validateToken(token deviceTokenResponse, requested string) error {
 		delete(got, packageReadScope)
 	}
 	if len(got) != 0 {
-		return errors.New("GitHub granted unexpected permissions; revoke the previous app grant in GitHub and retry")
+		return apperr.New(apperr.CodeAuthExtraScopes, "GitHub granted unexpected permissions; revoke the previous app grant in GitHub and retry", nil)
 	}
 	return nil
 }

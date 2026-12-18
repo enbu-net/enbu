@@ -106,6 +106,8 @@
   "error_auth_tpm_access_denied": "GitHub 認証情報の保存に使う TPM にアクセスできません。enbu doctor で TPM のアクセス権限を確認してください。",
   "error_auth_tpm_recovery": "保存済みの GitHub 認証情報を開けません。元の TPM と保存ファイルを復元できない場合は、enbu auth reset --yes を実行して再ログインしてください。",
   "error_auth_backend_conflict": "ENBU_AUTH_BACKEND の設定が保存済みの GitHub 認証情報と矛盾しています。enbu doctor で保存先を確認してください。",
+  "error_auth_prune_account": "履歴の整理を {account} で承認しましたが、enbu がサインインしている GitHub アカウントではありません。ブラウザの GitHub を同じアカウントにしてから、もう一度承認してください。",
+  "error_auth_extra_scopes": "GitHub が enbu の求めた以上の権限を付けました。以前の承認が残っていることが多いです。GitHub の Settings → Applications → Authorized OAuth Apps で enbu を取り消してから、もう一度サインインしてください。",
   "error_keyring_locked": "OS のキーリングがロックされています。デスクトップにログインするなどしてロックを解除し、もう一度試してください。",
   "error_output_unreadable": "{file} は enbu が読める dotenv ファイルではありません。",
   "error_file_path_invalid": "{path} にはファイルを置けません。このフォルダの中の相対パスで、.git・エディタの設定・enbu 自身のファイル以外の場所を選んでください。",
