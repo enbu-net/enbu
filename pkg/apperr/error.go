@@ -226,7 +226,7 @@ func ExitCode(err error) int {
 	switch CodeOf(err) {
 	case CodeInvalidArgument, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid, CodeStorageURLInvalid:
 		return 2
-	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied, CodeEnrollmentRequired:
+	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied, CodeEnrollmentRequired, CodeAuthPruneAccount, CodeAuthExtraScopes:
 		return 3
 	case CodeConflict, CodeControlForked:
 		return 4
