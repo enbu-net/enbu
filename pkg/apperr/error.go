@@ -47,6 +47,8 @@ const (
 	CodeDotenvChanged       Code = "dotenv_changed"    // the working file no longer matches the editor revision
 	CodeDotenvTooLarge      Code = "dotenv_too_large"  // the document exceeds the interactive editor limit
 
+	CodeArtifactTrackingUnsaved Code = "artifact_tracking_unsaved" // the file was installed but its tracking state was not saved
+
 	// Command line mistakes. Their parameters are command names, flag names
 	// and usage lines enbu itself defines, never what was typed as a value,
 	// so a secret given in the wrong place does not reach a terminal log.

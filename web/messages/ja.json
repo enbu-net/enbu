@@ -160,6 +160,7 @@
   "dotenv_duplicate": "選んだ内容では変数名が重複します。選び直すか、下書きを編集してください。",
   "dotenv_updateDraft": "下書きを更新",
   "dotenv_exactHelp": "改行を厳密に保持するため、この値は引用符で囲む JSON 文字列で編集します。\\r は CR、\\n は LF です。",
+  "error_artifact_tracking_unsaved": "ファイルは端末に保存されましたが、追跡状態を記録できませんでした。ローカルへの書き込みの問題を解消し、変更を送信する前に同じ操作をやり直してください。",
   "error_dotenv_unreadable": "作業ファイルを読み込めませんでした。ファイルが存在し、読み取れることを確認して再試行してください。",
   "dotenv_draftAccessUnavailable": "保持済みの下書きにアクセスできるか確認できませんでした。サインイン状態を確認して再試行してください。",
   "error_dotenv_invalid": ".env の形式・変数名・キーの重複を確認してください。",

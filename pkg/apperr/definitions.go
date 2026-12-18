@@ -49,6 +49,7 @@ var definitions = map[Code]definition{
 	CodeDotenvInvalid:            {message: "Check the dotenv file, variable names, and duplicate keys.", params: []string{}},
 	CodeDotenvChanged:            {message: "The working file changed. Close and reopen it before saving.", params: []string{}},
 	CodeDotenvTooLarge:           {message: "The dotenv editor accepts files up to 64 KiB.", params: []string{}},
+	CodeArtifactTrackingUnsaved:  {message: "The file was saved locally, but enbu could not save its tracking state. Fix the local write issue, then retry the same operation before pushing changes.", params: []string{}},
 	CodeFileTooLarge:             {message: "{path} exceeds the 64 KiB limit for enbu run.", params: []string{paramPath}},
 	CodeUnknownCommand:           {message: "There is no such command. Run '{command} --help' to see the commands.", params: []string{paramCommand}},
 	CodeUnknownCommandSuggestion: {message: "There is no such command. Did you mean '{suggestion}'?", params: []string{paramSuggestion}},
