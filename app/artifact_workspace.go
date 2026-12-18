@@ -38,7 +38,7 @@ func (a *App) ArtifactInit(ctx context.Context, storageURL string) (result Artif
 	}
 	dev, _, _, err := a.Identities.Create(ctx, id)
 	if err != nil {
-		return ArtifactLocation{}, err
+		return ArtifactLocation{}, identityError(err)
 	}
 	defer dev.Close()
 	repo, err := repository.Initialize(ctx, store, workspace, scope, dev.Signer, dev.Identity.Recipient().String())
