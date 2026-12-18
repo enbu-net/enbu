@@ -10,6 +10,7 @@ import type { DotenvDraft } from "../features/artifact/dotenv-draft";
 import { SignIn } from "../features/auth/sign-in";
 import { RepositorySetup } from "../features/repository/repository-setup";
 import { needsGitHubSignIn } from "../features/repository/setup-step";
+import { useOpenRepository } from "../features/repository/use-repositories";
 import { Welcome } from "../features/repository/welcome";
 import type { DisplayError } from "../lib/app-error";
 import { dotenvDraftOwner } from "../lib/dotenv-draft-owner";
@@ -24,7 +25,7 @@ export function HomePage() {
   const { status, loading, error, repoError, repo } = useSession();
   const [drafts] = useState(() => new Map<string, DotenvDraft>());
 
-  if (repoError) return <ReadFailed error={repoError} />;
+  if (repoError) return <ReadFailed error={repoError} canOpenFolder />;
   if (error && !repo) return <ReadFailed error={error} />;
   if (loading || !repo) {
     return (
@@ -53,15 +54,31 @@ export function HomePage() {
 }
 
 /** Why the repository or the sign-in could not be read, with a retry. */
-function ReadFailed({ error }: { error: DisplayError }) {
+function ReadFailed({
+  error,
+  canOpenFolder = false,
+}: {
+  error: DisplayError;
+  canOpenFolder?: boolean;
+}) {
   const { reloadAll } = useSession();
+  const open = useOpenRepository();
   return (
     <PageCenter>
       <VStack gap={3} maxW="md">
         <ErrorAlert error={error} />
-        <Button variant="outline" onClick={() => void reloadAll()}>
+        {canOpenFolder && open.error && (
+          <ErrorAlert error={open.error} onDismiss={() => open.setError(null)} />
+        )}
+        <Button variant="outline" disabled={open.busy} onClick={() => void reloadAll()}>
           {m.common_retry()}
         </Button>
+        {/* A narrow window hides the sidebar, so recovery must not depend on it. */}
+        {canOpenFolder && (
+          <Button variant="outline" loading={open.busy} onClick={() => void open.browse()}>
+            {m.welcome_openFolder()}
+          </Button>
+        )}
       </VStack>
     </PageCenter>
   );

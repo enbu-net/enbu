@@ -102,6 +102,36 @@ it("keeps the setup and permits another create when creation itself failed", asy
   expect(backend.InitArtifact).toHaveBeenCalledTimes(2);
 });
 
+it("can open another folder after the remembered workspace fails to load", async () => {
+  vi.mocked(backend.GetRepoStatus).mockReset().mockRejectedValue(createAppError("conflict"));
+  vi.mocked(backend.BrowseRepository)
+    .mockResolvedValueOnce({ has_remote: false })
+    .mockRejectedValueOnce(createAppError("invalid_argument"))
+    .mockResolvedValueOnce(repo);
+
+  await renderAndSettle(
+    <SessionProvider>
+      <HomePage />
+    </SessionProvider>,
+  );
+  expect(container.textContent).toContain(m.error_conflict());
+  expect(queryButton(m.common_retry())).not.toBeNull();
+
+  await click(m.welcome_openFolder());
+  expect(container.textContent).toContain(m.error_conflict());
+  expect(queryButton(m.artifact_init())).toBeNull();
+
+  await click(m.welcome_openFolder());
+  expect(container.textContent).toContain(m.error_invalid_argument());
+  expect(queryButton(m.common_retry())).not.toBeNull();
+
+  await click(m.welcome_openFolder());
+  expect(container.textContent).not.toContain(m.error_conflict());
+  expect(container.textContent).not.toContain(m.error_invalid_argument());
+  expect(queryButton(m.artifact_init())).not.toBeNull();
+  expect(backend.InitArtifact).not.toHaveBeenCalled();
+});
+
 it("does not carry a join document into another scope in the same folder", async () => {
   vi.mocked(backend.GetArtifacts)
     .mockRejectedValueOnce(createAppError("enrollment_required"))
