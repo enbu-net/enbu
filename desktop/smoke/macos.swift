@@ -343,8 +343,8 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
 }
 
 
-func fontControl(_ ax: AXUIElement, _ pid: pid_t) throws -> AXUIElement {
-    try wait("app-owned Font size control") {
+func fontControl(_ ax: AXUIElement, _ pid: pid_t, stage: String = "app-owned Font size control") throws -> AXUIElement {
+    try wait(stage) {
         find(ax) { node in
             guard ownerPID(node) == pid,
                   text(node, [kAXRoleAttribute]).contains(where: {
@@ -610,6 +610,7 @@ func run(_ bundle: URL) throws {
     try press(element(ax, [NSAccessibility.Role.link.rawValue], ["Settings"]), "open compact settings")
     _ = try wait("Settings route") { heading(ax, "Settings") ? true : nil }
     let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
+    output("Native Settings: live compact Font size changed to \(editedFontSize)")
 
     try choose(ax, app.processIdentifier, ["Open folder…"], nil)
     // Wait for a complete frontend↔native picker cycle, not just dismissal.
@@ -648,8 +649,15 @@ func run(_ bundle: URL) throws {
     _ = try checkedConfig(config, folders[0])
     try checkedCurrentWorkspace(newAX, folders[0], folders[1])
     print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
-    try press(element(newAX, [NSAccessibility.Role.link.rawValue], ["Settings"]), "reopen Settings after restart")
-    let reopenedFont = try fontControl(newAX, restarted.processIdentifier)
+    // The checked workspace buttons above establish the wide sidebar layout.
+    // Unlike the compact toolbar, the wide sidebar exposes Settings as a button.
+    let pid = restarted.processIdentifier
+    let settings = try wait("Settings button in the restarted app's wide sidebar") {
+        find(newAX) { ownerPID($0) == pid && matches($0, [kAXButtonRole], ["Settings"]) }
+    }
+    try press(settings, "reopen Settings from the restarted app's sidebar")
+    _ = try wait("Settings route after restart") { heading(newAX, "Settings") ? true : nil }
+    let reopenedFont = try fontControl(newAX, pid, stage: "app-owned Font size control after restart")
     guard fontValue(reopenedFont) == editedFontSize else {
         throw Failure("font size did not persist across the existing macOS app restart")
     }
