@@ -400,8 +400,6 @@ func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
 					return osName == "Linux"
 				case "runner.os != 'Linux'":
 					return osName != "Linux"
-				case "env.DESKTOP == 'true'":
-					return true
 				default:
 					t.Fatalf("unsupported setup guard %s", condition.Value)
 					return false
@@ -409,13 +407,21 @@ func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
 			}
 			collect := func(step *yaml.Node, parallel bool) {
 				uses := field(step, "uses")
-				if uses == nil || !strings.HasPrefix(uses.Value, "$/.github/actions/") || !selected(step) {
+				if uses == nil || !strings.HasPrefix(uses.Value, "$/.github/actions/") {
 					return
 				}
-				if parallel && osName == "Windows" {
+				// The Windows runner races event.json when any selected local
+				// composite starts in parallel. Keep unknown guards fail-closed
+				// there, but don't interpret guards on unrelated serial steps.
+				if parallel && osName == "Windows" && selected(step) {
 					t.Fatalf("%s races the Windows runner event file", jobName)
 				}
-				counts[uses.Value]++
+				switch uses.Value {
+				case "$/.github/actions/setup-go", "$/.github/actions/setup-tools":
+					if selected(step) {
+						counts[uses.Value]++
+					}
+				}
 			}
 			for _, step := range field(job, "steps").Content {
 				if group := field(step, "parallel"); group != nil {

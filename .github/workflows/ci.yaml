@@ -111,6 +111,7 @@ jobs:
       ENBU_FRONTEND_PREBUILT: "1"
       IDENTITY: ${{ matrix.identity && needs.changes.outputs.identity == 'true' }}
       DESKTOP: ${{ matrix.desktop && needs.changes.outputs.desktop == 'true' }}
+      WINDOWS_GUI: ${{ matrix.runner == 'windows-2025' && needs.changes.outputs.desktop == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -139,8 +140,22 @@ jobs:
       - uses: $/.github/actions/setup-tools
         if: runner.os == 'Windows'
 
+      - name: Probe Windows UI session
+        if: env.WINDOWS_GUI == 'true'
+        id: windows-ui
+        shell: powershell
+        timeout-minutes: 1
+        run: |
+          & "$PSHOME\powershell.exe" -NoProfile -File desktop/smoke/windows.ps1 -Probe
+          if ($LASTEXITCODE -eq 77) {
+            'Windows native GUI: **NOT RUN** (no interactive desktop).' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          'available=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - uses: $/.github/actions/frontend-dist
-        if: env.DESKTOP == 'true'
+        if: env.DESKTOP == 'true' || steps.windows-ui.outputs.available == 'true'
 
       # The identity tests share the OS keyring and stay in order; nothing
       # else here touches it.
@@ -158,9 +173,66 @@ jobs:
             if: env.IDENTITY == 'true'
             run: go test -v -race ./pkg/storage/...
           - name: Build desktop app
-            if: env.DESKTOP == 'true'
+            if: env.DESKTOP == 'true' || steps.windows-ui.outputs.available == 'true'
             shell: bash
+            env:
+              CGO_ENABLED: ${{ runner.os == 'Windows' && '0' || '1' }}
             run: task gui/build
+
+      # Run on the already-selected native rows, using the build above. A missing
+      # interactive session is reported in the job summary; an attempted scenario
+      # always fails the job if a UI, persistence, or application assertion fails.
+      - name: Native GUI smoke (Windows x64)
+        if: steps.windows-ui.outputs.available == 'true'
+        id: windows-smoke
+        shell: powershell
+        timeout-minutes: 2
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'enbu-gui-stage'
+          $null = New-Item -ItemType Directory -Path $stage
+          # Windows distributes a portable zip, not an MSI; launch the staged
+          # production PE from outside the checkout like its extracted asset.
+          Copy-Item desktop/wails/build/bin/enbu-desktop.exe $stage
+          $exe = Join-Path $stage enbu-desktop.exe
+          $details = Join-Path $env:RUNNER_TEMP 'enbu-gui-diagnostics'
+          $elapsed = Measure-Command {
+            & ./desktop/smoke/windows.ps1 -App $exe -Diagnostics $details | Out-Host
+          }
+          "Windows native GUI: **PASS** ($([int]$elapsed.TotalSeconds) s)." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Native GUI smoke (macOS)
+        if: env.DESKTOP == 'true'
+        id: macos-smoke
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          SECONDS=0
+          runner="$RUNNER_TEMP/enbu-gui-smoke"
+          xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o "$runner"
+          if "$runner" --preflight; then
+            :
+          else
+            rc=$?
+            if [ "$rc" -ne 77 ]; then exit "$rc"; fi
+            echo 'macOS native GUI: **NOT RUN** (interactive session or Accessibility unavailable).' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          app="$RUNNER_TEMP/enbu-gui-stage/enbu-desktop.app"
+          mkdir -p "$(dirname "$app")"
+          ditto desktop/wails/build/bin/enbu-desktop.app "$app"
+          codesign --verify --deep --strict "$app"
+          "$runner" "$app"
+          printf 'macOS native GUI: **PASS** (%s s, includes Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep a native UI failure screenshot
+        if: failure() && steps.windows-smoke.outcome == 'failure'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: native-gui-windows-failure
+          path: ${{ runner.temp }}/enbu-gui-diagnostics/failure.png
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Identity E2E, the storage contracts, the scenario tests and the scale
   # check each held a runner, with its own queue wait and setup, for a few

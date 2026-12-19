@@ -1,0 +1,881 @@
+# Windows PowerShell 5.1: UI Automation uses the Windows .NET Framework APIs.
+# Run only on a disposable runner. No account, test-side registry changes,
+# browser debug port, remote storage, or test mode in the application. The
+# WebView pointer is confined to an app-owned UIA target and native hit test.
+param(
+    [switch]$Probe,
+    [string]$App,
+    [string]$Diagnostics
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+$references = [System.Windows.Automation.AutomationElement].Assembly.Location, `
+    [System.Windows.Automation.ControlType].Assembly.Location, [Windows.Rect].Assembly.Location, `
+    [Microsoft.Win32.SafeHandles.SafeProcessHandle].Assembly.Location
+Add-Type -ReferencedAssemblies $references -TypeDefinition @'
+using System;
+using Microsoft.Win32.SafeHandles;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Automation;
+
+public static class EnbuDesktopSmoke {
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder value, int length, out int needed);
+    [DllImport("user32.dll")]
+    static extern bool CloseDesktop(IntPtr handle);
+    [DllImport("user32.dll")]
+    public static extern bool PrintWindow(IntPtr window, IntPtr destination, uint flags);
+    delegate bool EnumWindow(IntPtr hwnd, IntPtr parameter);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr hwnd, StringBuilder value, int length);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd, StringBuilder value, int length);
+
+    public sealed class OwnedWindow {
+        public IntPtr Handle;
+        public bool Visible;
+        public string Title;
+        public string ClassName;
+    }
+
+    public static OwnedWindow[] WindowsFor(int pid) {
+        var owned = new List<OwnedWindow>();
+        EnumWindows((handle, unused) => {
+            uint process;
+            GetWindowThreadProcessId(handle, out process);
+            if (process == (uint)pid) {
+                var title = new StringBuilder(256);
+                var type = new StringBuilder(256);
+                GetWindowText(handle, title, title.Capacity);
+                GetClassName(handle, type, type.Capacity);
+                owned.Add(new OwnedWindow {
+                    Handle = handle, Visible = IsWindowVisible(handle),
+                    Title = title.ToString(), ClassName = type.ToString(),
+                });
+            }
+            return true;
+        }, IntPtr.Zero);
+        return owned.ToArray();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput {
+        public int X, Y;
+        public uint Data, Flags, Time;
+        public UIntPtr ExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseEvent {
+        public uint Type;
+        public MouseInput Mouse;
+    }
+
+    [DllImport("user32.dll")]
+    static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(NativePoint point);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr window, uint relation);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr window, int command);
+
+    public static void MinimiseOwnedWindow(IntPtr window, int pid) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window) ||
+            GetForegroundWindow() != window)
+            throw new InvalidOperationException("Refusing to minimise an inactive or unowned window");
+        if (!ShowWindowAsync(window, 6)) // SW_MINIMIZE
+            throw new InvalidOperationException("Windows rejected the minimise request");
+    }
+
+    public static bool IsForegroundWindow(IntPtr window) {
+        return window != IntPtr.Zero && GetForegroundWindow() == window;
+    }
+
+    public static void RestoreOwnedWindowForPicker(IntPtr window, int pid) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window))
+            throw new InvalidOperationException("Refusing picker recovery on an unowned window");
+        if (IsIconic(window) && !ShowWindowAsync(window, 9)) // SW_RESTORE
+            throw new InvalidOperationException("Windows rejected picker recovery");
+    }
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out NativePoint point);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern uint SendInput(uint count, MouseEvent[] events, int itemSize);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ScreenRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public ScreenRect CaretRect;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr window, uint relation);
+    [DllImport("user32.dll")]
+    static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr window, out ScreenRect rect);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr WriteWindowText(IntPtr window, uint message, UIntPtr max, string text,
+        uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr ReadWindowText(IntPtr window, uint message, UIntPtr max, StringBuilder text,
+        uint flags, uint timeout, out UIntPtr result);
+
+    static bool OwnedNativeChild(IntPtr dialog, IntPtr window, int pid, uint thread) {
+        if (window == IntPtr.Zero || !IsChild(dialog, window) || !IsWindowVisible(window))
+            return false;
+        uint owner;
+        return GetWindowThreadProcessId(window, out owner) == thread && owner == (uint)pid;
+    }
+
+    static string NativeClass(IntPtr window) {
+        var name = new StringBuilder(128);
+        return GetClassName(window, name, name.Capacity) > 0 ? name.ToString() : "(not available)";
+    }
+
+    static bool FolderEditAboveConfirm(ScreenRect edit, ScreenRect confirm) {
+        int height = confirm.Bottom - confirm.Top;
+        int gap = confirm.Top - edit.Bottom;
+        return height > 0 && confirm.Right > confirm.Left && edit.Bottom > edit.Top &&
+            edit.Left <= confirm.Left && edit.Right >= confirm.Right && gap >= 0 && gap <= height;
+    }
+
+    static uint ActiveOwnedDialogThread(IntPtr main, IntPtr dialog, int pid) {
+        const uint ownedWindow = 4; // GW_OWNER
+        uint mainPid, dialogPid;
+        GetWindowThreadProcessId(main, out mainPid);
+        uint dialogThread = GetWindowThreadProcessId(dialog, out dialogPid);
+        if (dialogThread == 0 || dialogPid != (uint)pid || mainPid != (uint)pid ||
+            GetWindow(dialog, ownedWindow) != main || GetForegroundWindow() != dialog)
+            throw new InvalidOperationException("The staged enbu dialog is not the active owned modal");
+        return dialogThread;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "PostMessageW", ExactSpelling = true, SetLastError = true)]
+    static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint GetProcessId(SafeProcessHandle process);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetExitCodeProcess(SafeProcessHandle process, out uint exitCode);
+
+    public static uint CloseOwnedWindowAndReadExit(IntPtr window, int pid, SafeProcessHandle process) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window) ||
+            GetAncestor(window, 2) != window || process == null || process.IsInvalid || process.IsClosed ||
+            GetProcessId(process) != (uint)pid) // GA_ROOT, original retained process
+            throw new InvalidOperationException("The close target is no longer the original staged enbu window and process");
+        if (!PostMessage(window, 0x0010, UIntPtr.Zero, IntPtr.Zero)) // WM_CLOSE
+            throw new InvalidOperationException("Windows rejected close on the original staged enbu window");
+        uint wait = WaitForSingleObject(process, 5000);
+        if (wait == 0x102) // WAIT_TIMEOUT
+            throw new TimeoutException("Original enbu process did not exit after native close");
+        uint exit;
+        if (wait != 0 || !GetExitCodeProcess(process, out exit)) // WAIT_OBJECT_0
+            throw new InvalidOperationException("Could not read an explicit exit status from the original process");
+        return exit;
+    }
+
+    static string VisibleButtonCaption(string caption) {
+        var text = new StringBuilder(caption.Length);
+        for (int i = 0; i < caption.Length; ++i) {
+            if (caption[i] == '&' && i + 1 < caption.Length) {
+                if (caption[i + 1] != '&') continue; // mnemonic, not part of the caption
+                ++i; // doubled ampersand is a literal
+            }
+            text.Append(caption[i]);
+        }
+        return text.ToString().Trim();
+    }
+
+    static IntPtr VerifiedPickerCommand(IntPtr main, IntPtr dialog, int pid, int command, bool requireEnabled) {
+        if (command != 1 && command != 2) throw new InvalidOperationException("Unsupported native picker command");
+        uint thread = ActiveOwnedDialogThread(main, dialog, pid);
+        IntPtr button = GetDlgItem(dialog, command); // IDOK or IDCANCEL, never an edit-control guess
+        if (!OwnedNativeChild(dialog, button, pid, thread) ||
+            !String.Equals(NativeClass(button), "Button", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The standard native picker command has no owned visible Button HWND");
+        var caption = new StringBuilder(128);
+        UIntPtr copied;
+        const uint flags = 0x23; // SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+        if (ReadWindowText(button, 0x000D, new UIntPtr((uint)caption.Capacity), caption, flags, 1000, out copied) == IntPtr.Zero ||
+            copied.ToUInt64() != (ulong)caption.Length || caption.Length >= caption.Capacity - 1)
+            throw new InvalidOperationException("Cannot read the native picker button caption");
+        string expected = command == 1 ? "Select Folder" : "Cancel";
+        if (!String.Equals(VisibleButtonCaption(caption.ToString()), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The native picker command did not read back the expected caption");
+        if (requireEnabled && !IsWindowEnabled(button))
+            throw new InvalidOperationException("The exact owned native picker command is not enabled");
+        return button;
+    }
+
+    public static IntPtr ObservePickerCommand(IntPtr main, IntPtr dialog, int pid, int command, bool requireEnabled, out string reason) {
+        try {
+            IntPtr button = VerifiedPickerCommand(main, dialog, pid, command, requireEnabled);
+            reason = "";
+            return button;
+        } catch (InvalidOperationException e) {
+            reason = e.Message;
+            return IntPtr.Zero;
+        }
+    }
+
+    public static void PressOwnedPickerCommand(IntPtr main, IntPtr dialog, int pid, int command, IntPtr expected) {
+        IntPtr button = VerifiedPickerCommand(main, dialog, pid, command, true);
+        if (button != expected || GetDlgItem(dialog, command) != button ||
+            GetForegroundWindow() != dialog || !IsWindowEnabled(button))
+            throw new InvalidOperationException("The active owned native picker command changed before activation");
+        // BM_CLICK is the standard Button click. Queue it only to the verified
+        // HWND; the driver independently waits for the modal to close.
+        if (!PostMessage(button, 0x00F5, UIntPtr.Zero, IntPtr.Zero))
+            throw new InvalidOperationException("Windows rejected the owned native picker button click");
+    }
+
+    static IntPtr VerifiedFolderEdit(IntPtr main, IntPtr dialog, IntPtr confirm, int pid) {
+        uint dialogThread = ActiveOwnedDialogThread(main, dialog, pid);
+        if (VerifiedPickerCommand(main, dialog, pid, 1, false) != confirm)
+            throw new InvalidOperationException("The checked Select Folder button is not the native modal's IDOK");
+
+        // The UIA provider calls focus a Pane and exposes no Folder label.
+        // Use the documented native keyboard focus and caret HWNDs instead.
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf(typeof(GuiThreadInfo)) };
+        if (!GetGUIThreadInfo(dialogThread, ref info) || info.Active != dialog ||
+            (info.Flags & 0x1e) != 0)
+            throw new InvalidOperationException("Cannot observe ordinary active native focus in the owned picker");
+        if (!OwnedNativeChild(dialog, info.Focus, pid, dialogThread) ||
+            !OwnedNativeChild(dialog, info.Caret, pid, dialogThread))
+            throw new InvalidOperationException("The owned native picker did not expose both a focus HWND and a caret HWND");
+
+        string focusClass = NativeClass(info.Focus), caretClass = NativeClass(info.Caret);
+        IntPtr edit;
+        if (String.Equals(focusClass, "Edit", StringComparison.OrdinalIgnoreCase) &&
+            (info.Focus == info.Caret || IsChild(info.Focus, info.Caret)))
+            edit = info.Focus;
+        else if (String.Equals(caretClass, "Edit", StringComparison.OrdinalIgnoreCase) &&
+                 IsChild(info.Focus, info.Caret))
+            edit = info.Caret;
+        else
+            throw new InvalidOperationException("No standard Edit on the owned focus/caret chain: focus=" +
+                focusClass + "; caret=" + caretClass);
+
+        ScreenRect editRect, confirmRect;
+        int style = GetWindowLong(edit, -16); // GWL_STYLE
+        const int visibleChild = 0x50000000; // WS_VISIBLE | WS_CHILD
+        if (!IsWindowEnabled(edit) || (style & visibleChild) != visibleChild || (style & 0x0800) != 0 || // ES_READONLY
+            !GetWindowRect(edit, out editRect) || !GetWindowRect(confirm, out confirmRect) ||
+            !FolderEditAboveConfirm(editRect, confirmRect))
+            throw new InvalidOperationException("The focused writable Edit does not match the chooser footer above Select Folder");
+        return edit;
+    }
+
+    public static bool ObserveOwnedPickerFolder(IntPtr main, IntPtr dialog, IntPtr confirm, int pid, out string reason) {
+        try {
+            VerifiedFolderEdit(main, dialog, confirm, pid);
+            reason = "";
+            return true;
+        } catch (InvalidOperationException e) {
+            reason = e.Message;
+            return false;
+        }
+    }
+
+    public static void SetOwnedPickerFolder(IntPtr main, IntPtr dialog, IntPtr confirm, int pid, string path) {
+        // Do not send physical keys or clipboard input. Limit the two standard
+        // system messages to the distinct, validated Edit HWND.
+        const uint flags = 0x23; // SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+        IntPtr edit = VerifiedFolderEdit(main, dialog, confirm, pid);
+        if (VerifiedFolderEdit(main, dialog, confirm, pid) != edit)
+            throw new InvalidOperationException("Native picker edit changed before writing the fixture path");
+        UIntPtr wrote;
+        if (WriteWindowText(edit, 0x000C, UIntPtr.Zero, path, flags, 1000, out wrote) == IntPtr.Zero ||
+            wrote == UIntPtr.Zero) // WM_SETTEXT
+            throw new InvalidOperationException("The native edit did not accept the fixture path");
+        if (VerifiedFolderEdit(main, dialog, confirm, pid) != edit)
+            throw new InvalidOperationException("Native picker edit changed before reading the fixture path");
+        var actual = new StringBuilder(path.Length + 2);
+        UIntPtr copied;
+        if (ReadWindowText(edit, 0x000D, new UIntPtr((uint)actual.Capacity), actual, flags, 1000, out copied) == IntPtr.Zero ||
+            copied.ToUInt64() != (ulong)path.Length || !String.Equals(actual.ToString(), path, StringComparison.Ordinal)) // WM_GETTEXT
+            throw new InvalidOperationException("Native edit did not read back the exact fixture path");
+    }
+
+    static bool HitIsInside(AutomationElement button, Point location) {
+        var item = AutomationElement.FromPoint(location);
+        for (int i = 0; i < 16 && item != null; ++i) {
+            if (Automation.Compare(item, button)) return true;
+            item = TreeWalker.RawViewWalker.GetParent(item);
+        }
+        return false;
+    }
+
+    public static void ClickOwnedControl(AutomationElement button, IntPtr window, int pid) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window))
+            throw new InvalidOperationException("The target is not an owned enbu window");
+        if (!button.Current.IsEnabled) throw new InvalidOperationException("The enbu control is disabled");
+        var previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4)); // Per monitor aware V2
+        if (previousDpi == IntPtr.Zero) throw new InvalidOperationException("Cannot align Win32 and UIA screen coordinates");
+        try {
+            // Activate only the already-validated fixture window. Do not send
+            // input if Windows denies foreground activation.
+            if (GetForegroundWindow() != window) SetForegroundWindow(window);
+            if (GetForegroundWindow() != window)
+                throw new InvalidOperationException("The staged enbu window is not foreground");
+
+            Point point;
+            if (!button.TryGetClickablePoint(out point))
+                throw new InvalidOperationException("No UIA clickable point for the enbu control");
+            var native = new NativePoint { X = checked((int)Math.Round(point.X)), Y = checked((int)Math.Round(point.Y)) };
+            var pixel = new Point(native.X, native.Y);
+            const uint rootWindow = 2; // GA_ROOT
+            if (!button.Current.BoundingRectangle.Contains(pixel) ||
+                GetAncestor(WindowFromPoint(native), rootWindow) != window ||
+                !HitIsInside(button, pixel)) {
+                throw new InvalidOperationException("The clickable point does not hit the requested enbu control");
+            }
+            NativePoint observed;
+            if (!SetCursorPos(native.X, native.Y) || !GetCursorPos(out observed) ||
+                observed.X != native.X || observed.Y != native.Y ||
+                GetForegroundWindow() != window ||
+                GetAncestor(WindowFromPoint(observed), rootWindow) != window ||
+                !HitIsInside(button, pixel)) {
+                throw new InvalidOperationException("The pointer or foreground changed before the enbu click");
+            }
+            var input = new[] {
+                new MouseEvent { Mouse = new MouseInput { Flags = 2 } }, // left down
+                new MouseEvent { Mouse = new MouseInput { Flags = 4 } }, // left up
+            };
+            // The accessibility hit check is a provider call. Recheck the
+            // native destination immediately before submitting the click.
+            if (!GetCursorPos(out observed) || observed.X != native.X || observed.Y != native.Y ||
+                GetForegroundWindow() != window ||
+                GetAncestor(WindowFromPoint(observed), rootWindow) != window) {
+                throw new InvalidOperationException("The native enbu click destination changed");
+            }
+            if (SendInput(2, input, Marshal.SizeOf(typeof(MouseEvent))) != 2)
+                throw new InvalidOperationException("Windows did not deliver the full enbu pointer click");
+        } finally {
+            SetThreadDpiAwarenessContext(previousDpi);
+        }
+    }
+
+    [DllImport("shell32.dll")]
+    static extern int SHGetKnownFolderPath(ref Guid folder, uint flags, IntPtr token, out IntPtr path);
+
+    public static string DownloadsDirectory() {
+        // Read the logged-in runner's standard Downloads location; never
+        // create or change a Windows known-folder location.
+        var folder = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+        IntPtr path;
+        int result = SHGetKnownFolderPath(ref folder, 0, IntPtr.Zero, out path);
+        try {
+            if (result != 0 || path == IntPtr.Zero)
+                throw new InvalidOperationException("The runner Downloads location is unavailable");
+            return Marshal.PtrToStringUni(path);
+        } finally {
+            if (path != IntPtr.Zero) Marshal.FreeCoTaskMem(path);
+        }
+    }
+
+    public static bool HasInteractiveDesktop() {
+        IntPtr desktop = OpenInputDesktop(0, false, 1);
+        if (desktop == IntPtr.Zero) return false;
+        try {
+            var name = new StringBuilder(256);
+            int needed;
+            return GetUserObjectInformation(desktop, 2, name, name.Capacity * 2, out needed)
+                && name.ToString() == "Default";
+        } finally {
+            CloseDesktop(desktop);
+        }
+    }
+
+
+}
+'@
+
+if ($Probe) {
+    if (-not [Environment]::UserInteractive -or -not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
+        Write-Output 'NOT RUN: Windows runner has no unlocked interactive desktop'
+        exit 77
+    }
+    Write-Output 'Windows interactive desktop available (native scenario has not been run)'
+    exit 0
+}
+
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'The WebView pointer smoke requires a disposable GitHub-hosted runner'
+}
+if (-not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
+    throw 'Windows interactive desktop was lost after preflight'
+}
+if (-not $App -or -not $Diagnostics) {
+    throw 'Specify -App and a fresh runner-local -Diagnostics directory'
+}
+
+Add-Type -AssemblyName System.Drawing
+# Windows PowerShell 5.1 otherwise reads non-BOM UTF-8 as the ANSI code page.
+$messages = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\web\messages\en.json') -Encoding UTF8 -Raw | ConvertFrom-Json
+$exe = (Resolve-Path -LiteralPath $App).Path
+$root = (New-Item -ItemType Directory -Path $Diagnostics).FullName
+$env:XDG_DATA_HOME = Join-Path $root profile
+# Wails clears WEBVIEW2_USER_DATA_FOLDER. Its default WebView2 profile is
+# APPDATA/<exe basename>, so set APPDATA on only the launched process.
+$env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $root roaming)).FullName
+$env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $root local)).FullName
+$settings = Join-Path $env:XDG_DATA_HOME 'enbu\gui.toml'
+$downloads = [EnbuDesktopSmoke]::DownloadsDirectory()
+if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
+    throw 'The hosted runner Downloads folder does not exist'
+}
+$prefix = 'Enbu smoke ' + [Guid]::NewGuid().ToString('N')
+$a = Join-Path $downloads "$prefix A"
+$b = Join-Path $downloads "$prefix B"
+$bad = Join-Path $downloads "$prefix Bad"
+$descriptor = Join-Path $bad 'enbu.artifact.json'
+$createdFolders = @()
+
+$uia = [System.Windows.Automation.AutomationElement]
+$scope = [System.Windows.Automation.TreeScope]
+$script:process = $null
+$script:launchProcessHandle = $null
+$script:launchWindow = [IntPtr]::Zero
+$script:launchNumber = 0
+$script:step = 'launch'
+$clock = [Diagnostics.Stopwatch]::StartNew()
+
+function Wait-For($description, [scriptblock]$read, $seconds = 10) {
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($null -ne $script:process -and $script:process.HasExited) {
+            throw "enbu exited while waiting for ${description}: $($script:process.ExitCode)"
+        }
+        try {
+            $value = & $read
+            if ($value) { return $value }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # UIA elements can disappear between two polls as the UI rerenders.
+        }
+        Start-Sleep -Milliseconds 125
+    } while ($wait.Elapsed.TotalSeconds -lt $seconds)
+    throw "enbu UI timed out waiting for $description"
+}
+
+function Condition($property, $value) {
+    [System.Windows.Automation.PropertyCondition]::new($property, $value)
+}
+
+function Find-Control($parent, $property, $value, $kind) {
+    $filter = [System.Windows.Automation.AndCondition]::new(
+        (Condition $property $value), (Condition $uia::ControlTypeProperty $kind)
+    )
+    $node = $parent.FindFirst($scope::Descendants, $filter)
+    if ($null -ne $node -and -not $node.Current.IsOffscreen) { return $node }
+}
+
+function Window($name) {
+    # Resolve the actual window handle first, rather than assuming its provider
+    # exposes the same window title as a direct child of the UIA desktop root.
+    foreach ($window in [EnbuDesktopSmoke]::WindowsFor($script:process.Id)) {
+        if ($window.Visible -and $window.Title -ceq $name) {
+            $element = $uia::FromHandle($window.Handle)
+            if ($null -ne $element -and $element.Current.ProcessId -eq $script:process.Id) {
+                return $element
+            }
+        }
+    }
+}
+
+function Button($name) {
+    $window = Window 'enbu'
+    if ($null -ne $window) {
+        Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Button)
+    }
+}
+
+function Text-Visible($name) {
+    $window = Window 'enbu'
+    $null -ne $window -and $null -ne (Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Text))
+}
+
+function Welcome-PathField {
+    $window = Window 'enbu'
+    if ($null -ne $window) {
+        Find-Control $window $uia::NameProperty $messages.repo_pathLabel ([System.Windows.Automation.ControlType]::Edit)
+    }
+}
+
+function Check-Welcome-Activation {
+    # This is another real button in the same WebView. Toggle its labelled
+    # form rather than submitting a path; it is not a native-picker fallback.
+    $label = $messages.welcome_enterPath
+    Click-WebView (Wait-For $label { Button $label })
+    Wait-For 'visible welcome path field' { Welcome-PathField } | Out-Null
+    Click-WebView (Wait-For $label { Button $label })
+    Wait-For 'welcome path field dismissed' { $null -eq (Welcome-PathField) } | Out-Null
+    Write-Output 'Windows pointer activated and dismissed the welcome path form'
+}
+
+function Edit-Settings {
+    Click-WebView (Wait-For 'Settings JSON action' { Button $messages.settings_openJson })
+    Wait-For 'Settings JSON editor' {
+        $window = Window 'enbu'
+        if ($null -ne $window) {
+            Find-Control $window $uia::NameProperty 'settings.json' ([System.Windows.Automation.ControlType]::Edit)
+        }
+    }
+}
+
+function Settings-Values($editor) {
+    $editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+}
+
+function Click-WebView($button) {
+    $window = Wait-For 'staged enbu window' { Window 'enbu' }
+    [EnbuDesktopSmoke]::ClickOwnedControl($button, [IntPtr]$window.Current.NativeWindowHandle, $script:process.Id)
+}
+
+function Wait-PickerCommand([IntPtr]$mainHandle, [IntPtr]$dialogHandle, [int]$command, [bool]$enabled) {
+    $script:nativeCommandObservation = 'native command not yet observed'
+    try {
+        Wait-For "verified app-owned native picker command $command (enabled required: $enabled)" {
+            $reason = ''
+            $button = [EnbuDesktopSmoke]::ObservePickerCommand(
+                $mainHandle, $dialogHandle, $script:process.Id, $command, $enabled, [ref]$reason)
+            $script:nativeCommandObservation = $reason
+            if ($button -ne [IntPtr]::Zero) { $button }
+        }
+    } catch {
+        Write-Warning "Owned native picker footer: $script:nativeCommandObservation"
+        throw
+    }
+}
+
+function Pick($label, $path) {
+    $main = Wait-For 'staged enbu owner window' { Window 'enbu' }
+    Click-WebView (Wait-For $label { Button $label })
+    try {
+        $dialog = Wait-For 'owned Select folder dialog' { Window 'Select folder' }
+    } catch {
+        $current = Button $label
+        $enabled = if ($null -eq $current) { 'not present' } else { $current.Current.IsEnabled }
+        Write-Warning "WebView pointer completed; originating button enabled=$enabled"
+        throw
+    }
+
+    $command = if ($path) { 1 } else { 2 } # IDOK or IDCANCEL
+    $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
+    $dialogHandle = [IntPtr]$dialog.Current.NativeWindowHandle
+    $confirmHandle = Wait-PickerCommand $mainHandle $dialogHandle $command $false
+    Write-Output "The owned native picker footer command $command was verified"
+    if ($path) {
+        $script:nativePickerReason = 'focus not yet observed'
+        try {
+            Wait-For 'verified Win32 picker focus and caret' {
+                $reason = ''
+                $ready = [EnbuDesktopSmoke]::ObserveOwnedPickerFolder(
+                    $mainHandle, $dialogHandle, $confirmHandle, $script:process.Id, [ref]$reason)
+                $script:nativePickerReason = $reason
+                $ready
+            } 3 | Out-Null
+        } catch {
+            Write-Warning "Owned native picker evidence: $script:nativePickerReason"
+            throw
+        }
+        [EnbuDesktopSmoke]::SetOwnedPickerFolder(
+            $mainHandle, $dialogHandle, $confirmHandle, $script:process.Id, $path)
+        Write-Output 'The native focus/caret edit acknowledged the exact fixture path'
+    }
+    $action = Wait-PickerCommand $mainHandle $dialogHandle $command $true
+    if ($action -ne $confirmHandle) { throw 'Native picker footer command changed before activation' }
+    [EnbuDesktopSmoke]::PressOwnedPickerCommand(
+        $mainHandle, $dialogHandle, $script:process.Id, $command, $confirmHandle)
+    Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null
+}
+
+function Assert-Selection($path, [string[]]$history) {
+    # Go's TOML encoder uses basic strings. JSON string quoting matches these
+    # ASCII test paths (including escaped Windows path separators).
+    $quoted = ConvertTo-Json -Compress -InputObject $path
+    Wait-For "persisted selected folder $(Split-Path -Leaf $path)" {
+        (Test-Path -LiteralPath $settings) -and
+        (Select-String -Quiet -LiteralPath $settings -Encoding UTF8 -SimpleMatch "selected_repo = $quoted")
+    } | Out-Null
+    $line = Get-Content -LiteralPath $settings -Encoding UTF8 | Where-Object { $_.StartsWith('repo_history = ') }
+    if (-not $line) { throw 'Repository history was not written' }
+    $expected = ($history | ForEach-Object { ConvertTo-Json -Compress -InputObject $_ }) -join ', '
+    if ($line -cne "repo_history = [$expected]") { throw 'Unexpected repository history' }
+    # A local folder with no GitHub remote is named by its full path in the sidebar.
+    Wait-For "visible folder $(Split-Path -Leaf $path)" { Button $path } | Out-Null
+}
+
+function Launch {
+    $script:launchNumber++
+    $script:process = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru `
+        -RedirectStandardError (Join-Path $root "launch-$script:launchNumber.stderr.txt")
+    # Hold the handle from the original process before it can terminate.
+    $script:launchProcessHandle = $script:process.SafeHandle
+    $window = Wait-For 'enbu native window' { Window 'enbu' } 15
+    $script:launchWindow = [IntPtr]$window.Current.NativeWindowHandle
+}
+
+function Settings-Snapshot {
+    try {
+        return [Convert]::ToBase64String([IO.File]::ReadAllBytes($settings))
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        return $null
+    }
+}
+
+function Check-NativeRelaunch([IntPtr]$hwnd) {
+    $relaunchTime = [Diagnostics.Stopwatch]::StartNew()
+    $pid1 = $script:process.Id
+    $expected = Settings-Snapshot
+    [EnbuDesktopSmoke]::MinimiseOwnedWindow($hwnd, $pid1)
+    Wait-For 'original enbu window natively minimised' { [EnbuDesktopSmoke]::IsIconic($hwnd) } | Out-Null
+
+    $marker = 'enbu-smoke-relaunch-' + [Guid]::NewGuid().ToString('N')
+    $second = Start-Process -FilePath $exe -ArgumentList $marker -WorkingDirectory $root -PassThru
+    try {
+        Wait-For 'second enbu process exits without a duplicate window' {
+            if ($second.HasExited) { return $true }
+            if (@([EnbuDesktopSmoke]::WindowsFor($second.Id) | Where-Object Visible).Count -gt 0) {
+                throw 'second launch opened a duplicate native window'
+            }
+        } | Out-Null
+        if ($second.ExitCode -ne 0) { throw "second launch exited with $($second.ExitCode)" }
+        Write-Output 'Native relaunch: duplicate child exited 0 without an observed window'
+
+        $logs = Join-Path $env:LOCALAPPDATA enbu
+        Wait-For 'original app receives second-launch event' {
+            $own = Get-ChildItem -LiteralPath $logs -Filter "enbu-*-$pid1.log" -File -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($null -ne $own) {
+                Get-Content -LiteralPath $own.FullName -Encoding UTF8 | Where-Object {
+                    $_.Contains($marker) -and $_.Contains('second instance launch')
+                } | Select-Object -First 1
+            }
+        } | Out-Null
+        Write-Output 'Native relaunch: original process received the correlated callback'
+        Wait-For 'original enbu HWND natively restored' {
+            $window = Window 'enbu'
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and
+                -not [EnbuDesktopSmoke]::IsIconic($hwnd)
+        } | Out-Null
+        Wait-For 'Windows returns foreground to the restored enbu HWND' {
+            [EnbuDesktopSmoke]::IsForegroundWindow($hwnd)
+        } | Out-Null
+        $owned = @([EnbuDesktopSmoke]::WindowsFor($pid1) | Where-Object {
+            $_.Visible -and $_.Title -ceq 'enbu'
+        })
+        if ($owned.Count -ne 1 -or $owned[0].Handle -ne $hwnd) {
+            throw 'relaunch did not preserve exactly one original enbu window'
+        }
+        if ((Settings-Snapshot) -cne $expected) {
+            throw 'native relaunch changed workspace selection'
+        }
+        Write-Output "PASS native relaunch ($($relaunchTime.ElapsedMilliseconds) ms): same minimised HWND restored and focused; second process exited"
+    } finally {
+        if (-not $second.HasExited) { Stop-Process -Id $second.Id -Force }
+    }
+}
+
+function Close-App {
+    $window = Window 'enbu'
+    if ($null -eq $window -or [IntPtr]$window.Current.NativeWindowHandle -ne $script:launchWindow) {
+        throw 'The original staged enbu window is not available for native close'
+    }
+    $exit = [EnbuDesktopSmoke]::CloseOwnedWindowAndReadExit(
+        $script:launchWindow, $script:process.Id, $script:launchProcessHandle)
+    if ($exit -ne 0) { throw "enbu exited with explicit code $exit" }
+    Write-Output 'Native close of the original enbu window observed explicit exit status 0'
+}
+
+function Show-StartupDiagnostics {
+    if ($null -ne $script:process) {
+        $script:process.Refresh()
+        $windows = @([EnbuDesktopSmoke]::WindowsFor($script:process.Id))
+        Write-Warning "enbu process $($script:process.Id): exited=$($script:process.HasExited), owned windows=$($windows.Count)"
+        if (-not $script:process.HasExited) {
+            Write-Warning "enbu session $($script:process.SessionId); driver session $([Diagnostics.Process]::GetCurrentProcess().SessionId); main HWND $($script:process.MainWindowHandle)"
+        }
+        foreach ($window in ($windows | Sort-Object Visible -Descending | Select-Object -First 8)) {
+            Write-Warning "enbu HWND $($window.Handle): visible=$($window.Visible), class=$($window.ClassName), title=$($window.Title)"
+        }
+    }
+    # The process uses this run's LOCALAPPDATA. Never read another user
+    # profile, and keep the bounded output to the synthetic app's own files.
+    $appLogs = Join-Path $env:LOCALAPPDATA enbu
+    $latest = Get-ChildItem -LiteralPath $appLogs -Filter 'enbu-*.log' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $stderr = Join-Path $root "launch-$script:launchNumber.stderr.txt"
+    foreach ($log in @($latest, (Get-Item -LiteralPath $stderr -ErrorAction SilentlyContinue))) {
+        if ($null -ne $log) {
+            Write-Output "enbu startup diagnostic: $($log.Name)"
+            Get-Content -LiteralPath $log.FullName -Encoding UTF8 -Tail 16 -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Save-Diagnostics {
+    # Print the owned native chooser when open, otherwise the enbu window.
+    # Never capture the entire desktop or a window from another process.
+    if ($null -eq $script:process -or $script:process.HasExited) { return }
+    $window = Window 'Select folder'
+    if ($null -eq $window) { $window = Window 'enbu' }
+    if ($null -eq $window) { return }
+    $r = $window.Current.BoundingRectangle
+    if ($r.IsEmpty -or $r.Width -lt 1 -or $r.Height -lt 1) { return }
+    $bitmap = [Drawing.Bitmap]::new([int]$r.Width, [int]$r.Height)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $dc = $graphics.GetHdc()
+            try {
+                $painted = [EnbuDesktopSmoke]::PrintWindow([IntPtr]$window.Current.NativeWindowHandle, $dc, 2)
+            } finally { $graphics.ReleaseHdc($dc) }
+            if ($painted) {
+                $bitmap.Save((Join-Path $root failure.png), [Drawing.Imaging.ImageFormat]::Png)
+            }
+        } finally { $graphics.Dispose() }
+    } finally { $bitmap.Dispose() }
+}
+
+try {
+    $script:step = 'create isolated Downloads fixture folders'
+    foreach ($folder in @($a, $b, $bad)) {
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        $createdFolders += $folder
+    }
+    [IO.File]::WriteAllText($descriptor, '{')
+    $script:step = 'launch'
+    Launch
+    $script:step = 'welcome path form diagnostic'
+    Check-Welcome-Activation
+
+    # Prove relaunch before relying on the native chooser. Recovery can let
+    # the independent picker still run, but it cannot turn a relaunch red green.
+    $relaunchFailure = $null
+    $script:step = 'same-profile native relaunch'
+    $first = Wait-For 'staged enbu window' { Window 'enbu' }
+    $firstHandle = [IntPtr]$first.Current.NativeWindowHandle
+    try {
+        Check-NativeRelaunch $firstHandle
+    } catch {
+        $relaunchFailure = $_.Exception.Message
+        Write-Warning "FAIL Windows native relaunch: $relaunchFailure"
+        $script:step = 'recover original window for independent picker'
+        if ($script:process.HasExited) { throw 'Original process exited; picker not run' }
+        [EnbuDesktopSmoke]::RestoreOwnedWindowForPicker($firstHandle, $script:process.Id)
+        Wait-For 'original unminimised enbu window for picker' {
+            $window = Window 'enbu'
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $firstHandle -and
+                -not [EnbuDesktopSmoke]::IsIconic($firstHandle)
+        } | Out-Null
+    }
+
+    $script:step = 'first folder'
+    Pick $messages.welcome_openFolder $a
+    Assert-Selection $a @($a)
+
+    $script:step = 'cancel second picker'
+    $saved = (Get-FileHash -LiteralPath $settings).Hash
+    Pick $messages.sidebar_addRepository ''
+    Wait-For 'ready Add folder after cancel' { $el = Button $messages.sidebar_addRepository; $el -and $el.Current.IsEnabled } | Out-Null
+    if ((Get-FileHash -LiteralPath $settings).Hash -ne $saved) { throw 'Cancel rewrote selection' }
+    Assert-Selection $a @($a)
+
+    $script:step = 'refuse malformed folder'
+    Pick $messages.sidebar_addRepository $bad
+    Wait-For 'visible descriptor error with dismiss action' { Button $messages.common_close } | Out-Null
+    if ((Get-FileHash -LiteralPath $settings).Hash -ne $saved -or [IO.File]::ReadAllText($descriptor) -ne '{') {
+        throw 'Invalid selection changed the profile or malformed descriptor'
+    }
+    Assert-Selection $a @($a)
+
+    $script:step = 'switch folder from settings'
+    Click-WebView (Wait-For 'Settings button' { Button $messages.settings_title })
+    $editor = Edit-Settings
+    $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
+    if ($document.fontSize -ne 14) { throw 'Expected the default font size in a fresh WebView profile' }
+    $document.fontSize = 18
+    (Settings-Values $editor).SetValue((ConvertTo-Json -Compress -InputObject $document))
+    Click-WebView (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
+    Wait-For 'Settings form after applying edit' { Button $messages.settings_openJson } | Out-Null
+    Pick $messages.sidebar_addRepository $b
+    Wait-For 'workspace setup screen after switching' { Text-Visible $messages.init_title } | Out-Null
+    Assert-Selection $b @($a, $b)
+
+    $script:step = 'restart and switch back'
+    Close-App
+    Launch
+    Wait-For 'restored workspace setup screen' { Text-Visible $messages.init_title } | Out-Null
+    Assert-Selection $b @($a, $b)
+    Click-WebView (Wait-For 'Settings button after restart' { Button $messages.settings_title })
+    $editor = Edit-Settings
+    $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
+    if ($document.fontSize -ne 18) { throw 'The Settings edit did not persist through restart' }
+    Click-WebView (Wait-For 'first folder history action' { Button $a })
+    Assert-Selection $a @($a, $b)
+    Close-App
+    Write-Output "PASS Windows native picker: accept/cancel/error, Settings, workspace switch, restart ($([int]$clock.Elapsed.TotalSeconds) sec)"
+    if ($null -ne $relaunchFailure) {
+        $script:step = 'independent relaunch verdict (picker passed)'
+        throw "Windows native relaunch failed: $relaunchFailure"
+    }
+} catch {
+    Write-Warning "Native scenario failed at: $script:step"
+    try { Show-StartupDiagnostics } catch { Write-Warning "Could not read synthetic app startup details: $_" }
+    try { Save-Diagnostics } catch { Write-Warning "Could not capture app window: $_" }
+    throw
+} finally {
+    if ($null -ne $script:process -and -not $script:process.HasExited) {
+        Stop-Process -Id $script:process.Id -Force
+    }
+    foreach ($folder in $createdFolders) {
+        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

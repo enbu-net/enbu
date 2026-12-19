@@ -240,7 +240,8 @@ tasks:
     desc: Run release automation tests
     dir: scripts
     cmds:
-      - uv run pytest
+      # Its transient cache directory can disappear while archlint walks this tree.
+      - uv run pytest -p no:cacheprovider
 
   all/build:
     desc: Build CLI, GUI and the VS Code extension
