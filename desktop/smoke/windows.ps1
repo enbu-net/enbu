@@ -205,7 +205,8 @@ function Assert-Selection($path, [string[]]$history) {
     if (-not $line) { throw 'Repository history was not written' }
     $expected = ($history | ForEach-Object { ConvertTo-Json -Compress -InputObject $_ }) -join ', '
     if ($line -cne "repo_history = [$expected]") { throw 'Unexpected repository history' }
-    Wait-For "visible folder $(Split-Path -Leaf $path)" { Button (Split-Path -Leaf $path) } | Out-Null
+    # A local folder with no GitHub remote is named by its full path in the sidebar.
+    Wait-For "visible folder $(Split-Path -Leaf $path)" { Button $path } | Out-Null
 }
 
 function Launch {
@@ -284,7 +285,7 @@ try {
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
     if ($document.fontSize -ne 18) { throw 'The Settings edit did not persist through restart' }
-    Click (Wait-For 'first folder history action' { Button (Split-Path -Leaf $a) })
+    Click (Wait-For 'first folder history action' { Button $a })
     Assert-Selection $a @($a, $b)
     Close-App
     Write-Output "PASS: native startup, picker accept/cancel/error, Settings, workspace switch, restart ($([int]$clock.Elapsed.TotalSeconds) sec)"
