@@ -85,9 +85,10 @@ func (w *Workspace) PruneAt(ctx context.Context, admin signing.PublicKey, identi
 //
 // A listing that lacks a target does not prove the target is gone: a stale or
 // partial listing would end the prune with objects left behind. A target the
-// listing shows is pending; every other one is fetched by its address, and
-// only storage.ErrNotFound counts as deleted. Any other failure is returned,
-// so an unknown state never reads as complete.
+// listing shows is pending; every other one is looked up by its address
+// (storage.Present), and only a backend that reports it absent counts as
+// deleted. Any other failure is returned, so an unknown state never reads as
+// complete.
 func (w *Workspace) PrunePending(ctx context.Context, admin signing.PublicKey, identity agefile.Identity, confirmed artifact.Digest) (bool, error) {
 	jobs, err := w.pruneJobs(ctx, admin, identity, confirmed)
 	if err != nil || len(jobs) == 0 {
@@ -99,12 +100,9 @@ func (w *Workspace) PrunePending(ctx context.Context, admin signing.PublicKey, i
 		return listed, err
 	}
 	for _, job := range jobs {
-		_, err := store.FetchHead(ctx, job.Kind, address(job.ID))
-		switch {
-		case err == nil:
-			return true, nil
-		case !errors.Is(err, storage.ErrNotFound):
-			return false, err
+		present, err := storage.Present(ctx, store, job.Kind, address(job.ID))
+		if err != nil || present {
+			return present, err
 		}
 	}
 	return false, nil
