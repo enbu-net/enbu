@@ -1,0 +1,87 @@
+name: Bench runner disks (temporary)
+
+# Temporary benchmark on a bench branch only: what C:/D: (Windows) and the
+# boot volume / RAM disk (macOS) are and how fast they are. Never merged.
+on:
+  push:
+    branches: [claude/bench-disk]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  windows:
+    name: Windows (${{ matrix.os }} #${{ matrix.rep }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, rep: 1 }
+          - { os: windows-2025, rep: 2 }
+          - { os: windows-2022, rep: 1 }
+          - { os: windows-11-arm, rep: 1 }
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: RAM disk with ImDisk (x64 only, best effort)
+        if: runner.arch == 'X64'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          try {
+            $pin = @{}
+            Get-Content ".github/actions/setup-go/imdisk.env" | Where-Object { $_ -match '^(\w+)=(.+)$' } |
+              ForEach-Object { $pin[$Matches[1]] = $Matches[2] }
+            $repo = 'enbu-net/enbu-imdisk'
+            $tag = "$($pin.IMDISK_VERSION)-$($pin.IMDISK_SHA256.Substring(0, 12))"
+            $basic = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${env:ACTOR}:${env:GH_TOKEN}"))
+            $token = (Invoke-RestMethod -Headers @{ Authorization = "Basic $basic" } `
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull").token
+            $auth = @{ Authorization = "Bearer $token" }
+            $response = Invoke-WebRequest "https://ghcr.io/v2/$repo/manifests/$tag" -Headers ($auth + @{
+              Accept = 'application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
+            })
+            $manifest = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
+            $dir = Join-Path $env:RUNNER_TEMP 'imdisk'
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Invoke-WebRequest "https://ghcr.io/v2/$repo/blobs/$($manifest.layers[0].digest)" -Headers $auth -OutFile "$dir/layer.tar.gz"
+            tar -xf "$dir/layer.tar.gz" -C $dir imdiskinst.exe
+            $hash = (Get-FileHash -Algorithm SHA256 "$dir/imdiskinst.exe").Hash.ToLowerInvariant()
+            if ($hash -ne $pin.IMDISK_SHA256) { throw "hash mismatch $hash" }
+            $env:IMDISK_SILENT_SETUP = '1'
+            Start-Process "$dir/imdiskinst.exe" -ArgumentList '-y' -Wait | Out-Null
+            imdisk -a -s 4G -m R: -p "/fs:ntfs /q /y" | Out-Null
+          } catch { Write-Output "::warning::no RAM disk: $_" }
+          exit 0
+      - name: Bench
+        shell: pwsh
+        run: |
+          Copy-Item bench/disk_bench.py $env:GITHUB_WORKSPACE/disk_bench.py
+          ./bench/bench_windows.ps1
+
+  macos:
+    name: macOS (${{ matrix.os }} #${{ matrix.rep }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, rep: 1 }
+          - { os: macos-15, rep: 2 }
+          - { os: macos-26, rep: 1 }
+          - { os: macos-15-intel, rep: 1 }
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bench
+        run: |
+          cp bench/disk_bench.py "$GITHUB_WORKSPACE/disk_bench.py"
+          bash bench/bench_macos.sh
