@@ -128,14 +128,20 @@ module next_authority {
   pure def visible(st: State, d: int, x: int): bool =
     st.anchors.keys().exists(y => (not(st.untagged.contains(y)) or st.found.get(d).contains(y))
       and ancestors(st, y).contains(x))
-  // Two records at one position of a Grant of term t.
-  pure def forkIn(st: State, t: int): bool =
-    st.anchors.keys().exists(x => st.anchors.keys().exists(y =>
-      x != y and anchor(st, x).grant == anchor(st, y).grant and anchor(st, x).seq == anchor(st, y).seq
-      and term(st, x) == t))
+  // An Anchor's position is its tag, a-{scope}-{term}-{seq}: Anchors of
+  // two concurrent Grants of one term share it.
+  pure def samePosition(st: State, x: int, y: int): bool =
+    x != y and term(st, x) == term(st, y) and anchor(st, x).seq == anchor(st, y).seq
+  // A fork in term t: two Grants of t, or two Anchors at one position.
+  pure def forkIn(st: State, t: int): bool = or {
+    st.grants.keys().exists(g => st.grants.keys().exists(h =>
+      g != h and st.grants.get(g).term == t and st.grants.get(h).term == t)),
+    st.anchors.keys().exists(x => st.anchors.keys().exists(y => samePosition(st, x, y) and term(st, x) == t)),
+  }
   // Publishing x at its position moves the tag from any record there.
   pure def pushed(st: State, x: Anchor): Set[int] =
-    st.untagged.union(st.anchors.keys().filter(y => anchor(st, y).grant == x.grant and anchor(st, y).seq == x.seq))
+    st.untagged.union(st.anchors.keys().filter(y =>
+      term(st, y) == st.grants.get(x.grant).term and anchor(st, y).seq == x.seq))
   pure def rootChain(st: State, r: int): Set[int] =
     1.to(DEPTH).fold(Set(r), (acc, _) =>
       acc.union(acc.map(a => st.roots.get(a).prev).filter(p => p >= 0)))
@@ -537,6 +543,15 @@ module next_authority {
     }
   }
 
+  // Two verified records at one position are a fork whether or not the
+  // device's chain holds either (a device that joined later still reports
+  // it): the term halts for the device.
+  action detectFound(d: int, x: int, y: int): bool = all {
+    s.anchors.keys().contains(x), s.anchors.keys().contains(y), honest(s, d),
+    visible(s, d, x), visible(s, d, y), samePosition(s, x, y), term(s, x) > s.halted.get(d),
+    s' = s.with("halted", s.halted.set(d, term(s, x))),
+  }
+
   // A device scans the package versions (`enbu doctor`, or an Authority
   // before it signs): it finds every record, untagged ones included.
   action scan(d: int): bool = all {
@@ -550,6 +565,7 @@ module next_authority {
     nondet d = DEVICES.filter(e => honest(s, e)).oneOf()
     nondet b = DEVICES.union(Set(THIEF)).oneOf()
     nondet x = s.anchors.keys().oneOf()
+    nondet k2 = s.anchors.keys().oneOf()
     nondet g = s.grants.keys().oneOf()
     nondet r = s.roots.keys().oneOf()
     nondet t = 1.to(MAX_TERM).oneOf()
@@ -571,7 +587,7 @@ module next_authority {
       issueFirst(d, g), issueFirstFrom(d, g, x), issueRights(d, removed, added), stolenAnchor(g, x, full(policy)),
       stolenAnchor(g, x, full(policy).exclude(Set(21))),
       saveBackup(d), restoreBackup(d), lose(d), steal(k),
-      accept(d, x), review(d, x), fetch(d, g), detect(d, x), scan(d),
+      accept(d, x), review(d, x), fetch(d, g), detect(d, x), scan(d), detectFound(d, x, k2),
     }
   }
 
@@ -644,12 +660,22 @@ module next_authority {
 
   // Devices 1 and 2 each appoint a new Authority before seeing the other's
   // Grant: both pick term 2. Device 3 follows one and halts on the other.
+  // Two Grants of one term: an Authority that scans before it signs finds
+  // the other one and does not issue; a device that saw both halts.
   run concurrentGrantsTest =
     init.then(grant(Set(1), 3, 0, Set())).then(grant(Set(2), 2, 0, Set()))
       .expect(s.grants.get(1).term == 2 and s.grants.get(2).term == 2)
-      .then(issueFirst(3, 1)).then(issueFirst(2, 2))
-      .then(accept(3, 1)).then(detect(3, 2)).expect(safety and s.halted.get(3) == 2)
-      .then(accept(3, 2)).fail()
+      .then(issueFirst(3, 1)).fail()
+  run concurrentGrantAfterIssueTest =
+    init.then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1)).then(grant(Set(2), 2, 0, Set()))
+      .expect(s.grants.get(2).term == 2)
+      .then(accept(3, 1)).then(fetch(3, 2)).then(detect(3, 1)).expect(safety and s.halted.get(3) == 2)
+  run concurrentGrantStopsIssueTest =
+    init.then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1)).then(grant(Set(2), 2, 0, Set()))
+      .then(issueFirst(2, 2)).fail()
+  run concurrentGrantStopsRightsTest =
+    init.then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1)).then(grant(Set(2), 2, 0, Set()))
+      .then(issue(3, Set(4), Set())).fail()
 
   // A signer that has seen a Grant picks the next term.
   run seenGrantRaisesTermTest =
@@ -790,6 +816,12 @@ module next_authority {
     init.then(saveBackup(1)).then(issue(1, Set(), Set()))
       .then(restoreBackup(1)).then(issue(1, Set(4), Set()))
       .then(accept(3, 2)).then(scan(3)).then(detect(3, 1)).expect(s.halted.get(3) == 1)
+  // A device still on genesis scans and reports the fork it is on
+  // neither side of.
+  run untaggedForkGenesisScanTest =
+    init.then(saveBackup(1)).then(issue(1, Set(), Set()))
+      .then(restoreBackup(1)).then(issue(1, Set(4), Set()))
+      .then(scan(3)).then(detectFound(3, 1, 2)).expect(s.halted.get(3) == 1)
   run noIssueOverForkTest =
     init.then(saveBackup(1)).then(issue(1, Set(), Set()))
       .then(restoreBackup(1)).then(issue(1, Set(4), Set())).then(issue(1, Set(3), Set())).fail()

@@ -302,8 +302,9 @@ candidate = [
                                     ; text and dotenv only: the version this candidate
                                     ; replaced, kept (with its material) while the
                                     ; candidate stands, as a three-way merge base;
-                                    ; null in an Anchor that adds a reader, and later
-                                    ; only set to a version accepted at or after it
+                                    ; null in an Anchor that adds a reader; later only
+                                    ; set to a version current in that Anchor's
+                                    ; Snapshot or accepted after it
 ]
 
 ; `covered`: the Commits this Anchor applied. `handles`: stored late

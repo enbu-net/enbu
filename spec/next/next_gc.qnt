@@ -211,12 +211,16 @@ module next_gc {
     // plan that repeats it; that work stays with the old Authority.
     // Inheriting it also plans its root: this plan repeats it.
     val inherited = if (present(s, PLAN + base)) x.plan.union(Set(PLAN_ROOTS + base)) else Set()
+    // The new carry root holds what the base term's carry root kept back
+    // to the horizon, so that one is planned too.
+    val oldCarry = CARRY_ROOTS + firstOfTerm(s, base)
+    val superseded = if (s.holds.keys().contains(oldCarry)) Set(oldCarry) else Set()
     val st = withOwnRoots(s, id)
     all {
       x.snapshot.forall(b2 => present(s, b2)),
       kept(s, x.horizon, base).forall(y => present(s, COVERAGE + y)),
       s' = st.with("anchors", s.anchors.put(id, { term: s.term, seq: 0, prev: base, snapshot: x.snapshot,
-                    root: root, coverage: Set(), plan: inherited.union(Set(x.root)), horizon: x.horizon }))
+                    root: root, coverage: Set(), plan: inherited.union(Set(x.root)).union(superseded), horizon: x.horizon }))
             .with("holds", st.holds.put(root, x.snapshot)
                     .put(CARRY_ROOTS + id, kept(s, x.horizon, base).map(y => COVERAGE + y)))
             .with("live", st.live.union(Set(root, CARRY_ROOTS + id)))
@@ -501,4 +505,18 @@ module next_gc {
       .then(execute(2, COVERAGE_ROOTS)).then(execute(2, COVERAGE_ROOTS + 1)).then(execute(2, CARRY_ROOTS + 2))
       .then(execute(2, PLAN_ROOTS + 1)).then(execute(2, PLAN_ROOTS))
       .expect(safety and not(present(s, COVERAGE)) and not(present(s, COVERAGE + 1)) and not(present(s, PLAN + 1)))
+
+  // Two handovers before the horizon moves: the second carry root holds
+  // what the first kept, so the first is planned at the second handover,
+  // and the old Coverage roots go once the horizon leaves the old terms.
+  run repeatedHandoverCarryTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(appoint(2)).then(handover(2))
+      .then(appoint(1)).then(handover(1)).then(learn(2))
+      .expect(anchor(s, 3).plan.contains(CARRY_ROOTS + 2)
+              and s.holds.get(CARRY_ROOTS + 3) == Set(COVERAGE, COVERAGE + 1, COVERAGE + 2))
+      .then(cutMoving(1, true))
+      .expect(Set(COVERAGE_ROOTS, COVERAGE_ROOTS + 1, COVERAGE_ROOTS + 2, CARRY_ROOTS + 3).subseteq(anchor(s, 4).plan))
+      .then(execute(1, CARRY_ROOTS + 2)).then(execute(1, CARRY_ROOTS + 3))
+      .then(execute(1, COVERAGE_ROOTS)).then(execute(1, COVERAGE_ROOTS + 1)).then(execute(1, COVERAGE_ROOTS + 2))
+      .expect(safety and not(present(s, COVERAGE)) and not(present(s, COVERAGE + 1)) and not(present(s, COVERAGE + 2)))
 }
