@@ -1,0 +1,59 @@
+name: Bench macOS Go workload (temporary)
+
+# Temporary benchmark on a bench branch only. Never merged.
+on:
+  push:
+    branches: [claude/bench-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS Go (${{ matrix.os }} #${{ matrix.rep }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, rep: 1 }
+          - { os: macos-15, rep: 2 }
+          - { os: macos-15-intel, rep: 1 }
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Measure
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          pkgs="./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/..."
+          t() { local s=$(python3 -c 'import time;print(time.time())'); "$@" > "$RUNNER_TEMP/out" 2>&1 || { echo "FAILED: $*"; tail -30 "$RUNNER_TEMP/out"; }; python3 -c 'import sys,time;print("%s %.1f"%(sys.argv[1],time.time()-float(sys.argv[2])))' "$label" "$s" | tee -a "$RUNNER_TEMP/times"; }
+          label=mod-download t go mod download
+          label=cold-build-tests t go test -count=1 -tags=fixture -run '^$' $pkgs
+          # First exec of freshly linked Go binaries (XProtect scans new executables).
+          mkdir -p "$RUNNER_TEMP/xp" && cd "$RUNNER_TEMP/xp" && printf 'module x\ngo 1.21\n' > go.mod
+          for i in 1 2 3 4 5; do
+            printf 'package main\nimport "fmt"\nfunc main(){fmt.Println(%d)}\n' "$RANDOM$i" > main.go
+            go build -o "x$i" .
+            f=$(python3 -c 'import subprocess,sys,time;s=time.perf_counter();subprocess.run([sys.argv[1]],stdout=subprocess.DEVNULL);print(round((time.perf_counter()-s)*1000,1))' "./x$i")
+            g=$(python3 -c 'import subprocess,sys,time;s=time.perf_counter();subprocess.run([sys.argv[1]],stdout=subprocess.DEVNULL);print(round((time.perf_counter()-s)*1000,1))' "./x$i")
+            echo "go-binary-first-exec-ms x$i $f second $g" | tee -a "$RUNNER_TEMP/times"
+          done
+          cd "$GITHUB_WORKSPACE"
+          dev=$(hdiutil attach -nomount ram://4194304 | awk '{print $1}')
+          diskutil erasevolume HFS+ ramtmp "$dev" >/dev/null && sudo diskutil enableOwnership /Volumes/ramtmp >/dev/null && sudo chmod 1777 /Volumes/ramtmp
+          mkdir -p "$RUNNER_TEMP/disktmp"
+          for round in 1 2; do
+            TMPDIR="$RUNNER_TEMP/disktmp" label="tests-tmp-disk-spotlight-on-r$round" t go test -count=1 -tags=fixture $pkgs
+            TMPDIR=/Volumes/ramtmp label="tests-tmp-ram-spotlight-on-r$round" t go test -count=1 -tags=fixture $pkgs
+          done
+          sudo mdutil -a -i off >/dev/null
+          TMPDIR="$RUNNER_TEMP/disktmp" label="tests-tmp-disk-spotlight-off" t go test -count=1 -tags=fixture $pkgs
+          TMPDIR=/Volumes/ramtmp label="tests-tmp-ram-spotlight-off" t go test -count=1 -tags=fixture $pkgs
+          { echo '```'; cat "$RUNNER_TEMP/times"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
