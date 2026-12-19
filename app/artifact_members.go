@@ -55,7 +55,7 @@ func (a *App) ArtifactEnroll(ctx context.Context, where ArtifactLocation) (resul
 	}
 	dev, _, _, err := a.Identities.Create(ctx, where.Workspace)
 	if err != nil {
-		return ArtifactEnrollment{}, err
+		return ArtifactEnrollment{}, identityError(err)
 	}
 	defer dev.Close()
 	id, err := repository.DeviceAddress(dev.Signer.Public())
