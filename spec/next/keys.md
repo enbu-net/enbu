@@ -71,10 +71,17 @@ in the scope's tree, and per device the card digest, the lease end (day
 number) and the state (`active` or `suspended`). A page is about 15 KB for
 64 people with three devices each. The Anchor names a **roster index**:
 the ordered list of pages, each with the lowest person ID on it as a fence
-(about 70 bytes each, about 1.1 KB for 1,000 people), so a device picks
-its own page without opening the others. A change rewrites one page and
-the index. Unchanged pages are shared by digest across Anchors and stay
-cached. The roster is encrypted under the scope data key.
+(about 130 bytes each with its page key, about 2 KB for 1,000 people), so a device picks
+its own page without opening the others. Each page is encrypted under a
+**page key** of its own, drawn fresh whenever the page changes; the index
+is encrypted under the scope data key and carries each page key sealed
+under that data key (counted above). A change rewrites one
+page and the index. When the data key changes (any refresh), only the
+index is written again, resealing every page key; unchanged pages are
+shared by digest across Anchors and stay cached, and a device that holds
+only the current data key still opens every page. A removed person keeps
+the page keys of pages it already read, which hold nothing new to it; any
+page changed after its removal has a page key it never sees.
 
 The Anchor also names a plaintext **seat index**: pages of at most 256
 `(device card digest, leaf position)` pairs sorted by card digest, behind

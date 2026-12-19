@@ -155,9 +155,10 @@ pack = [
   content: pack-kind,
   payload: bstr,                    ; keyset and key-tree kinds: plaintext;
                                     ; material: one chunk encrypted under its
-                                    ; version's DEK; every other kind (roster
-                                    ; ones included): age under the scope
-                                    ; data key
+                                    ; version's DEK; roster-page: AES-256-GCM
+                                    ; under its page key (roster-ref.key);
+                                    ; every other kind (roster-index
+                                    ; included): age under the scope data key
 ]
 
 pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
@@ -397,6 +398,10 @@ roster-index = [* roster-ref]       ; ordered by first person, ascending
 roster-ref = [
   first: id,                        ; lowest person id on the page
   page: pack-ref,                   ; roster-page pack
+  key: bstr,                        ; the page key, AES-256-GCM under the
+                                    ; current data key (nonce || ct), AAD =
+                                    ; "enbu.roster.v1" || workspace || scope
+                                    ; || generation || page digest
 ]
 roster-page = [* person]            ; at most 64 persons, sorted by person id
 
