@@ -159,6 +159,9 @@ module next_authority {
     signing != Set(), signing.subseteq(st.roots.get(r).signers),
     signing.size() >= st.roots.get(r).threshold,
   }
+  // Device keys alone (no Recovery Code) can meet the threshold.
+  pure def adminsCanAct(signers: Set[int], threshold: int): bool =
+    threshold >= 1 and signers.exclude(CODES).size() >= threshold
   // Signatures that vouch for nothing more than a Recovery Code.
   pure def recoveryOnly(signing: Set[int]): bool = signing.subseteq(CODES)
   pure def usable(st: State, k: int): bool = not(st.lost.contains(k)) and not(st.stolen.contains(k))
@@ -190,6 +193,9 @@ module next_authority {
         CODES.contains(k) or honest(s, k) and s.rootPin.get(k) == r),
       meets(s, r, oldSigning), newSigning.subseteq(signers), newSigning.size() >= threshold,
       not(signers.contains(THIEF)),
+      // Never zero admins: device keys alone meet the new threshold, so the
+      // workspace never depends on the Recovery Code to act.
+      adminsCanAct(signers, threshold),
       newRoot(r, signers, threshold, oldSigning, newSigning,
               if (carry and active(s, op, g)) Set(g) else Set(), false),
     }
@@ -610,7 +616,7 @@ module next_authority {
     nondet added = Set(Set(), Set(31), Set(32), Set(41), Set(42), full(Set(4))).oneOf()
     nondet signing = Set(Set(1), Set(2), Set(RECOVERY), Set(1, 2), Set(2, NEW_RECOVERY), Set(NEW_RECOVERY)).oneOf()
     nondet newSigning = Set(Set(1), Set(2), Set(RECOVERY), Set(NEW_RECOVERY), Set(THIEF)).oneOf()
-    nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF)).oneOf()
+    nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF), Set(RECOVERY, NEW_RECOVERY)).oneOf()
     nondet threshold = Set(1, 2).oneOf()
     nondet policy = Set(Set(1, 2), Set(1, 2, 3), Set(2, 3), Set(2, 4)).oneOf()
     nondet base = Set(EMERGENCY).union(s.anchors.keys()).oneOf()
@@ -671,7 +677,12 @@ module next_authority {
       s.grants.get(f.grant).root == f.root or s.roots.get(f.root).grants.contains(f.grant))),
   }
 
-  val safety = revocation and writersRead and recoveryVisible and removedPowerless and endedStaysEnded
+  // Every Root the honest signers make keeps an admin: device keys alone
+  // meet its threshold (a thief's forged Root is outside this guarantee).
+  val adminsRemain = s.roots.keys().forall(r =>
+    s.roots.get(r).forged or adminsCanAct(s.roots.get(r).signers, s.roots.get(r).threshold))
+
+  val safety = revocation and writersRead and recoveryVisible and removedPowerless and endedStaysEnded and adminsRemain
 
   // Reachability probes: each must be violated by simulation, which shows
   // the situation it names occurs (task spec/simulate checks them).
@@ -962,4 +973,15 @@ module next_authority {
   // A thief's Anchor that lets someone write without reading is refused.
   run writeWithoutReadRefusedTest =
     init.then(steal(1)).then(stolenAnchor(0, 0, MEMBERS.exclude(Set(21)))).then(accept(2, 1)).fail()
+
+  // Never zero admins: a Root whose device keys alone cannot meet its
+  // threshold is refused, whether only codes are left or the threshold
+  // counts a code.
+  run codeOnlyRootRefusedTest =
+    init.then(updateRoot(1, Set(1), Set(RECOVERY, NEW_RECOVERY), Set(RECOVERY, NEW_RECOVERY), 1)).fail()
+  run thresholdNeedsCodeRefusedTest =
+    init.then(updateRoot(1, Set(1), Set(2, RECOVERY), Set(2, RECOVERY), 2)).fail()
+  run adminHandoverKeepsAdminTest =
+    init.then(updateRoot(1, Set(1), Set(2), Set(2, RECOVERY), 1)).expect(adminsRemain and safety)
+
 }

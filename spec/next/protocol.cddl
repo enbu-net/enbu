@@ -50,7 +50,9 @@ root = [
                                     ; storage name r-{number}
   workspace: id / null,             ; null only in the genesis Root
   previous: record-ref / null,      ; null only in the genesis Root
-  threshold: uint,                  ; 1 <= threshold <= len(signers)
+  threshold: uint,                  ; 1 <= threshold <= number of device-signers
+                                    ; (Recovery Code keys do not count), so device
+                                    ; keys alone can act and there is always an admin
   signers: [+ root-signer],
   directory: id,                    ; the scope whose artifacts list every scope
   recovery: recovery-progress / null,
@@ -117,9 +119,10 @@ anchor = [
   grant: record-ref,
   seq: uint,
   previous: record-ref / null,
-  horizon: record-ref,              ; oldest Anchor on this Anchor's previous chain
-                                    ; (any term) whose coverage pack is kept; this
-                                    ; Anchor itself when nothing before is known
+  horizon: record-ref / null,       ; oldest Anchor on this Anchor's previous chain
+                                    ; (any term) whose coverage pack is kept; null
+                                    ; means this Anchor itself (when nothing before
+                                    ; is known), which no record-ref can name
   keyset: pack-ref,                 ; plaintext: writers and key wraps; in the Anchor's root
   policy: pack-ref,                 ; encrypted; in the Anchor's root
   snapshot: pack-ref,               ; encrypted; in its own Snapshot root
@@ -189,7 +192,9 @@ member = [
   key: public-key,                  ; device signing key
   recipient: recipient,
   name: tstr,                       ; display name set by an admin
-  rights: [+ right],                ; sorted, unique
+  rights: [+ right],                ; sorted, unique; "write" only with "read"
+                                    ; (a writer always reads); a policy that breaks
+                                    ; this is invalid
 ]
 right = "read" / "write" / "admin"
 
