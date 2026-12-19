@@ -380,14 +380,34 @@ function Is-FolderLabel($element, $dialog) {
     ([string]$element.Current.Name).Trim().TrimEnd(':') -ceq 'Folder'
 }
 
-function Is-BesideFolderLabel($editor, $dialog) {
-    # Some common-item dialog providers don't expose LabeledBy. Use only the
-    # verified same native control group and the exact visible left-hand label,
-    # never an unrelated Edit in the dialog (e.g. Search Documents).
+function Owned-PickerRawControls($dialog) {
+    # Focus may be reported on a native wrapper rather than its Edit. Walk
+    # only the owned modal's raw tree, never the desktop or an app sibling.
+    if ($dialog.Current.ProcessId -ne $script:process.Id) { throw 'Picker ownership changed' }
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-    foreach ($name in @('Folder:', 'Folder')) {
-        $label = Find-Control $dialog $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Text)
-        if (-not (Is-FolderLabel $label $dialog)) { continue }
+    $pending = [System.Collections.Generic.Stack[object]]::new()
+    $first = $walker.GetFirstChild($dialog)
+    if ($null -ne $first) { $pending.Push(@($first, 1)) }
+    $visited = 0
+    while ($pending.Count -gt 0) {
+        $node, $depth = $pending.Pop()
+        if (++$visited -gt 256 -or $depth -gt 12) {
+            throw 'Owned native picker raw tree exceeded the bounded scan'
+        }
+        $next = $walker.GetNextSibling($node)
+        if ($null -ne $next) { $pending.Push(@($next, $depth)) }
+        if ($node.Current.ProcessId -ne $script:process.Id) { continue }
+        $node
+        $child = $walker.GetFirstChild($node)
+        if ($null -ne $child) { $pending.Push(@($child, ($depth + 1))) }
+    }
+}
+
+function Is-BesideFolderLabel($editor, $dialog, $labels) {
+    # Some providers omit LabeledBy. Use only the exact visible Folder
+    # caption in the same native control group, not Search Documents.
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    foreach ($label in $labels) {
         $group = $walker.GetParent($label)
         if ($null -eq $group -or -not (Inside-OwnedControl $group $dialog) -or
             -not (Inside-OwnedControl $editor $group)) { continue }
@@ -403,18 +423,27 @@ function Is-BesideFolderLabel($editor, $dialog) {
     return $false
 }
 
-function Focused-FolderEditor($dialog) {
-    $editor = $uia::FocusedElement
-    if ($null -eq $editor -or -not (Inside-OwnedControl $editor $dialog)) { return }
-    $current = $editor.Current
-    if ($current.IsOffscreen -or -not $current.IsEnabled -or -not $current.HasKeyboardFocus -or
-        $current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { return }
-    if (-not (Is-FolderLabel $current.LabeledBy $dialog) -and -not (Is-BesideFolderLabel $editor $dialog)) { return }
-    $value = $null
-    if ($editor.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
-        -not $value.Current.IsReadOnly) {
-        return $value
-    }
+function Owned-FolderValue($dialog) {
+    $nodes = @(Owned-PickerRawControls $dialog)
+    $labels = @($nodes | Where-Object {
+        $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and
+        -not $_.Current.IsOffscreen -and (Is-FolderLabel $_ $dialog)
+    })
+    $editors = @($nodes | Where-Object {
+        $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+        -not $_.Current.IsOffscreen -and $_.Current.IsEnabled
+    })
+    $writable = @(foreach ($editor in $editors) {
+        if (-not (Inside-OwnedControl $editor $dialog) -or
+            (-not (Is-FolderLabel $editor.Current.LabeledBy $dialog) -and
+             -not (Is-BesideFolderLabel $editor $dialog $labels))) { continue }
+        $value = $null
+        if ($editor.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
+            -not $value.Current.IsReadOnly) { $value }
+    })
+    $script:pickerObservation = "ownedRaw=$($nodes.Count) folderLabels=$($labels.Count) visibleEdits=$($editors.Count) associatedWritable=$($writable.Count)"
+    # Any ambiguity is a driver failure: never target a guessed field.
+    if ($writable.Count -eq 1) { $writable[0] }
 }
 
 function Pick($label, $path) {
@@ -428,9 +457,11 @@ function Pick($label, $path) {
         throw
     }
     if ($path) {
+        $script:pickerObservation = 'no complete owned raw-tree observation'
         try {
-            $value = Wait-For 'focused writable Folder: edit in owned native picker' { Focused-FolderEditor $dialog }
+            $value = Wait-For 'one exact writable Folder: edit in owned native picker' { Owned-FolderValue $dialog }
         } catch {
+            Write-Warning "Owned picker raw observation: $script:pickerObservation"
             $focused = $uia::FocusedElement
             if ($null -ne $focused -and (Inside-OwnedControl $focused $dialog)) {
                 $info = $focused.Current
