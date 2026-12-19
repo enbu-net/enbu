@@ -73,7 +73,7 @@ module next_keys_core {
   pure def active(st: State, d: int): bool = st.status.get(d) == 1
   pure def expired(st: State, d: int): bool = active(st, d) and st.lastSeen.get(d) + LEASE < st.day
   // The Authority suspends every device whose lease ended before it makes
-  // any other change (expire, one Anchor per device here).
+  // any other change (expire, all of them in one Anchor).
   pure def noPendingExpiry(st: State): bool = not(DEVICES.exists(d => expired(st, d)))
 
   // The wraps of the current tree alone: person keys to active devices,
@@ -173,10 +173,14 @@ module next_keys_core {
     s' = refresh(st1, slot)
   }
 
-  // At an Anchor, a device whose lease ended is suspended.
-  action expire(d: int): bool = all {
-    withRoots(s, MAX_GEN), expired(s, d), inTree(s, personOf(d)),
-    s' = dropDevice(s, d, 2),
+  // At an Anchor, every device whose lease ended is suspended together:
+  // none of them stays active past the Anchor that found it expired.
+  pure def expireAll(st: State): State =
+    DEVICES.fold(st, (acc, d) => if (expired(acc, d)) dropDevice(acc, d, 2) else acc)
+
+  action expire: bool = all {
+    withRoots(s, MAX_GEN), not(noPendingExpiry(s)),
+    s' = expireAll(s),
   }
 
   // An admin approves a suspended device's resume request. If its person
@@ -234,7 +238,8 @@ module next_keys_core {
     addPerson(p, sl),
     nondet d = DEVICES.oneOf()
     nondet free = SLOTS.oneOf()
-    any { removeDevice(d), expire(d), resume(d, free), sync(d) },
+    any { removeDevice(d), resume(d, free), sync(d) },
+    expire,
     nondet p = PERSONS.oneOf()
     removePerson(p),
     tick, tick, tick,
@@ -307,7 +312,7 @@ module next_keys_test {
   // A lease ends, the device is suspended, an admin resumes it.
   run leaseTest =
     init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(tick).then(tick)
-      .then(sync(12)).then(sync(21)).then(sync(22)).then(tick).then(expire(11))
+      .then(sync(12)).then(sync(21)).then(sync(22)).then(tick).then(expire)
       .expect(not(DEVICES.exists(d => expired(s, d))))
       .expect(safety and s.status.get(11) == 2 and not(knowsDevice(s, 11).contains(root(s))))
       .then(resume(11, 0)).expect(safety and knowsDevice(s, 11).contains(root(s)))
@@ -316,11 +321,20 @@ module next_keys_test {
   // admin resumes one, which gets a fresh leaf and only the current root.
   run dormantPersonTest =
     init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(tick).then(tick).then(tick)
-      .then(expire(11)).then(expire(12)).then(expire(21)).then(expire(22))
-      .expect(safety and not(inTree(s, 1)) and not(DEVICES.exists(d => expired(s, d))))
+      .then(expire)
+      .expect(safety and not(inTree(s, 1)) and not(inTree(s, 2))
+        and DEVICES.forall(d => s.status.get(d) != 1))
       .then(resume(11, 1))
       .expect(safety and inTree(s, 1) and knowsDevice(s, 11).contains(root(s))
         and not(knowsDevice(s, 11).contains(s.roots[generation(s) - 1])))
+
+  // Two devices of one person expire on the same day: one Anchor suspends
+  // both, so the other cannot stay active with an ended lease.
+  run simultaneousExpiryTest =
+    init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(tick).then(tick)
+      .then(sync(21)).then(sync(22)).then(tick).then(expire)
+      .expect(safety and s.status.get(11) == 2 and s.status.get(12) == 2 and not(inTree(s, 1))
+        and s.status.get(21) == 1 and not(DEVICES.exists(d => expired(s, d))))
 
   // A distrusted Authority device knows nothing current after the new one
   // made everything again.
