@@ -342,6 +342,63 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
     _ = try wait("native folder picker dismissed") { panel(ax) == nil ? true : nil }
 }
 
+
+func fontControl(_ ax: AXUIElement, _ pid: pid_t) throws -> AXUIElement {
+    try wait("app-owned Font size control") {
+        find(ax) { node in
+            guard ownerPID(node) == pid,
+                  text(node, [kAXRoleAttribute]).contains(where: {
+                      [kAXTextFieldRole, kAXIncrementorRole, "AXSpinButton"].contains($0)
+                  }) else { return false }
+            if text(node, [kAXTitleAttribute, kAXDescriptionAttribute]).contains("Font size") {
+                return true
+            }
+            guard let label = elementAttribute(node, kAXTitleUIElementAttribute),
+                  ownerPID(label) == pid else { return false }
+            return text(label, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute])
+                .contains("Font size")
+        }
+    }
+}
+
+func fontValue(_ node: AXUIElement) -> Int? {
+    let value = attr(node, kAXValueAttribute)
+    if let raw = value as? String { return Int(raw) }
+    return (value as? NSNumber)?.intValue
+}
+
+func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
+    let field = try fontControl(ax, pid)
+    guard let old = fontValue(field), (10...24).contains(old) else {
+        throw Failure("font size is not an in-range numeric control")
+    }
+    let new = old < 24 ? old + 1 : old - 1
+    let operation = old < 24 ? kAXIncrementAction : kAXDecrementAction
+    if AXUIElementPerformAction(field, operation as CFString) != .success {
+        // WebKit can expose a number field without an AX increment action.
+        // Send a real arrow key only to the exact focused staged application.
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
+            throw Failure("could not focus the owned font size field")
+        }
+        _ = try wait("focused font size input belongs to the staged application") { () -> Bool? in
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+                  ownerPID(focused) == pid, CFEqual(focused, field) else { return nil }
+            return true
+        }
+        let arrow: CGKeyCode = old < 24 ? 126 : 125
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: false) else {
+            throw Failure("could not construct the native arrow key event")
+        }
+        down.postToPid(pid)
+        up.postToPid(pid)
+    }
+    _ = try wait("changed font size in the live WKWebView") { fontValue(field) == new ? true : nil }
+    return new
+}
+
 func resize(_ ax: AXUIElement) throws {
     let window = try mainWindow(ax)
     var size = CGSize(width: 680, height: 560)
@@ -549,6 +606,7 @@ func run(_ bundle: URL) throws {
     try resize(ax)
     try press(element(ax, [NSAccessibility.Role.link.rawValue], ["Settings"]), "open compact settings")
     _ = try wait("Settings route") { heading(ax, "Settings") ? true : nil }
+    let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
 
     try choose(ax, app.processIdentifier, ["Open folder…"], nil)
     // Wait for a complete frontend↔native picker cycle, not just dismissal.
@@ -587,6 +645,12 @@ func run(_ bundle: URL) throws {
     _ = try checkedConfig(config, folders[0])
     try checkedCurrentWorkspace(newAX, folders[0], folders[1])
     print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
+    try press(element(newAX, [NSAccessibility.Role.link.rawValue], ["Settings"]), "reopen Settings after restart")
+    let reopenedFont = try fontControl(newAX, restarted.processIdentifier)
+    guard fontValue(reopenedFont) == editedFontSize else {
+        throw Failure("font size did not persist across the existing macOS app restart")
+    }
+    print("PASS macOS native Settings: real number control change persisted in WKWebView after restart")
     if let relaunchFailure { throw relaunchFailure }
 }
 
