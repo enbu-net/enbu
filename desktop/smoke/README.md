@@ -15,8 +15,11 @@ failure diagnostics, not assertions.
   `powershell -NoProfile -File desktop/smoke/windows.ps1 -App C:\path\enbu-desktop.exe -Diagnostics C:\new\smoke`.
   The driver tests the real folder dialog and the WebView2 frontend, including
   a Settings edit that persists through restart. It requires the WebView2
-  runtime. CI stages the production executable like an extracted portable
-  zip; it does not test release download or an installer.
+  runtime and a disposable GitHub-hosted session. WebView buttons receive a
+  pointer click only after the foreground window, UIA hit, and native hit
+  agree on the staged enbu control. The native dialog uses its own UIA controls.
+  CI stages the production executable like an extracted portable zip; it does
+  not test release download or an installer.
 - **macOS arm64:** run
   `xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o /tmp/enbu-macos-smoke`,
   then `/tmp/enbu-macos-smoke --preflight` to verify the GUI/Accessibility

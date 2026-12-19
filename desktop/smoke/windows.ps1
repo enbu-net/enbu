@@ -1,6 +1,7 @@
 # Windows PowerShell 5.1: UI Automation uses the Windows .NET Framework APIs.
-# Run only on a disposable runner. No account, test-side registry changes, injected input,
-# browser debug port, remote storage, or test mode in the application.
+# Run only on a disposable runner. No account, test-side registry changes,
+# browser debug port, remote storage, or test mode in the application. The
+# WebView pointer is confined to an app-owned UIA target and native hit test.
 param(
     [switch]$Probe,
     [string]$App,
@@ -18,6 +19,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows;
 using System.Windows.Automation;
 
 public static class EnbuDesktopSmoke {
@@ -66,6 +68,98 @@ public static class EnbuDesktopSmoke {
             return true;
         }, IntPtr.Zero);
         return owned.ToArray();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput {
+        public int X, Y;
+        public uint Data, Flags, Time;
+        public UIntPtr ExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseEvent {
+        public uint Type;
+        public MouseInput Mouse;
+    }
+
+    [DllImport("user32.dll")]
+    static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(NativePoint point);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr window, uint relation);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out NativePoint point);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern uint SendInput(uint count, MouseEvent[] events, int itemSize);
+
+    static bool HitIsInside(AutomationElement button, Point location) {
+        var item = AutomationElement.FromPoint(location);
+        for (int i = 0; i < 16 && item != null; ++i) {
+            if (Automation.Compare(item, button)) return true;
+            item = TreeWalker.RawViewWalker.GetParent(item);
+        }
+        return false;
+    }
+
+    public static void ClickWebView(AutomationElement button, IntPtr window, int pid) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window))
+            throw new InvalidOperationException("The WebView owner is not the staged enbu window");
+        if (!button.Current.IsEnabled) throw new InvalidOperationException("The WebView target is disabled");
+        var previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4)); // Per monitor aware V2
+        if (previousDpi == IntPtr.Zero) throw new InvalidOperationException("Cannot align Win32 and UIA screen coordinates");
+        try {
+            // Activate only the already-validated fixture window. Do not send
+            // input if Windows denies foreground activation.
+            if (GetForegroundWindow() != window) SetForegroundWindow(window);
+            if (GetForegroundWindow() != window)
+                throw new InvalidOperationException("The staged enbu window is not foreground");
+
+            Point point;
+            if (!button.TryGetClickablePoint(out point))
+                throw new InvalidOperationException("No UIA clickable point for the WebView target");
+            var native = new NativePoint { X = checked((int)Math.Round(point.X)), Y = checked((int)Math.Round(point.Y)) };
+            var pixel = new Point(native.X, native.Y);
+            const uint rootWindow = 2; // GA_ROOT
+            if (!button.Current.BoundingRectangle.Contains(pixel) ||
+                GetAncestor(WindowFromPoint(native), rootWindow) != window ||
+                !HitIsInside(button, pixel)) {
+                throw new InvalidOperationException("The clickable point does not hit the requested enbu control");
+            }
+            NativePoint observed;
+            if (!SetCursorPos(native.X, native.Y) || !GetCursorPos(out observed) ||
+                observed.X != native.X || observed.Y != native.Y ||
+                GetForegroundWindow() != window ||
+                GetAncestor(WindowFromPoint(observed), rootWindow) != window ||
+                !HitIsInside(button, pixel)) {
+                throw new InvalidOperationException("The pointer or foreground changed before the enbu click");
+            }
+            var input = new[] {
+                new MouseEvent { Mouse = new MouseInput { Flags = 2 } }, // left down
+                new MouseEvent { Mouse = new MouseInput { Flags = 4 } }, // left up
+            };
+            // The accessibility hit check is a provider call. Recheck the
+            // native destination immediately before submitting the click.
+            if (!GetCursorPos(out observed) || observed.X != native.X || observed.Y != native.Y ||
+                GetForegroundWindow() != window ||
+                GetAncestor(WindowFromPoint(observed), rootWindow) != window) {
+                throw new InvalidOperationException("The native enbu click destination changed");
+            }
+            if (SendInput(2, input, Marshal.SizeOf(typeof(MouseEvent))) != 2)
+                throw new InvalidOperationException("Windows did not deliver the full enbu pointer click");
+        } finally {
+            SetThreadDpiAwarenessContext(previousDpi);
+        }
     }
 
     public static bool HasInteractiveDesktop() {
@@ -118,6 +212,9 @@ if ($Probe) {
     exit 0
 }
 
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'The WebView pointer smoke requires a disposable GitHub-hosted runner'
+}
 if (-not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
     throw 'Windows interactive desktop was lost after preflight'
 }
@@ -214,15 +311,15 @@ function Check-Welcome-Activation {
     # This is another real button in the same WebView. Toggle its labelled
     # form rather than submitting a path; it is not a native-picker fallback.
     $label = $messages.welcome_enterPath
-    Click (Wait-For $label { Button $label })
+    Click-WebView (Wait-For $label { Button $label })
     Wait-For 'visible welcome path field' { Welcome-PathField } | Out-Null
-    Click (Wait-For $label { Button $label })
+    Click-WebView (Wait-For $label { Button $label })
     Wait-For 'welcome path field dismissed' { $null -eq (Welcome-PathField) } | Out-Null
-    Write-Output 'Windows UIA activated and dismissed the welcome path form'
+    Write-Output 'Windows pointer activated and dismissed the welcome path form'
 }
 
 function Edit-Settings {
-    Click (Wait-For 'Settings JSON action' { Button $messages.settings_openJson })
+    Click-WebView (Wait-For 'Settings JSON action' { Button $messages.settings_openJson })
     Wait-For 'Settings JSON editor' {
         $window = Window 'enbu'
         if ($null -ne $window) {
@@ -240,18 +337,19 @@ function Click($button) {
     $press.Finish()
 }
 
+function Click-WebView($button) {
+    $window = Wait-For 'staged enbu window' { Window 'enbu' }
+    [EnbuDesktopSmoke]::ClickWebView($button, [IntPtr]$window.Current.NativeWindowHandle, $script:process.Id)
+}
+
 function Pick($label, $path) {
-    $button = Wait-For $label { Button $label }
-    $press = [EnbuDesktopSmoke+Press]::new($button)
+    Click-WebView (Wait-For $label { Button $label })
     try {
-        $dialog = Wait-For 'owned Select folder dialog' {
-            $press.Check()
-            Window 'Select folder'
-        }
+        $dialog = Wait-For 'owned Select folder dialog' { Window 'Select folder' }
     } catch {
         $current = Button $label
         $enabled = if ($null -eq $current) { 'not present' } else { $current.Current.IsEnabled }
-        Write-Warning "Picker activation returned=$($press.Completed); originating button enabled=$enabled"
+        Write-Warning "WebView pointer completed; originating button enabled=$enabled"
         throw
     }
     if ($path) {
@@ -271,7 +369,6 @@ function Pick($label, $path) {
     }
     Click $action
     Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null
-    $press.Finish()
 }
 
 function Assert-Selection($path, [string[]]$history) {
@@ -375,13 +472,13 @@ try {
     Assert-Selection $a @($a)
 
     $script:step = 'switch folder from settings'
-    Click (Wait-For 'Settings button' { Button $messages.settings_title })
+    Click-WebView (Wait-For 'Settings button' { Button $messages.settings_title })
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
     if ($document.fontSize -ne 14) { throw 'Expected the default font size in a fresh WebView profile' }
     $document.fontSize = 18
     (Settings-Values $editor).SetValue((ConvertTo-Json -Compress -InputObject $document))
-    Click (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
+    Click-WebView (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
     Wait-For 'Settings form after applying edit' { Button $messages.settings_openJson } | Out-Null
     Pick $messages.sidebar_addRepository $b
     Wait-For 'workspace setup screen after switching' { Text-Visible $messages.init_title } | Out-Null
@@ -392,11 +489,11 @@ try {
     Launch
     Wait-For 'restored workspace setup screen' { Text-Visible $messages.init_title } | Out-Null
     Assert-Selection $b @($a, $b)
-    Click (Wait-For 'Settings button after restart' { Button $messages.settings_title })
+    Click-WebView (Wait-For 'Settings button after restart' { Button $messages.settings_title })
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
     if ($document.fontSize -ne 18) { throw 'The Settings edit did not persist through restart' }
-    Click (Wait-For 'first folder history action' { Button $a })
+    Click-WebView (Wait-For 'first folder history action' { Button $a })
     Assert-Selection $a @($a, $b)
     Close-App
     Write-Output "PASS: native startup, picker accept/cancel/error, Settings, workspace switch, restart ($([int]$clock.Elapsed.TotalSeconds) sec)"

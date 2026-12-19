@@ -194,7 +194,7 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
                 let downloads = try wait("owned Downloads sidebar row") { row(openPanel, pid, "Downloads", sidebar: true) }
                 try selectRow(downloads, pid, "navigate to Downloads", sidebar: true)
             }
-            let target = try wait("owned test folder row in Downloads") {
+            let target = try wait("owned test folder row in Downloads") { () -> AXUIElement? in
                 guard let dialog = panel(ax) else { return nil }
                 return row(dialog, pid, fixture)
             }
