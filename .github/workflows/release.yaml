@@ -122,6 +122,8 @@ jobs:
       - build
     permissions:
       contents: write
+      # Only for the homebrew-tap App token at the end of this job.
+      id-token: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -139,6 +141,15 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$COMMIT"
           test "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$COMMIT"
+
+      # The homebrew-tap token step runs after the release is published; fail
+      # before publishing if the App's client ID is missing.
+      - name: Require the homebrew-tap App client ID
+        shell: bash
+        env:
+          CLIENT_ID: ${{ vars.HOMEBREW_TAP_APP_CLIENT_ID }}
+        run: |
+          test -n "$CLIENT_ID" || { echo "::error::Set the HOMEBREW_TAP_APP_CLIENT_ID repository variable"; exit 1; }
 
       - name: Download attested assets
         uses: actions/download-artifact@v8.0.2
@@ -203,12 +214,14 @@ jobs:
         run: |
           gh release edit "$VERSION" --draft=false
 
+      # No private key: the enbu-homebrew App trusts this workflow's OIDC token
+      # through a workload federation policy (enbu-net/enbu, this file, main,
+      # workflow_dispatch), so only a release run on main can get a token.
       - name: Generate GitHub App token for homebrew-tap
         id: app-token
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
-          app-id: ${{ secrets.HOMEBREW_TAP_APP_ID }}
-          private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.HOMEBREW_TAP_APP_CLIENT_ID }}
           repositories: homebrew-tap
           permission-contents: write
 
