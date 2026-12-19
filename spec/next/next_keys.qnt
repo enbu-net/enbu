@@ -150,15 +150,21 @@ module next_keys_core {
     s' = st3.with("joined", st3.joined.put(p, generation(st3)))
   }
 
-  // Remove or suspend one device (lost, removed, or its lease ended).
-  pure def dropDevice(st: State, d: int, next_status: int): State =
-    val p = personOf(d)
-    val slot = slotOf(st, p)
-    val st1 = st.with("status", st.status.put(d, next_status))
-    if (devicesOf(p).exists(o => active(st1, o)))
-      if (MUTANT == 5) refresh(st1, slot) else refresh(newLeaf(st1, slot), slot)
-    else
-      refresh(st1.with("slots", st1.slots.put(slot, NONE)).with("leaf", st1.leaf.put(slot, NONE)), slot)
+  // Remove or suspend devices (lost, removed, or their leases ended), all
+  // in one Anchor: each affected person gets a new person key or, with no
+  // active device left, leaves the tree; each affected inner node is made
+  // again once, and the root once, so the Anchor is one generation.
+  pure def dropDevices(st: State, ds: Set[int], next_status: int): State =
+    val slots = ds.map(d => slotOf(st, personOf(d)))
+    val st1 = st.with("status", ds.fold(st.status, (m, d) => m.put(d, next_status)))
+    val st2 = slots.fold(st1, (acc, slot) =>
+      if (devicesOf(acc.slots.get(slot)).exists(o => active(acc, o)))
+        if (MUTANT == 5) acc else newLeaf(acc, slot)
+      else
+        acc.with("slots", acc.slots.put(slot, NONE)).with("leaf", acc.leaf.put(slot, NONE)))
+    newRoot(slots.map(sl => parent(sl)).fold(st2, (acc, n) => refreshNode(acc, n)))
+
+  pure def dropDevice(st: State, d: int, next_status: int): State = dropDevices(st, Set(d), next_status)
 
   action removeDevice(d: int): bool = all {
     withRoots(s, MAX_GEN), noPendingExpiry(s), active(s, d), inTree(s, personOf(d)),
@@ -175,8 +181,7 @@ module next_keys_core {
 
   // At an Anchor, every device whose lease ended is suspended together:
   // none of them stays active past the Anchor that found it expired.
-  pure def expireAll(st: State): State =
-    DEVICES.fold(st, (acc, d) => if (expired(acc, d)) dropDevice(acc, d, 2) else acc)
+  pure def expireAll(st: State): State = dropDevices(st, DEVICES.filter(d => expired(st, d)), 2)
 
   action expire: bool = all {
     withRoots(s, MAX_GEN), not(noPendingExpiry(s)),
@@ -329,10 +334,12 @@ module next_keys_test {
         and not(knowsDevice(s, 11).contains(s.roots[generation(s) - 1])))
 
   // Two devices of one person expire on the same day: one Anchor suspends
-  // both, so the other cannot stay active with an ended lease.
+  // both, so the other cannot stay active with an ended lease, and the
+  // Anchor is one generation.
   run simultaneousExpiryTest =
     init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(tick).then(tick)
-      .then(sync(21)).then(sync(22)).then(tick).then(expire)
+      .then(sync(21)).then(sync(22)).then(tick)
+      .expect(generation(s) == 2).then(expire).expect(generation(s) == 3)
       .expect(safety and s.status.get(11) == 2 and s.status.get(12) == 2 and not(inTree(s, 1))
         and s.status.get(21) == 1 and not(DEVICES.exists(d => expired(s, d))))
 
