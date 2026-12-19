@@ -59,6 +59,9 @@ type ArtifactPanel struct {
 	Pending    int                 `json:"pending"`
 	Recovery   []string            `json:"recovery"`
 	Management *ArtifactManagement `json:"management,omitempty"`
+	// HistoryNearLimit is set once the workspace has used ReceiptWarning
+	// percent of the file updates a key change can carry.
+	HistoryNearLimit bool `json:"historyNearLimit,omitempty"`
 }
 
 type ArtifactManagement struct {
@@ -83,7 +86,7 @@ func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result Art
 	}
 	result = ArtifactPanel{
 		Outbox: len(q.Outbox), Pending: len(q.Pending), Recovery: q.Recovery,
-		Files: []ArtifactRow{}, Management: q.management,
+		Files: []ArtifactRow{}, Management: q.management, HistoryNearLimit: q.History.Warning,
 	}
 	rows := map[string]int{}
 	for i := range q.Files {

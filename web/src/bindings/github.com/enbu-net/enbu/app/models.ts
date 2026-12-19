@@ -404,6 +404,12 @@ export class ArtifactScreen {
     "pending": number;
     "recovery": string[];
     "management"?: ArtifactManagement | null;
+
+    /**
+     * HistoryNearLimit is set once the workspace has used ReceiptWarning
+     * percent of the file updates a key change can carry.
+     */
+    "historyNearLimit"?: boolean;
     "branches"?: ArtifactBranch[];
 
     /** Creates a new ArtifactScreen instance. */
@@ -431,7 +437,7 @@ export class ArtifactScreen {
         const $$createField0_0 = $$createType13;
         const $$createField3_0 = $$createType0;
         const $$createField4_0 = $$createType15;
-        const $$createField5_0 = $$createType17;
+        const $$createField6_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField0_0($$parsedSource["files"]);
@@ -443,7 +449,7 @@ export class ArtifactScreen {
             $$parsedSource["management"] = $$createField4_0($$parsedSource["management"]);
         }
         if ("branches" in $$parsedSource) {
-            $$parsedSource["branches"] = $$createField5_0($$parsedSource["branches"]);
+            $$parsedSource["branches"] = $$createField6_0($$parsedSource["branches"]);
         }
         return new ArtifactScreen($$parsedSource as Partial<ArtifactScreen>);
     }

@@ -59,6 +59,9 @@ func (w *Workspace) rotate(ctx context.Context, manager signing.Signer, identity
 	if w.incompleteReplay {
 		return artifact.Digest{}, artifact.ErrDependency
 	}
+	if err := checkCutRoom(w.register.ReceiptCount()); err != nil {
+		return artifact.Digest{}, err
+	}
 	parents, err := w.controls.mutationParents(w.epoch.Scope, next)
 	if err != nil {
 		return artifact.Digest{}, err

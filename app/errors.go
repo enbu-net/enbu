@@ -26,6 +26,8 @@ func normalizeError(err *error) {
 		code = apperr.CodeEnrollmentExpired
 	case errors.Is(*err, repository.ErrEnrollmentNotYetValid):
 		code = apperr.CodeEnrollmentNotYetValid
+	case errors.Is(*err, repository.ErrHistoryFull):
+		code = apperr.CodeHistoryFull
 	case errors.Is(*err, artifact.ErrControlFork):
 		code = apperr.CodeControlForked
 	case errors.Is(*err, artifact.ErrConflict):

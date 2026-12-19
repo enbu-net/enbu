@@ -35,6 +35,11 @@ export function Artifacts({ path, selection }: { path: string; selection: string
         )}
       </Flex>
       {view.error && <ErrorAlert error={view.error} />}
+      {view.data?.historyNearLimit === true && (
+        <Text role="status" color="status.danger">
+          {m.artifact_historyNearLimit()}
+        </Text>
+      )}
       <ManagementResume view={view} />
       {view.join && <RequestAccess {...view.join} />}
       {view.data && !branches && (
