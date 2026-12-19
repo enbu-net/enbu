@@ -78,15 +78,41 @@ func (w *Workspace) PruneAt(ctx context.Context, admin signing.PublicKey, identi
 	return count, nil
 }
 
-// PrunePending verifies the confirmed plan and checks a fresh listing with
-// ordinary read access. It must not grant deletion authority: the caller
-// opens the workspace again and verifies the plan after acquiring consent.
+// PrunePending verifies the confirmed plan and reports whether any of its
+// targets may still exist, with ordinary read access. It must not grant
+// deletion authority: the caller opens the workspace again and verifies the
+// plan after acquiring consent.
+//
+// A listing that lacks a target does not prove the target is gone: a stale or
+// partial listing would end the prune with objects left behind. A target the
+// listing shows is pending; every other one is fetched by its address, and
+// only storage.ErrNotFound counts as deleted. Any other failure is returned,
+// so an unknown state never reads as complete.
 func (w *Workspace) PrunePending(ctx context.Context, admin signing.PublicKey, identity agefile.Identity, confirmed artifact.Digest) (bool, error) {
 	jobs, err := w.pruneJobs(ctx, admin, identity, confirmed)
 	if err != nil || len(jobs) == 0 {
 		return false, err
 	}
 	store := storage.Operation(w.repo.Store)
+	listed, err := listedTargets(ctx, store, jobs)
+	if err != nil || listed {
+		return listed, err
+	}
+	for _, job := range jobs {
+		_, err := store.FetchHead(ctx, job.Kind, address(job.ID))
+		switch {
+		case err == nil:
+			return true, nil
+		case !errors.Is(err, storage.ErrNotFound):
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// listedTargets reports whether a fresh listing shows any job: a cheap
+// positive answer. A negative one proves nothing on its own.
+func listedTargets(ctx context.Context, store storage.Store, jobs []RetiredObject) (bool, error) {
 	pending := make(map[storage.Kind]map[digest.Digest]bool)
 	for _, job := range jobs {
 		if pending[job.Kind] == nil {

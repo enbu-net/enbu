@@ -108,18 +108,21 @@ func TestControlHistoryBudgets(t *testing.T) {
 		t.Fatalf("record budget: %v", err)
 	}
 	// Without kept drafts or links, each resumed step rereads its link
-	// by address, and those reads count: three records, two links.
-	for reads, want := range map[int]error{4: storage.ErrDiscoveryLimit, 5: nil} {
+	// by address and each record again to verify it, and those reads
+	// count: three records, two links, three verifications.
+	for reads, want := range map[int]error{7: storage.ErrDiscoveryLimit, 8: nil} {
 		loader = newControlLoader(repo, newControls())
 		loader.readsLeft, loader.edgeBudget, loader.draftBudget = reads, 0, 0
 		if err := loader.load(ctx, tip); !errors.Is(err, want) || err == nil && len(loader.controls.records) != 3 {
 			t.Fatalf("re-reading links with %d reads: %v", reads, err)
 		}
 	}
-	loader = newControlLoader(repo, newControls())
-	loader.draftBudget = 0
-	if err := loader.load(ctx, tip); err != nil || len(loader.controls.records) != 3 {
-		t.Fatalf("re-reading drafts: %d records, %v", len(loader.controls.records), err)
+	for reads, want := range map[int]error{5: storage.ErrDiscoveryLimit, 6: nil} {
+		loader = newControlLoader(repo, newControls())
+		loader.readsLeft, loader.draftBudget = reads, 0
+		if err := loader.load(ctx, tip); !errors.Is(err, want) || err == nil && len(loader.controls.records) != 3 {
+			t.Fatalf("re-reading drafts with %d reads: %v", reads, err)
+		}
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()

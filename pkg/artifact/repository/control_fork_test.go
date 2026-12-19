@@ -71,8 +71,8 @@ func checkUncachedJoin(t *testing.T, repo *Repository, parents []artifact.Digest
 		}
 		loader.edgeBudget, loader.draftBudget = 0, 0
 		if warm == len(parents) {
-			// One begin and one link read; finish separately rechecks the draft.
-			loader.readsLeft = 2
+			// One begin, one link read and one reread to verify the draft.
+			loader.readsLeft = 3
 		}
 		if err := loader.load(ctx, resolved); err != nil || loader.controls.records[resolved] == nil {
 			t.Fatalf("join with %d verified parents: %v", warm, err)
