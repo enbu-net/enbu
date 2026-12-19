@@ -716,7 +716,7 @@ function Quote-FixtureTOMLPath([string]$path) {
     return '"' + $path.Replace('\', '\\') + '"'
 }
 
-function Assert-Selection($path, [string[]]$history) {
+function Assert-Selection($path, [string[]]$history, [string]$sidebarLabel) {
     $quoted = Quote-FixtureTOMLPath $path
     Wait-For "persisted selected folder $(Split-Path -Leaf $path)" {
         if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) { return }
@@ -732,7 +732,8 @@ function Assert-Selection($path, [string[]]$history) {
         throw 'Unexpected repository history'
     }
     # A local folder with no GitHub remote is named by its full path in the sidebar.
-    Wait-For "visible folder $(Split-Path -Leaf $path)" { Button $path } | Out-Null
+    if (-not $sidebarLabel) { $sidebarLabel = $path }
+    Wait-For "visible folder $(Split-Path -Leaf $path)" { Button $sidebarLabel } | Out-Null
 }
 
 function Launch {
@@ -1282,9 +1283,29 @@ try {
 
     $script:step = 'restart and switch back'
     Close-App
+    # Distinguish the active workspace from a history row. Only B's ordinary
+    # local Git origin produces this exact suggestion; the app does not fetch it.
+    $git = (Get-Command git.exe -CommandType Application).Source
+    # Underscores are valid in an OCI path, not in a GitHub account name.
+    $bRepository = 'enbu_native_smoke/fixture-' + [Guid]::NewGuid().ToString('N')
+    & $git -C $b --git-dir=.git --work-tree=. init --quiet --template=
+    if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the disposable B Git repository' }
+    & $git config --file (Join-Path $b '.git\config') remote.origin.url "https://github.com/${bRepository}.git"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not set the disposable B origin' }
+    $bStorage = "oci://ghcr.io/${bRepository}-enbu"
+
     Launch
     Wait-For 'restored workspace setup screen' { Text-Visible $messages.init_title } | Out-Null
-    Assert-Selection $b @($a, $b)
+    Assert-Selection $b @($a, $b) $bRepository
+    Wait-For 'workspace-specific Storage suggestion from restored B' {
+        $window = Window 'enbu'
+        if ($null -eq $window) { return }
+        $storage = Find-Control $window $uia::NameProperty $messages.init_storage ([System.Windows.Automation.ControlType]::Edit)
+        $pattern = $null
+        if ($null -ne $storage -and $storage.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+            [string]::Equals($pattern.Current.Value, $bStorage, [StringComparison]::Ordinal)
+        }
+    } | Out-Null
     Click-WebView (Wait-For 'Settings button after restart' { Button $messages.settings_title })
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
