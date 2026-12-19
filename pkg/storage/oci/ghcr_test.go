@@ -176,8 +176,34 @@ func TestGHCRPackagesListsOncePerOperation(t *testing.T) {
 	if want := 1 + 3 + 2*125; f.requests != want || len(f.deleted) != 125 {
 		t.Fatalf("requests = %d (want %d), deleted %d", f.requests, want, len(f.deleted))
 	}
-	if err := g.DeleteTag(t.Context(), "c-0"); !errors.Is(err, storage.ErrNotFound) {
-		t.Fatalf("deleted tag again: %v", err)
+	// The first miss lists the 125 versions left once more (two pages);
+	// later misses do not.
+	for _, tag := range []string{"c-0", "c-2"} {
+		if err := g.DeleteTag(t.Context(), tag); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("deleted %s again: %v", tag, err)
+		}
+	}
+	if want := 1 + 3 + 2*125 + 2; f.requests != want {
+		t.Fatalf("requests after misses = %d, want %d", f.requests, want)
+	}
+}
+
+// A tag pushed after the operation's first listing is still found.
+func TestGHCRPackagesFindsATagPushedAfterTheListing(t *testing.T) {
+	t.Parallel()
+	f := &fakeAPI{owner: "acme", ownerTyp: "User", versions: []fakeVersion{{1, []string{"c-a"}}}}
+	g := newGHCR(t, f).forOperation()
+	if err := g.DeleteTag(t.Context(), "c-a"); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.versions = append(f.versions, fakeVersion{2, []string{"c-b"}})
+	f.mu.Unlock()
+	if err := g.DeleteTag(t.Context(), "c-b"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.deleted, []int64{1, 2}) {
+		t.Fatalf("deleted = %v", f.deleted)
 	}
 }
 

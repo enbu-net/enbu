@@ -24,6 +24,9 @@ type versionIndex struct {
 	pkg    string
 	listed bool
 	byTag  map[string]int64
+	// missRelisted is set once a tag missing from the index made the
+	// package be listed again; later misses in the operation trust that.
+	missRelisted bool
 }
 
 type packageVersion struct {
@@ -62,8 +65,7 @@ func (g *GHCRPackages) packagePath(ctx context.Context) (string, error) {
 //
 // The version comes from the operation's index, and is read again by ID
 // right before the deletion: only a version that carries tag now is
-// deleted. When the tag has moved since the listing, the package is listed
-// once more.
+// deleted (locate).
 func (g *GHCRPackages) DeleteTag(ctx context.Context, tag string) error {
 	index := g.index
 	if index == nil {
@@ -78,34 +80,52 @@ func (g *GHCRPackages) DeleteTag(ctx context.Context, tag string) error {
 		}
 		index.pkg = pkg
 	}
+	id, tags, err := g.locate(ctx, index, tag)
+	if err != nil {
+		return err
+	}
+	if len(tags) > 1 {
+		return fmt.Errorf("refusing to delete %s: its package version also carries %s", tag, strings.Join(without(tags, tag), ", "))
+	}
+	if err := g.do(ctx, http.MethodDelete, fmt.Sprintf("%s/versions/%d", index.pkg, id), nil); err != nil {
+		return err
+	}
+	delete(index.byTag, tag)
+	return nil
+}
+
+// locate finds the version that carries tag now, and all its tags. It lists
+// the package when there is no listing yet, again when the listed version no
+// longer carries tag, and again the first time in the operation a tag is
+// missing (it may have been pushed after the listing), so a prune of tags
+// that are already gone costs one extra listing, not one per tag.
+func (g *GHCRPackages) locate(ctx context.Context, index *versionIndex, tag string) (int64, []string, error) {
 	for relisted := false; ; relisted = true {
 		if !index.listed || relisted {
 			if err := g.list(ctx, index); err != nil {
-				return err
+				return 0, nil, err
 			}
 		}
 		id, ok := index.byTag[tag]
-		if !ok {
-			return fmt.Errorf("%w: no package version carries %s", storage.ErrNotFound, tag)
-		}
-		tags, err := g.versionTags(ctx, index.pkg, id)
-		if err != nil {
-			return err
-		}
-		if !contains(tags, tag) {
-			if relisted {
-				return fmt.Errorf("%w: no package version carries %s", storage.ErrNotFound, tag)
-			}
+		if !ok && !relisted && !index.missRelisted {
+			index.missRelisted = true
 			continue
 		}
-		if len(tags) > 1 {
-			return fmt.Errorf("refusing to delete %s: its package version also carries %s", tag, strings.Join(without(tags, tag), ", "))
+		var tags []string
+		if ok {
+			var err error
+			if tags, err = g.versionTags(ctx, index.pkg, id); err != nil {
+				return 0, nil, err
+			}
 		}
-		if err := g.do(ctx, http.MethodDelete, fmt.Sprintf("%s/versions/%d", index.pkg, id), nil); err != nil {
-			return err
+		switch {
+		case contains(tags, tag):
+			return id, tags, nil
+		case ok && !relisted:
+			continue
+		default:
+			return 0, nil, fmt.Errorf("%w: no package version carries %s", storage.ErrNotFound, tag)
 		}
-		delete(index.byTag, tag)
-		return nil
 	}
 }
 
