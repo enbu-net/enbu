@@ -70,9 +70,20 @@ sorted by person ID. A page lists, per person: name, rights, leaf position
 in the scope's tree, and per device the card digest, the lease end (day
 number) and the state (`active` or `suspended`). A page is about 15 KB for
 64 people with three devices each. The Anchor names a **roster index**:
-the ordered list of page references (48 bytes each, about 0.8 KB for
-1,000 people). A change rewrites one page and the index. Unchanged pages
-are shared by digest across Anchors and stay cached.
+the ordered list of pages, each with the lowest person ID on it as a fence
+(about 70 bytes each, about 1.1 KB for 1,000 people), so a device picks
+its own page without opening the others. A change rewrites one page and
+the index. Unchanged pages are shared by digest across Anchors and stay
+cached. The roster is encrypted under the scope data key.
+
+The Anchor also names a plaintext **seat index**: pages of at most 256
+`(device card digest, leaf position)` pairs sorted by card digest, behind
+an index of first-card fences (about 20 KB in all for 1,000 people with
+three devices; a device reads the index and one page, about 13 KB, or
+neither when unchanged). A suspended device keeps its seat with no leaf.
+This is how a device that holds no current data key yet (its first sync,
+or its first sync after a refresh) finds its leaf; it cannot read the
+roster until it has climbed.
 
 ### Key tree
 
@@ -96,16 +107,19 @@ that scope (arity below).
 - **Suite.** Every seal is HPKE base mode with KEM `MLKEM768X25519`, KDF
   HKDF-SHA384 and AEAD AES-256-GCM, all from `crypto/hpke`. The wire
   shapes (`keys-head`, `roster-page`, `tree-node`, `tree-leaf`,
-  `path-index`, `renewal`, `resume-request`) are in protocol.cddl.
+  `path-index`, `seat-index`, `renewal`, `resume-request`) are in
+  protocol.cddl.
 - Node records are packs, content-addressed and referenced from their
   parent and from the Anchor (`tree`), so an unchanged subtree is shared by
   digest across Anchors.
 
-A device reads its leaf position from the roster, fetches the root and
+A device reads its leaf position from the seat index, fetches the root and
 the depth-many nodes down to its leaf (one round trip per level, or one in
 all through the path index below), opens its seed with its own identity
 and climbs: about 1 age open and 5 HPKE opens at 1,000 people. It needs
-nothing older than the current tree, however long it was away.
+nothing older than the current tree, however long it was away. The leaf
+names the person; with the data key the device then reads its own roster
+page through the fences (its rights and names).
 
 To spare round trips, the Anchor also carries a **path index**: per leaf
 position, nothing; per tree level, the list of node references, so a
@@ -185,7 +199,9 @@ scope's Authority may set it per scope).
 - A suspended device that comes back sees "this device was idle and is
   paused; an administrator has been asked to resume it", and publishes a
   signed **resume request** (like an enrollment, with the same comparison
-  code shown on both sides). An admin approves it in the same banner as a
+  code shown on both sides). It holds no current data key, so the request
+  is signed but not encrypted; it carries no secret, only the device, the
+  Anchor that showed it suspended and the code's nonce. An admin approves it in the same banner as a
   join. The device keeps its keys and its local state.
 - People suspended for longer than a second period (default two years)
   are listed to admins as removal candidates. Removal stays a person's
@@ -197,7 +213,13 @@ holding an unlocked device can still renew while the lease runs; that is
 what removal is for. Resuming always needs an admin's approval, matching
 the invariant "revoked rights never return without explicit re-approval".
 Renewals reveal to storage readers when a device was used, at a
-granularity of weeks.
+granularity of weeks. The plaintext tree and seat index reveal to them
+which device cards hold `read` in the scope, how they group into persons,
+and which cards are suspended; names and rights stay in the encrypted
+roster. A resume request reveals that a suspended device asked; an
+approval needs the matching code, the request names the Anchor that
+suspended it (a request naming an older Anchor is stale and dropped), and
+an admin who did not expect it declines.
 
 Beginner UX: nothing to do while devices are used. The two screens are
 the existing join banner (now also for resumes) and an admin list of
@@ -214,15 +236,17 @@ A device that missed k Anchors:
    n - 1, n - 2, n - 4, ... within the term, so the pin is reached in at
    most ⌈log₂ k⌉ + 1 signed records. Across terms the Grant chain is
    followed the same way (Grants are rare).
-3. Reads the current roster index, its own page, and its tree path.
+3. Reads the current seat index and its own seat page, its tree path
+   (one batch through the path index), climbs to the data key, then reads
+   the roster index and its own roster page.
 4. Does not re-verify the roster or keyset of intermediate Anchors. It
    keeps every revocation it saw before sleeping (its pinned roster) and
    refuses any of those devices, like a new device's starting point
    (README, Discovery and cache). The intermediate Anchors were signed by
    the same Authority chain it verifies.
 
-If its lease ended meanwhile, step 3 shows it is suspended, and it goes to
-the resume request without downloading anything else.
+If its lease ended meanwhile, its seat in step 3 has no leaf, and it goes
+to the resume request without downloading anything else.
 
 ## Round trips
 

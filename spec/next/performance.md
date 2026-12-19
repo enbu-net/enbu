@@ -44,7 +44,7 @@ backend's listing, n new Commits):
 | Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + max(1, ⌈I / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈I / P⌉) (S = 20, I ≤ P: 42) | O(S + I) | O(S + I) |
 | Sync with n new Commits | the above + n Commit fetches (a Commit root and its Changes pack each); no cross-Commit packing in the protocol | O(new data) | O(n) |
 | Push of one edit | 1 Commit root (manifest + its layers) | O(edit) | O(edit) |
-| Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then its roster page and tree path in one batch (keys.md, Catching up) | O(log k) records + O(log N) tree nodes; no intermediate roster or keyset | O(log k + log N) |
+| Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then its seats and tree path in one batch and its roster page in another (keys.md, Catching up) | O(log k) records + O(log N) tree nodes; no intermediate roster or keyset | O(log k + log N) |
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
 | Removing readers | 1 Snapshot root with every current value's chunks encrypted again, 1 Anchor; removals in one Anchor share it | O(live bytes of the scope) written once per removal Anchor | O(live bytes) |
@@ -66,17 +66,19 @@ full at every membership change: about 27 MB per scope at 3,000 devices,
 kept forever. A returning device that checked every keyset would download
 all of them. keys.md replaces them with roster pages and a 4-ary key tree.
 Targets per membership change and per scope, with three devices per person
-(roster page ≈ 15 KB, seal ≈ 1.1 KB, device wrap ≈ 1.9 KB):
+(roster page ≈ 15 KB, seat page ≈ 13 KB, seal ≈ 1.1 KB, device wrap ≈ 1.9 KB):
 
 | People N | Tree depth | Authority writes per add or remove | A member's download per change | Device back after k changes |
 | ---: | ---: | --- | --- | --- |
-| 10 | 2 | 1 page + 1 index + ≤ 2 nodes (≈ 25 KB) | 1 index + its path (2 nodes) | ⌈log₂ k⌉ + 1 Anchors, 1 page, 2 nodes |
-| 100 | 4 | 1 page + 1 index + ≤ 4 nodes (≈ 35 KB) | 1 index + 4 nodes | ⌈log₂ k⌉ + 1 Anchors, 1 page, 4 nodes |
-| 1,000 | 5 | 1 page + 1 index + ≤ 5 nodes (≈ 40 KB) | 1 index + 5 nodes | ⌈log₂ k⌉ + 1 Anchors, 1 page, 5 nodes |
-| 10,000 | 7 | 1 page + 1 index (8 KB) + ≤ 7 nodes (≈ 55 KB) | 1 index + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, 1 page, 7 nodes |
+| 10 | 2 | 1 roster page + 1 seat page + 2 indexes + ≤ 2 nodes (≈ 40 KB) | 1 index + its path (2 nodes); seats only when its own seat moved | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 2 nodes, roster index + page |
+| 100 | 4 | 1 roster page + 1 seat page + 2 indexes + ≤ 4 nodes (≈ 50 KB) | 1 index + 4 nodes | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 4 nodes, roster index + page |
+| 1,000 | 5 | 1 roster page + 1 seat page + 2 indexes + ≤ 5 nodes (≈ 55 KB) | 1 index + 5 nodes | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 5 nodes, roster index + page |
+| 10,000 | 7 | 1 roster page + 1 seat page + 2 indexes (≈ 20 KB) + ≤ 7 nodes (≈ 80 KB) | 1 index + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 7 nodes, roster index + page |
 
-Every row is a fixed number of round trips: the Anchor, then one parallel
-batch (index, own page, path through the path index). The test that
+Every row is a fixed number of round trips: the Anchor; the seat index
+and path index; its own seat page and tree path in one parallel batch;
+then, holding the data key, the roster index and its own roster page.
+Unchanged records are cached by digest and skipped. The test that
 checks this is `task perf/growth` on main (test/perf/README.md), which
 admits devices one at a time over a modeled network and fails when
 requests or round trips grow with history. Its 2026-12-19 measurements of

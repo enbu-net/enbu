@@ -362,10 +362,13 @@ recovery-kit = [
 ;
 ; These records replace the flat policy and keyset packs where keys.md and
 ; the payloads above disagree. An Anchor that uses them names, besides its
-; other fields, a keys-head.
+; other fields, a keys-head. Only the roster (index and pages) is encrypted
+; under the scope data key; the tree, path index and seat index are
+; plaintext, because a device must reach its leaf before it holds that key.
 
 keys-head = [
   roster: pack-ref,                 ; roster-index pack (encrypted)
+  seats: pack-ref,                  ; seat-index pack (plaintext)
   tree: pack-ref,                   ; tree-root pack (plaintext)
   paths: pack-ref,                  ; path-index pack (plaintext)
   generation: uint,                 ; tree generation; +1 on every refresh
@@ -383,7 +386,11 @@ device-card = [
   name: tstr,                       ; self-declared; the roster holds the final name
 ]
 
-roster-index = [* pack-ref]         ; roster-page packs, ordered by first person
+roster-index = [* roster-ref]       ; ordered by first person, ascending
+roster-ref = [
+  first: id,                        ; lowest person id on the page
+  page: pack-ref,                   ; roster-page pack
+]
 roster-page = [* person]            ; at most 64 persons, sorted by person id
 
 person = [
@@ -435,12 +442,31 @@ tree-leaf = [
 
 seed-wrap = [card: digest, wrap: bstr]
 
+; Where each device of the scope sits, so a device that holds no current
+; data key (first sync, or back after a refresh) finds its leaf: it picks
+; the page whose fence is the greatest one not above its own card digest,
+; and finds itself there. Reveals nothing the tree leaves do not, except
+; which cards are suspended (keys.md, Threat model).
+seat-index = [* seat-ref]           ; ordered by first card, ascending
+seat-ref = [
+  first: digest,                    ; lowest card digest on the page
+  page: pack-ref,                   ; seat-page pack
+]
+seat-page = [* seat]                ; at most 256 seats, sorted by card digest
+seat = [
+  card: digest,                     ; device-card object ID
+  leaf: uint / null,                ; its person's leaf; null while suspended
+]
+
 ; Per tree level, the node pack references in index order, so a device
 ; fetches its whole path in one parallel batch.
 path-index = [* [* pack-ref / null]]
 
-; Inbox records, encrypted under the scope's current data key and signed by
-; the device (statement kinds of their own, never valid as another kind).
+; Inbox records, signed by the device (statement kinds of their own, never
+; valid as another kind). A renewal comes from an active device and is
+; encrypted under the scope's current data key. A resume request comes
+; from a suspended device, which holds no current key, so it is only
+; signed, like an enrollment request: it carries no secret.
 renewal = [
   kind: "enbu.renewal",
   version: 1,
@@ -456,5 +482,6 @@ resume-request = [
   workspace: id,
   scope: id,
   device: digest,
+  anchor: record-ref,               ; the Anchor whose seats show it suspended
   nonce: bstr .size 16,             ; shown as the comparison code on both sides
 ]
