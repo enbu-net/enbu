@@ -64,18 +64,35 @@ export function RequestAccess({
   );
 }
 
-export function ApproveDevice({
-  busy,
-  inspect,
-  admit,
-}: {
+type ApprovalActions = {
   busy: boolean;
   inspect: (document: string) => Promise<ArtifactEnrollmentDetails>;
   admit: (document: string, device: string) => Promise<DisplayError | null>;
-}) {
+};
+
+export function ApproveDevice({ available, ...actions }: ApprovalActions & { available: boolean }) {
+  // The workspace may no longer be readable after a successful approval.
+  const [approved, setApproved] = useState("");
+  return (
+    <>
+      {approved && (
+        <Text role="status" overflowWrap="anywhere">
+          {m.artifact_approved({ device: approved })}
+        </Text>
+      )}
+      {available && <ApprovalForm {...actions} onApproved={setApproved} />}
+    </>
+  );
+}
+
+function ApprovalForm({
+  busy,
+  inspect,
+  admit,
+  onApproved,
+}: ApprovalActions & { onApproved: (device: string) => void }) {
   const [request, setRequest] = useState("");
   const [device, setDevice] = useState("");
-  const [approved, setApproved] = useState("");
   const [review, setReview] = useState<ArtifactEnrollmentDetails>();
   const [reviewError, setReviewError] = useState<DisplayError | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -98,7 +115,7 @@ export function ApproveDevice({
     const expected = device.trim();
     const error = await admit(request.trim(), expected);
     if (error) return;
-    setApproved(expected);
+    onApproved(expected);
     setRequest("");
     setDevice("");
     setReview(undefined);
@@ -111,7 +128,7 @@ export function ApproveDevice({
           event.preventDefault();
           if (ready) void approve();
         }}
-        onChange={() => setApproved("")}
+        onChange={() => onApproved("")}
       >
         <VStack gap="2" mt="3" alignItems="stretch">
           <Text>{m.artifact_shareDescriptor()}</Text>
@@ -151,11 +168,6 @@ export function ApproveDevice({
           <Button type="submit" disabled={!ready}>
             {m.artifact_approve()}
           </Button>
-          {approved && (
-            <Text role="status" overflowWrap="anywhere">
-              {m.artifact_approved({ device: approved })}
-            </Text>
-          )}
         </VStack>
       </form>
     </details>
