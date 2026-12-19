@@ -5,7 +5,9 @@
 param(
     [switch]$Probe,
     [string]$App,
-    [string]$Diagnostics
+    [string]$Diagnostics,
+    [string]$UnsavedCloseFixture,
+    [string]$UnsavedCloseCLI
 )
 
 Set-StrictMode -Version Latest
@@ -24,6 +26,34 @@ using System.Windows;
 using System.Windows.Automation;
 
 public static class EnbuDesktopSmoke {
+    [DllImport("advapi32.dll", EntryPoint = "CredDeleteW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    static extern bool CredDelete(string target, uint type, uint flags);
+
+    // Only this fixture's validated saved reference is ever passed here.
+    // CredDelete addresses one generic record without reading its blob.
+    public static void RetireFixtureCredential(string reference) {
+        if (reference == null || reference.Length != 48)
+            throw new InvalidOperationException("Invalid native fixture keyring reference");
+        foreach (char ch in reference) {
+            if (!(ch >= '0' && ch <= '9') && !(ch >= 'a' && ch <= 'f'))
+                throw new InvalidOperationException("Invalid native fixture keyring reference");
+        }
+        string target = "enbu-identity-v1:" + reference;
+        const uint genericCredential = 1;
+        const int notFound = 1168;
+        if (!CredDelete(target, genericCredential, 0)) {
+            int error = Marshal.GetLastWin32Error();
+            if (error != notFound)
+                throw new InvalidOperationException("Fixture credential retirement failed, Windows code " + error);
+            return; // Already absent, confirmed for this exact target.
+        }
+        if (CredDelete(target, genericCredential, 0))
+            throw new InvalidOperationException("Fixture credential reappeared during absence verification");
+        int verification = Marshal.GetLastWin32Error();
+        if (verification != notFound)
+            throw new InvalidOperationException("Fixture credential absence was not confirmed, Windows code " + verification);
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -193,6 +223,10 @@ public static class EnbuDesktopSmoke {
     [DllImport("user32.dll", EntryPoint = "PostMessageW", ExactSpelling = true, SetLastError = true)]
     static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", ExactSpelling = true)]
+    static extern IntPtr DispatchMainClose(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam,
+        uint flags, uint timeout, out UIntPtr result);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern uint GetProcessId(SafeProcessHandle process);
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -216,6 +250,27 @@ public static class EnbuDesktopSmoke {
         if (wait != 0 || !GetExitCodeProcess(process, out exit)) // WAIT_OBJECT_0
             throw new InvalidOperationException("Could not read an explicit exit status from the original process");
         return exit;
+    }
+
+    public static uint StagedProcessExitCode(SafeProcessHandle process, int pid) {
+        uint code;
+        if (process == null || process.IsInvalid || process.IsClosed ||
+            GetProcessId(process) != (uint)pid || WaitForSingleObject(process, 0) != 0 ||
+            !GetExitCodeProcess(process, out code))
+            throw new InvalidOperationException("No explicit exit status from the original staged process handle");
+        return code;
+    }
+
+    public static bool CloseOwnedMainWindow(IntPtr window, int pid) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window) ||
+            GetAncestor(window, 2) != window || GetForegroundWindow() != window) // GA_ROOT
+            throw new InvalidOperationException("Native close target is not the staged app's foreground main window");
+        UIntPtr ignored;
+        // Same synchronous WM_CLOSE both times. The second may destroy its
+        // recipient while it is returning; the caller requires actual exit.
+        return DispatchMainClose(window, 0x0010, UIntPtr.Zero, IntPtr.Zero, 3, 1500, out ignored) != IntPtr.Zero;
     }
 
     static string VisibleButtonCaption(string caption) {
@@ -455,6 +510,19 @@ if (-not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
 if (-not $App -or -not $Diagnostics) {
     throw 'Specify -App and a fresh runner-local -Diagnostics directory'
 }
+if ([bool]$UnsavedCloseFixture -ne [bool]$UnsavedCloseCLI) {
+    throw 'Specify both native close fixture binaries or neither'
+}
+if ($UnsavedCloseFixture) {
+    # Keep storage, per-user state, WebView2 and child temp files in a fresh
+    # direct child of the hosted runner's temporary root.
+    if (-not $env:RUNNER_TEMP) { throw 'The native close fixture needs the hosted runner temporary root' }
+    $runnerTemp = (Get-Item -LiteralPath $env:RUNNER_TEMP).FullName
+    $diagnosticsParent = (Get-Item -LiteralPath (Split-Path -Parent ([IO.Path]::GetFullPath($Diagnostics)))).FullName
+    if (-not [string]::Equals($diagnosticsParent, $runnerTemp, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Use a fresh direct child of RUNNER_TEMP for the native close fixture'
+    }
+}
 
 Add-Type -AssemblyName System.Drawing
 # Windows PowerShell 5.1 otherwise reads non-BOM UTF-8 as the ANSI code page.
@@ -467,15 +535,17 @@ $env:XDG_DATA_HOME = Join-Path $root profile
 $env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $root roaming)).FullName
 $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $root local)).FullName
 $settings = Join-Path $env:XDG_DATA_HOME 'enbu\gui.toml'
-$downloads = [EnbuDesktopSmoke]::DownloadsDirectory()
-if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
-    throw 'The hosted runner Downloads folder does not exist'
+if (-not $UnsavedCloseFixture) {
+    $downloads = [EnbuDesktopSmoke]::DownloadsDirectory()
+    if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
+        throw 'The hosted runner Downloads folder does not exist'
+    }
+    $prefix = 'Enbu smoke ' + [Guid]::NewGuid().ToString('N')
+    $a = Join-Path $downloads "$prefix A"
+    $b = Join-Path $downloads "$prefix B"
+    $bad = Join-Path $downloads "$prefix Bad"
+    $descriptor = Join-Path $bad 'enbu.artifact.json'
 }
-$prefix = 'Enbu smoke ' + [Guid]::NewGuid().ToString('N')
-$a = Join-Path $downloads "$prefix A"
-$b = Join-Path $downloads "$prefix B"
-$bad = Join-Path $downloads "$prefix Bad"
-$descriptor = Join-Path $bad 'enbu.artifact.json'
 $createdFolders = @()
 
 $uia = [System.Windows.Automation.AutomationElement]
@@ -734,6 +804,350 @@ function Close-App {
     Write-Output 'Native close of the original enbu window observed explicit exit status 0'
 }
 
+function Close-ProofEdit($name) {
+    $window = Window 'enbu'
+    if ($null -ne $window) {
+        # Read TextBox presence even if it is outside the scroll viewport.
+        $query = [System.Windows.Automation.AndCondition]::new(
+            (Condition $uia::NameProperty $name),
+            (Condition $uia::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
+        $window.FindFirst($scope::Descendants, $query)
+    }
+}
+
+function Submit-CloseProof($label, $seconds = 10) {
+    Click-WebView (Wait-For "enabled application action $label" {
+        $button = Button $label
+        if ($null -ne $button -and $button.Current.IsEnabled) { $button }
+    } $seconds)
+}
+
+function Close-ProofDirectoryNames($workspace) {
+    return ((Get-ChildItem -LiteralPath $workspace -Force | ForEach-Object Name | Sort-Object) -join "`n")
+}
+
+function Assert-CloseProofFiles($file, $expected, $expectedNames) {
+    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) -cne $expected) {
+        throw 'The native close proof changed the original fixture file'
+    }
+    $directory = Split-Path -Parent $file
+    if ((Close-ProofDirectoryNames $directory) -cne $expectedNames -or
+        @(Get-ChildItem -LiteralPath $directory -Force -Filter '.enbu-dotenv-*').Count -ne 0) {
+        throw 'The native close proof created an unexpected workspace file or local copy'
+    }
+}
+
+function Start-CloseProofProcess($binary, $directory, [hashtable]$fixtureEnvironment,
+    [string]$Arguments = '', [switch]$ReadEndpoint, [switch]$Quiet) {
+    # A hosted task can have a real checkout/tool token in its ambient env.
+    # Allow only ordinary OS/runtime values and production fixture settings.
+    $child = [Diagnostics.ProcessStartInfo]::new($binary)
+    $child.UseShellExecute = $false
+    $child.WorkingDirectory = $directory
+    $child.Arguments = $Arguments
+    $child.CreateNoWindow = $ReadEndpoint -or $Quiet
+    $child.RedirectStandardOutput = $ReadEndpoint -or $Quiet
+    $child.RedirectStandardError = $ReadEndpoint -or $Quiet
+    $child.EnvironmentVariables.Clear()
+    foreach ($name in @(
+        'SystemRoot', 'WINDIR', 'SystemDrive', 'ComSpec', 'PATH', 'PATHEXT',
+        'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData',
+        'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',
+        'APPDATA', 'LOCALAPPDATA', 'XDG_DATA_HOME'
+    )) {
+        $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+        if (-not [string]::IsNullOrEmpty($value)) { $child.EnvironmentVariables[$name] = $value }
+    }
+    foreach ($entry in $fixtureEnvironment.GetEnumerator()) {
+        $child.EnvironmentVariables[$entry.Key] = $entry.Value
+    }
+    return [Diagnostics.Process]::Start($child)
+}
+
+function Read-CloseProofEndpoint($registry) {
+    $reader = $registry.StandardOutput
+    $buffer = [char[]]::new(129)
+    $lease = @{ Used = 0; Read = $reader.ReadAsync($buffer, 0, $buffer.Length) }
+    $url = Wait-For 'bounded anonymous loopback OCI fixture endpoint' {
+        if ($registry.HasExited -or $lease.Read.IsCanceled -or $lease.Read.IsFaulted) {
+            throw 'Loopback OCI helper did not provide a readiness line'
+        }
+        if (-not $lease.Read.IsCompleted) { return }
+        $count = $lease.Read.Result
+        if ($count -eq 0) { throw 'Loopback OCI helper closed its readiness stream' }
+        $lease.Used += $count
+        $value = [string]::new($buffer, 0, $lease.Used)
+        if ($value.EndsWith("`n")) { return $value.TrimEnd([char[]]"`r`n") }
+        if ($lease.Used -eq $buffer.Length) { throw 'Unexpected fixture readiness bytes' }
+        $lease.Read = $reader.ReadAsync($buffer, $lease.Used, $buffer.Length - $lease.Used)
+    } 6
+    $address = [regex]::Match($url, '^oci://127\.0\.0\.1:([1-9][0-9]{0,4})/native-smoke/close\?plain_http=true$')
+    if (-not $address.Success -or [int]$address.Groups[1].Value -gt 65535) {
+        throw 'Refusing to connect the admitted test workflow to anything but the staged loopback OCI helper'
+    }
+    return $url
+}
+
+function Invoke-CloseSeedCommand($binary, $directory, [hashtable]$fixtureEnvironment,
+    [ValidateSet('init', 'add')][string]$stage, [string]$url) {
+    if ($stage -ceq 'init') {
+        # ProcessStartInfo launches the binary directly; only pass the exact
+        # bounded lease already accepted from the test-owned loopback helper.
+        $address = [regex]::Match($url, '^oci://127\.0\.0\.1:([1-9][0-9]{0,4})/native-smoke/close\?plain_http=true$')
+        if (-not $address.Success -or [int]$address.Groups[1].Value -gt 65535) {
+            throw 'Refusing to seed outside the exact loopback registry'
+        }
+        $arguments = "init $url"
+        $limit = 8000
+    } else {
+        $arguments = 'add .env --merge-mode dotenv'
+        $limit = 5000
+    }
+    Invoke-CloseFixtureChild $binary $directory $fixtureEnvironment $arguments "stock CLI $stage" $limit
+}
+
+function Invoke-CloseFixtureChild($binary, $directory, [hashtable]$fixtureEnvironment,
+    [string]$arguments, [string]$stage, [int]$limit) {
+    $child = Start-CloseProofProcess $binary $directory $fixtureEnvironment -Arguments $arguments -Quiet
+    try {
+        $handle = $child.SafeHandle
+        $childId = $child.Id
+        $null = $child.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $null = $child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        if (-not $child.WaitForExit($limit)) { throw "Timed out during native fixture $stage" }
+        $status = [EnbuDesktopSmoke]::StagedProcessExitCode($handle, $childId)
+        if ($status -ne 0) { throw "Native fixture ${stage} exited with explicit status $status" }
+    } finally {
+        if (-not $child.HasExited) { $child.Kill(); $null = $child.WaitForExit(2000) }
+        $child.Dispose()
+    }
+}
+
+function Get-CloseFixtureEntry([string]$path, [switch]$Directory) {
+    $item = Get-Item -LiteralPath $path -Force
+    if ($item.PSIsContainer -ne [bool]$Directory -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected kind of entry in the isolated fixture'
+    }
+    return $item
+}
+
+function Get-CloseFixtureCredential([string]$testRoot, [string]$runnerRoot, [string]$workspace, [string]$fixtureProfile, [string]$url) {
+    $testRoot = [IO.Path]::GetFullPath($testRoot)
+    $ordinal = [StringComparison]::OrdinalIgnoreCase
+    if (-not [string]::Equals((Split-Path -Parent $testRoot), [IO.Path]::GetFullPath($runnerRoot), $ordinal) -or
+        (Split-Path -Leaf $testRoot) -cnotmatch '\Aenbu-close-bin\.[A-Za-z0-9]{6}-diagnostics\z' -or
+        -not [string]::Equals([IO.Path]::GetFullPath($workspace), (Join-Path $testRoot close-workspace), $ordinal) -or
+        -not [string]::Equals([IO.Path]::GetFullPath($fixtureProfile), (Join-Path $testRoot profile), $ordinal)) {
+        throw 'Fixture credential scope does not match the owned scratch paths'
+    }
+    $loopback = [regex]::Match($url, '\Aoci://127\.0\.0\.1:([1-9][0-9]{0,4})/native-smoke/close\?plain_http=true\z')
+    if (-not $loopback.Success -or [int]$loopback.Groups[1].Value -gt 65535) {
+        throw 'Fixture credential scope lacks an exact loopback endpoint'
+    }
+    $enbuData = Join-Path $fixtureProfile enbu
+    $identities = Join-Path $enbuData identities
+    foreach ($directory in @($testRoot, $workspace, $fixtureProfile, $enbuData, $identities)) {
+        $null = Get-CloseFixtureEntry $directory -Directory
+    }
+    $descriptor = Get-CloseFixtureEntry (Join-Path $workspace enbu.artifact.json)
+    if ($descriptor.Length -eq 0 -or $descriptor.Length -gt 4096) { throw 'Invalid fixture descriptor size' }
+    $location = Get-Content -LiteralPath $descriptor.FullName -Encoding UTF8 -Raw | ConvertFrom-Json
+    if (-not [string]::Equals($location.storage, $url, [StringComparison]::Ordinal) -or
+        $location.workspace -isnot [string] -or $location.workspace -cnotmatch '\A[0-9a-f]{32}\z') {
+        throw 'Fixture descriptor does not match the exact seeded workspace'
+    }
+    # Match identity.Manager.Path for the persisted workspace ID. The target
+    # is taken from that file's saved reference, never from a credential scan.
+    $digest = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hex = [BitConverter]::ToString($digest.ComputeHash([Text.Encoding]::UTF8.GetBytes($location.workspace)))
+        $metadataName = $hex.Replace('-', '').ToLowerInvariant() + '.json'
+    } finally { $digest.Dispose() }
+    $records = @(Get-ChildItem -LiteralPath $identities -Force -Filter '*.json')
+    if ($records.Count -ne 1 -or $records[0].Name -cne $metadataName) {
+        throw 'Fixture identity metadata is missing or not uniquely tied to the seeded workspace'
+    }
+    $record = Get-CloseFixtureEntry (Join-Path $identities $metadataName)
+    if ($record.Length -eq 0 -or $record.Length -gt 16384) { throw 'Invalid fixture identity metadata size' }
+    $identity = Get-Content -LiteralPath $record.FullName -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($identity.backend -cne 'keyring' -or $identity.algorithm -cne 'MLKEM768-X25519' -or
+        $identity.reference -isnot [string] -or $identity.reference -cnotmatch '\A[0-9a-f]{48}\z') {
+        throw 'Fixture identity is not the expected saved keyring entry'
+    }
+    return @{ Workspace = $location.workspace; Reference = $identity.reference }
+}
+
+function Remove-CloseFixtureCredential($testRoot, $runnerRoot, $workspace, $fixtureProfile, $url, $recorded) {
+    $identity = Get-CloseFixtureCredential $testRoot $runnerRoot $workspace $fixtureProfile $url
+    if ($null -ne $recorded -and
+        ($identity.Workspace -cne $recorded.Workspace -or $identity.Reference -cne $recorded.Reference)) {
+        throw 'The fixture identity changed after seeding'
+    }
+    [EnbuDesktopSmoke]::RetireFixtureCredential($identity.Reference)
+}
+
+function Invoke-UnsavedCloseProof {
+    $start = [Diagnostics.Stopwatch]::StartNew()
+    $script:step = 'prepare isolated OCI and native keyring profile'
+    $store = Get-Item -LiteralPath $UnsavedCloseFixture
+    $cli = Get-Item -LiteralPath $UnsavedCloseCLI
+    if ($store -isnot [IO.FileInfo] -or $cli -isnot [IO.FileInfo] -or
+        $store.Name -cne 'loopbackoci.exe' -or $cli.Name -cne 'enbu.exe' -or
+        -not [string]::Equals($store.DirectoryName, $cli.DirectoryName, [StringComparison]::OrdinalIgnoreCase) -or
+        -not [string]::Equals($store.Directory.Parent.FullName, $runnerTemp, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Expected both fixture executables in the same runner-temporary build directory'
+    }
+    $workspace = (New-Item -ItemType Directory -Path (Join-Path $root close-workspace)).FullName
+    $fixtureHome = (New-Item -ItemType Directory -Path (Join-Path $root home)).FullName
+    $scratch = (New-Item -ItemType Directory -Path (Join-Path $root scratch)).FullName
+    $fixtureEnvironment = @{
+        HOME = $fixtureHome
+        USERPROFILE = $fixtureHome
+        TMP = $scratch
+        TEMP = $scratch
+        DOCKER_CONFIG = (New-Item -ItemType Directory -Path (Join-Path $root empty-docker)).FullName
+        ENBU_IDENTITY_BACKEND = 'keyring'
+    }
+    $path = Join-Path $workspace '.env'
+    $keepName = 'NATIVE_CLOSE_KEEP_' + [Guid]::NewGuid().ToString('N')
+    $removeName = 'NATIVE_CLOSE_REMOVE_' + [Guid]::NewGuid().ToString('N')
+    $source = [Text.Encoding]::UTF8.GetBytes("$keepName=1`r`n$removeName=2`r`n")
+    $expected = [Convert]::ToBase64String($source)
+    [IO.File]::WriteAllBytes($path, $source)
+
+    $registry = Start-CloseProofProcess $store.FullName $scratch $fixtureEnvironment -ReadEndpoint
+    $seedAttempted = $false
+    $proofFailed = $false
+    $recorded = $null
+    $fixtureProfile = $env:XDG_DATA_HOME
+    $pending = Join-Path $root credential-cleanup-pending
+    try {
+        $url = Read-CloseProofEndpoint $registry
+        $seedTime = [Diagnostics.Stopwatch]::StartNew()
+        $script:step = 'stock CLI seeds disposable workspace (init, add only)'
+        # Leave a local marker until the one confirmed credential is absent.
+        # A killed init can write a key before there is metadata to identify it.
+        $null = New-Item -ItemType File -Path $pending
+        $seedAttempted = $true
+        Invoke-CloseSeedCommand $cli.FullName $workspace $fixtureEnvironment init $url
+        $recorded = Get-CloseFixtureCredential $root $runnerTemp $workspace $fixtureProfile $url
+        Invoke-CloseSeedCommand $cli.FullName $workspace $fixtureEnvironment add
+        $expectedNames = ".env`nenbu.artifact.json"
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Write-Output "Windows stock CLI fixture seeded without push ($($seedTime.ElapsedMilliseconds) ms)"
+
+        $script:step = 'preselect the seeded workspace in the fresh Desktop profile'
+        $preselect = 'preselect "' + $fixtureProfile + '"'
+        Invoke-CloseFixtureChild $store.FullName $workspace $fixtureEnvironment $preselect 'preselect' 3000
+        $script:step = 'staged Desktop restores the exact CLI-seeded workspace'
+        $script:process = Start-CloseProofProcess $exe $scratch $fixtureEnvironment
+        Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
+        Assert-Selection $workspace @($workspace)
+        Assert-CloseProofFiles $path $expected $expectedNames
+
+        $script:step = 'ordinary .env editor uses the CLI-seeded tracked file'
+        Submit-CloseProof $messages.dotenv_edit
+        $keepLabel = $messages.dotenv_key.Replace('{number}', '1')
+        $removeLabel = $messages.dotenv_key.Replace('{number}', '2')
+        $cleanRows = {
+            $firstField = Close-ProofEdit $keepLabel
+            $secondField = Close-ProofEdit $removeLabel
+            $null -ne $firstField -and $null -ne $secondField -and
+                [string]::Equals((Settings-Values $firstField).Current.Value, $keepName, [StringComparison]::Ordinal) -and
+                [string]::Equals((Settings-Values $secondField).Current.Value, $removeName, [StringComparison]::Ordinal) -and
+                -not (Text-Visible $messages.dotenv_unsaved)
+        }
+        $removedDraft = {
+            $firstField = Close-ProofEdit $keepLabel
+            $null -ne $firstField -and
+                [string]::Equals((Settings-Values $firstField).Current.Value, $keepName, [StringComparison]::Ordinal) -and
+                $null -eq (Close-ProofEdit $removeLabel) -and (Text-Visible $messages.dotenv_unsaved)
+        }
+        Wait-For 'both exact original variables in the owned editor' $cleanRows | Out-Null
+        Write-Output 'PASS Windows staged Desktop opened the CLI-seeded dotenv in the real editor'
+        $script:step = 'real editor pointer removes exactly the second variable'
+        Submit-CloseProof ($messages.dotenv_remove.Replace('{number}', '2'))
+        Wait-For 'exact removed-row draft and unsaved status' $removedDraft | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        $first = Wait-For 'same staged app window containing the dirty editor' { Window 'enbu' }
+        $hwnd = [IntPtr]$first.Current.NativeWindowHandle
+        $pid1 = $script:process.Id
+        $processHandle = $script:process.SafeHandle # keep the original native handle throughout both close attempts
+
+        $script:step = 'real Windows close must leave the same dirty editor open'
+        if (-not [EnbuDesktopSmoke]::CloseOwnedMainWindow($hwnd, $pid1)) {
+            throw 'Windows did not acknowledge the first native WM_CLOSE dispatch'
+        }
+        if ($script:process.WaitForExit(700)) { throw 'The app exited despite the dirty editor' }
+        Wait-For 'original HWND and exact removed-row draft after WM_CLOSE' {
+            $window = Window 'enbu'
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and (& $removedDraft)
+        } | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+
+        $script:step = 'discard draft and repeat identical Windows close'
+        Submit-CloseProof $messages.artifact_cancel
+        Submit-CloseProof $messages.dotenv_discard
+        $fileViewReady = {
+            $button = Button $messages.dotenv_edit
+            $null -ne $button -and $button.Current.IsEnabled -and $null -eq (Close-ProofEdit $keepLabel) -and
+                $null -eq (Close-ProofEdit $removeLabel) -and -not (Text-Visible $messages.dotenv_unsaved)
+        }
+        Wait-For 'editor dismissed and ordinary file view ready' $fileViewReady | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Submit-CloseProof $messages.dotenv_edit
+        Wait-For 'discard restored both original variables without a dirty draft' $cleanRows | Out-Null
+        Submit-CloseProof $messages.artifact_cancel
+        Wait-For 'clean editor dismissed without a second discard prompt' $fileViewReady | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        $sameWindow = Window 'enbu'
+        if ($null -eq $sameWindow -or [IntPtr]$sameWindow.Current.NativeWindowHandle -ne $hwnd -or
+            $script:process.Id -ne $pid1) {
+            throw 'Discard and clean editor reopen did not preserve the original native enbu window'
+        }
+        $null = [EnbuDesktopSmoke]::CloseOwnedMainWindow($hwnd, $pid1)
+        if (-not $script:process.WaitForExit(5000)) {
+            throw 'The same native WM_CLOSE did not exit after explicit discard'
+        }
+        $exit = [EnbuDesktopSmoke]::StagedProcessExitCode($processHandle, $pid1)
+        if ($exit -ne 0) { throw "The owned native close exited with explicit code $exit" }
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Write-Output "PASS Windows native unsaved close: first WM_CLOSE vetoed, removed-row draft retained, discard restored both rows, same close exited ($($start.ElapsedMilliseconds) ms)"
+    } catch {
+        $proofFailed = $true
+        throw
+    } finally {
+        $cleanupFailed = $false
+        try {
+            if ($null -ne $script:process -and -not $script:process.HasExited) {
+                $script:process.Kill()
+                if (-not $script:process.WaitForExit(2000)) { throw 'Owned staged app did not stop for teardown' }
+            }
+            if ($seedAttempted) {
+                Remove-CloseFixtureCredential $root $runnerTemp $workspace $fixtureProfile $url $recorded
+                Remove-Item -LiteralPath $pending
+                Write-Output 'Verified the exact Windows fixture keyring entry is absent'
+            }
+        } catch {
+            $cleanupFailed = $true
+            Write-Warning 'Exact fixture credential retirement was not confirmed; retaining test-owned metadata on the disposable runner'
+        }
+        try {
+            if (-not $registry.HasExited) {
+                $registry.Kill()
+                if (-not $registry.WaitForExit(2000)) { throw 'Owned fixture registry did not stop for teardown' }
+            }
+        } catch {
+            $cleanupFailed = $true
+            Write-Warning 'The owned fixture registry did not stop during teardown'
+        }
+        if ($cleanupFailed -and -not $proofFailed) {
+            $script:step = 'secure native fixture teardown'
+            throw 'Native fixture teardown did not complete'
+        }
+    }
+}
+
 function Show-StartupDiagnostics {
     if ($null -ne $script:process) {
         $script:process.Refresh()
@@ -785,6 +1199,10 @@ function Save-Diagnostics {
 }
 
 try {
+    if ($UnsavedCloseFixture) {
+        Invoke-UnsavedCloseProof
+        return
+    }
     $script:step = 'create isolated Downloads fixture folders'
     foreach ($folder in @($a, $b, $bad)) {
         New-Item -ItemType Directory -Path $folder | Out-Null
@@ -868,8 +1286,10 @@ try {
     }
 } catch {
     Write-Warning "Native scenario failed at: $script:step"
-    try { Show-StartupDiagnostics } catch { Write-Warning "Could not read synthetic app startup details: $_" }
-    try { Save-Diagnostics } catch { Write-Warning "Could not capture app window: $_" }
+    if (-not $UnsavedCloseFixture) {
+        try { Show-StartupDiagnostics } catch { Write-Warning "Could not read synthetic app startup details: $_" }
+        try { Save-Diagnostics } catch { Write-Warning "Could not capture app window: $_" }
+    }
     throw
 } finally {
     if ($null -ne $script:process -and -not $script:process.HasExited) {
