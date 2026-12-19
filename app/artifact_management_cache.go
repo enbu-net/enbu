@@ -35,6 +35,7 @@ type managementCache struct {
 	mu     sync.Mutex
 	served []digest.Digest        // Control roots answered here and not read remotely
 	read   map[digest.Digest]bool // Control roots this operation read remotely
+	staged []string               // dependency names published since the last root
 }
 
 // prefetchWidth is how many Controls a listing downloads at once. A device
@@ -143,8 +144,7 @@ func (s *managementCache) locate(ctx context.Context, kind storage.Kind, ref dig
 		}
 		if err == nil {
 			// The hint is optional, like the cache.
-			_ = os.MkdirAll(filepath.Dir(hint), 0o700)
-			_ = fsutil.WriteFileAtomic(hint, []byte(root), 0o600)
+			_ = s.writeHint(name, root)
 		}
 		return raw, err
 	}
@@ -162,6 +162,15 @@ func (s *managementCache) NoteArtifactRoot(kind storage.Kind, rev digest.Digest)
 	if !s.read[rev] && !slices.Contains(s.served, rev) {
 		s.served = append(s.served, rev)
 	}
+}
+
+// writeHint records that root's manifest locates the dependency name.
+func (s *managementCache) writeHint(name string, root digest.Digest) error {
+	hint := filepath.Join(s.dir, locatorDir, name)
+	if err := os.MkdirAll(filepath.Dir(hint), 0o700); err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(hint, []byte(root), 0o600)
 }
 
 // readRemotely notes a root whose layers this operation's store indexed.
@@ -225,7 +234,34 @@ func (s *managementCache) Publish(ctx context.Context, o storage.Object) error {
 	if managementKind(o.Kind) && storage.Sum(o.Head) == o.Rev {
 		_ = s.cache.Publish(ctx, o)
 	}
+	if s.graph {
+		s.stage(o)
+	}
 	return nil
+}
+
+// stage remembers, on a graph store, which root carries the dependencies
+// published before it: a Control's dependencies get a locator hint, so the
+// next operation (accepting the Control it just published, for one) finds
+// them through that root's manifest before any older one.
+func (s *managementCache) stage(o storage.Object) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !o.Kind.ArtifactRoot() {
+		if name, err := storage.Name(o.Kind, o.Rev); err == nil {
+			s.staged = append(s.staged, name)
+		}
+		return
+	}
+	staged := s.staged
+	s.staged = nil
+	if o.Kind != storage.ArtifactControl {
+		return
+	}
+	for _, name := range staged {
+		// The hint is optional, like the cache.
+		_ = s.writeHint(name, o.Rev)
+	}
 }
 
 func (s *managementCache) ForOperation() storage.Store {

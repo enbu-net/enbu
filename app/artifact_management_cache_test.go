@@ -268,3 +268,24 @@ func TestManagementCacheLocatesThroughNotedRoots(t *testing.T) {
 		t.Fatalf("root fetched %d times, want manifest only", remote.reads[root])
 	}
 }
+
+// A Control published here leaves hints for the dependencies published with
+// it, so the next operation reads that root's manifest first, however much
+// history it reuses.
+func TestManagementCacheHintsPublishedDependencies(t *testing.T) {
+	t.Parallel()
+	ctx, dir := t.Context(), t.TempDir()
+	remote := newGraphFake()
+	old := object(t, remote, storage.ArtifactControl, "old")
+	s := withManagementCache(storage.Operation(remote), dir)
+	checkpoint := object(t, s, storage.ArtifactCheckpoint, "checkpoint")
+	root := object(t, s, storage.ArtifactControl, "new")
+	remote.owner[checkpoint] = root
+	next := withManagementCache(storage.Operation(remote), dir)
+	storage.NoteArtifactRoot(next, storage.ArtifactControl, old)
+	remote.indexes = 0
+	raw, err := next.FetchHead(ctx, storage.ArtifactCheckpoint, checkpoint)
+	if err != nil || string(raw) != "checkpoint" || remote.indexes != 1 {
+		t.Fatalf("%q %v after %d manifest reads, want 1", raw, err, remote.indexes)
+	}
+}
