@@ -47,6 +47,7 @@ backend's listing, n new Commits):
 | Device back after k Anchors | k Anchor fetches, issued in parallel after O(log k) probes | O(k) small records | O(k) |
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
+| Removing readers | 1 Snapshot root with every current value's chunks encrypted again, 1 Anchor; removals in one Anchor share it | O(live bytes of the scope) written once per removal Anchor | O(live bytes) |
 | Pruning | O(deletion plan) deletes, resumable, rate-limited (GHCR ≥ 1 s apart) | — | O(plan) |
 | Open after restart | 0 HTTP; verification results come from the cache | 0 | O(current state) |
 

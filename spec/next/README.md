@@ -286,7 +286,40 @@ before it joined stays closed without re-encrypting any blob.
 | Cut (history cleanup) | yes | no | no | kept |
 | Writer change | yes | yes | no | kept |
 | Reader added | yes | yes | yes; the Anchor's Snapshot is written under it | current values' DEKs reused, no blob re-encrypted |
-| Reader removed | yes | yes | yes | kept; new DEKs and re-encrypted blobs under strict revocation |
+| Reader removed | yes | yes | yes; the Anchor's Snapshot is written under it | new DEK for every current value; its chunks re-encrypted |
+
+**Removing a reader re-encrypts the current values.** The Anchor that
+removes one or more readers writes its Snapshot with a fresh DEK for every
+current value of the scope and every chunk of that value encrypted again
+under it, whatever the value's kind or size. Several removals in one
+Anchor share one re-encryption. So a removed reader who kept old DEKs or
+pack keys cannot decrypt any value stored after its removal, even one
+whose plaintext did not change, and never needs to have downloaded the
+blob before. The old chunks stay only as long as the usual retention
+keeps the roots that hold them (the previous Snapshot for audit, Commits
+not yet covered), then go with the deletion plan.
+
+Rules that keep this whole:
+
+- A Commit made under the removal Anchor or later never reuses a DEK
+  issued before it: a writer that saw the removal encrypts new material
+  under new DEKs, as for any push.
+- An auto-import or reviewed recovery under the removal Anchor or later
+  re-encrypts the material it carries, instead of reusing the late
+  Commit's DEK.
+- Until the re-encrypting Anchor is published, the removal is not in
+  effect for reading; the UI shows "removing Alice: re-encrypting 3 of
+  12 environments" as progress, never as done, and the step resumes after
+  a crash (the Anchor is published only once its Snapshot is complete).
+
+Re-encryption cannot take back what the removed person already read.
+After every removal the app lists the values that person could read
+(each `.env` key and each file of each scope they were in), so whoever
+manages the scope can change them where they are issued, with "I've
+changed it" per entry; the list stays until every entry is marked or
+dismissed. Cost: one rewrite of the scope's live bytes per removal Anchor
+(O(live values), not O(members)); storage holds the old copy until the
+next deletion plan runs.
 
 Coverage is kept back to a horizon (`anchor.horizon`): the oldest Anchor
 on the current Anchor's `previous` chain whose coverage pack is kept. The
@@ -951,6 +984,7 @@ an available TPM NV counter is an optional hardening (not on macOS).
 | Compaction safety | A cut does not change the current candidates |
 | Pruning safety | Correct pruning never deletes what the current state or an unimported edit needs |
 | Revocation | A revoked right returns only through explicit re-approval |
+| Removal | No value stored after a reader's removal opens with keys that reader held, changed or not |
 | Long-term operation | No fixed limit on cumulative records |
 | Backend equivalence | Same logical state on every backend |
 
@@ -973,7 +1007,7 @@ availability because the Authority is not always online.
 | --- | --- | --- |
 | Storage reader (incl. removed members with GitHub access) | See sizes, counts, timing, keyset recipients | Read content, names or policy |
 | Storage writer | Delete or hide objects (denial of service), roll back hint tags | Forge records; make a device accept an older Anchor than its pin |
-| Removed member | Keep what they already read; sign late Commits under old Anchors | Have them imported; read data under later keysets |
+| Removed member | Keep what they already read (the app lists those values to change); sign late Commits under old Anchors | Have them imported; read data under later keysets, or values re-encrypted at their removal even with DEKs they kept |
 | Stolen Authority device | Sign Anchors, prune its scope until replaced | Appoint Authorities; act after a new term reaches devices |
 | Recovery Code thief | Read the scopes the code was granted; appoint an Authority that devices without a working owner (or a new device) accept | Take over a device that still works: it asks for review, and its owner can answer with a higher term |
 | Restored backup | Make the Authority equivocate | Go unnoticed by devices that see both records |
@@ -986,6 +1020,9 @@ recovery" notice), and "waiting for approval" when the managing device is
 offline; files keep syncing meanwhile. Setup ends with the Recovery Kit
 (save as PDF only on request, or print), then asks the person to type two
 groups of the code from the kit, to make sure it was written down.
+Removing someone shows progress until every environment is re-encrypted,
+then a list of the values they could see ("change these where they are
+issued"), each with "I've changed it".
 Late edits are imported silently unless they conflict, in which case the
 person compares "changes still on this PC" with the current value. Joining
 shows approval per scope ("production: waiting for こたのPC").
