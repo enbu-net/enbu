@@ -577,7 +577,23 @@ type Store interface {
   the tag the Anchor's position gives and checks the pack against the
   digest the Anchor signed. A Coverage root missing for an Anchor behind
   the horizon is retention, not a fault; for one at or after the horizon
-  it is a storage fault, like a missing control record. A Snapshot root references material chunks that
+  it is a storage fault, like a missing control record.
+
+  Across a handover these roots follow the same rule as Snapshot roots:
+  **the first Anchor of a term writes its own Coverage carry root**,
+  `c-{scope}-{term}-carry`, which holds (on OCI by manifest reference, no
+  bytes uploaded again; on S3 by copy) every Coverage pack the new term
+  keeps from the old term, back to its horizon. An old Authority that has
+  not seen the handover can then move its horizon and delete its own
+  Coverage roots without taking anything the new term reads: the new term
+  reads old-term Coverage only through its carry root, and its own plans
+  delete that root when its horizon passes the last old-term Anchor. A
+  deletion plan works without a carry root, because each plan repeats the
+  unfinished part of the plan it inherits: if the old Authority already
+  deleted the plan root of the Anchor the new term continues from, it had
+  moved on to a later plan that repeats those items, and that later work
+  stays with the old Authority like any plan after the newest Anchor the
+  new term found. A Snapshot root references material chunks that
   Commit roots uploaded into the same repository, so no blob crosses a
   repository and none is uploaded twice: adding a reader writes a new
   Snapshot pack only, since the chunks and their DEKs stay. Whether GHCR
@@ -666,11 +682,17 @@ found by this scan, with these owners:
 | The scope's Authority | before it signs each Anchor, and before it runs a deletion plan | every package version of `{name}-control` newer than its last scan, untagged ones included, decoded as Root, Grant or Anchor records | read access to the package through the Packages API (`read:packages`), which Authority devices already have for deletion; no extra permission |
 | Any device, on request (`enbu doctor`, and the desktop's check of the workspace) | when a person asks, or when a digest mismatch was already seen | the same, from the beginning | `read:packages`; a device without it reports that the check could not run, never that there is no fork |
 
-The scan keeps its position (the newest package version ID it read) in
-local state, so each run reads only new versions. A record found by the
-scan is verified like any other: a valid signature for a position the
-device already holds under another digest is a fork, handled as above;
-anything else is ignored. Writers and readers that never scan rely on the
+The scan keeps its position (the newest package version ID it read) and,
+per position (Root number, Grant scope and term, Anchor scope, term and
+seq), the statement IDs of the verified records it found, in local state,
+so each run reads only new versions and still compares them with every
+earlier one. A record found by the scan is verified like any other (its
+signatures under the Root that the device's chain holds for it). Two
+verified records at one position with different statement IDs are a
+fork, whether the device holds either on its own chain or not, so a
+device that joined after the position (a newer pin) still reports an old
+fork; the same statement with another signature set is not one. A record
+that does not verify is ignored. Writers and readers that never scan rely on the
 Authority, which stops issuing Anchors in that term once it finds a fork,
 so administration halts for everyone. Since no plan deletes a manifest from
 `{name}-control` that it did not compute (Storage contract), the evidence
