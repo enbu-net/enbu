@@ -68,6 +68,17 @@ func TestBoundaryRules(t *testing.T) {
 			diagnostic: "through the repository",
 		},
 		{
+			name:  "the management frame cache passes calls on to the backend",
+			layer: "app", path: "app/artifact_management_cache.go",
+			source: `package app;func(s *managementCache) Discover(){s.Store.Discover(ctx,k);s.Store.Publish(ctx,o)}`,
+		},
+		{
+			name:  "a helper beside the management frame cache cannot publish",
+			layer: "app", path: "app/artifact_management_cache.go",
+			source:     `package app;func(s *artifactSession) helper(){s.repo.Store.Publish(ctx,o)}`,
+			diagnostic: "through the repository",
+		},
+		{
 			name:  "management cannot rediscover a different inventory",
 			layer: "app", path: "app/artifact_management.go",
 			source:     `package app;func(p *controlAttempt) send(){s.repo.Store.Discover(ctx)}`,

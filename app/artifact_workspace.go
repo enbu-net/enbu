@@ -165,6 +165,8 @@ func (a *App) openArtifactMode(ctx context.Context, l ArtifactLocation, s *artif
 	}
 	if preview && !freshMetadata && !storage.ArtifactGraph(store) {
 		store = artifactCache(store, s.directory)
+	} else {
+		store = withManagementCache(store, s.directory)
 	}
 	s.repo.Store = store
 	controls, err := s.repo.OpenControls(ctx, s.pin.Control)

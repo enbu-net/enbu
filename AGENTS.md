@@ -32,6 +32,7 @@ task cli/test           # All CLI tests
 task cli/test/unit      # Unit tests (cli/test/unit/packages, plus simulation/test/race with SHARD=i SHARDS=n splits)
 task cli/test/scenario  # Scenario tests
 task perf/test          # Grow one workspace to ENBU_PERF_MEMBERS devices (100; CI: 100 per PR, 1000 nightly) and measure each operation (test/perf/README.md)
+task perf/growth        # Admit devices one by one through an OCI registry behind a modeled network; fails when requests or round trips grow with history (12; CI: 12 per PR, 60 nightly)
 task cli/check          # Format and lint CLI code
 task spec/test          # Typecheck the Quint protocol model (spec/) and run its examples; needs quint
 task spec/bmc MODULE=artifact_epoch LENGTH=7  # Check a Quint model with Apalache

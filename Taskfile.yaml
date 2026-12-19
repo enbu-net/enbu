@@ -38,6 +38,13 @@ tasks:
     cmds:
       - go test -count=1 -tags=fixture -timeout=150m -run '^TestWorkspaceAtScale$' -v ./test/perf
 
+  perf/growth:
+    desc: Admit ENBU_PERF_CHANGES devices one by one (default 12, in CI 12 per pull request and 60 nightly) through an OCI registry behind a modeled network (ENBU_PERF_NETWORK home, mobile or office) and fail when a read, write or admission makes more requests or round trips as history grows
+    env:
+      ENBU_PERF_CHANGES: '{{.ENBU_PERF_CHANGES | default "12"}}'
+    cmds:
+      - go test -count=1 -tags=fixture -timeout=60m -run '^TestHistoryGrowth$' -v ./test/perf
+
   simulation/test:
     desc: Run deterministic simulations and strict replays
     env:

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
@@ -23,8 +24,10 @@ const (
 
 // Each operation has its own pending descriptors. Only root tags participate
 // in discovery. Layers are addressed by both the protocol name and OCI digest.
+// mu guards the maps: an operation may read several roots at once.
 type artifactGraph struct {
 	ociStore
+	mu      sync.Mutex
 	pending map[string]ocispec.Descriptor
 	layers  map[string]ocispec.Descriptor
 	roots   map[digest.Digest]digest.Digest
@@ -58,10 +61,12 @@ func (g *artifactGraph) Publish(ctx context.Context, o storage.Object) error {
 	}
 	desc := blobDescriptor(artifactMediaType, o.Head)
 	desc.Annotations = map[string]string{artifactName: name}
-	if err := g.pushBlob(ctx, desc, o.Head); err != nil {
+	if err := g.pushBlob(ctx, desc, o.Head, false); err != nil {
 		return err
 	}
 	if !o.Kind.ArtifactRoot() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
 		if len(g.pending) >= graphWidth*graphLeaves-1 {
 			return storage.ErrTooLarge
 		}
@@ -69,19 +74,23 @@ func (g *artifactGraph) Publish(ctx context.Context, o storage.Object) error {
 		return nil
 	}
 	config := blobDescriptor(ociConfigMediaType, []byte("{}"))
-	if err := g.pushBlob(ctx, config, []byte("{}")); err != nil {
+	if err := g.pushBlob(ctx, config, []byte("{}"), true); err != nil {
 		return err
 	}
+	g.mu.Lock()
 	layers := make([]ocispec.Descriptor, 1, len(g.pending)+1)
 	layers[0] = desc
 	for _, key := range slices.Sorted(maps.Keys(g.pending)) {
 		layers = append(layers, g.pending[key])
 	}
+	g.mu.Unlock()
 	if err := g.anchor(ctx, name, &config, layers); err != nil {
 		return err
 	}
+	g.mu.Lock()
 	maps.Copy(g.layers, g.pending)
 	clear(g.pending)
+	g.mu.Unlock()
 	g.listing.Published(name)
 	return nil
 }
