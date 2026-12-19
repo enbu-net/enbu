@@ -1,0 +1,348 @@
+; Next protocol wire records (draft). spec/next/README.md gives the rules
+; that CDDL cannot express: who may sign, how each record is verified and
+; which state transitions are allowed. Every record uses deterministic CBOR
+; (RFC 8949 section 4.2.1).
+
+object = signed-record / pack
+
+digest = bstr .size 48              ; SHA-384
+id = bstr .size 16                  ; random
+pack-ref = digest                   ; object ID of a pack
+
+; A statement is what signers sign. Its ID is SHA-384 of the body bytes;
+; the object ID is SHA-384 of the whole signed record. Two signature sets
+; over one body are one statement: forks are judged by statement ID.
+record-ref = [
+  statement: digest,
+  object: digest,
+]
+
+signed-record = [
+  body: bstr .cbor statement,
+  signatures: [+ signature],
+]
+
+; The signed message is "enbu.sig.v1" || kind || body, where kind is the
+; first element of the statement, so a signature never moves between kinds.
+signature = [
+  signer: digest,                   ; SHA-384 of the encoded public key
+  value: bstr,
+]
+
+statement = root / grant / anchor / commit
+
+; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
+public-key = [
+  suite: "enbu.sign.v1",
+  key: bstr,
+]
+
+; age hybrid recipient: "age1pq1..." (ML-KEM-768 + X25519) or
+; "age1tagpq1..." (ML-KEM-768 + P-256 hardware).
+recipient = tstr
+
+; The genesis Root has no previous and no workspace: the workspace ID is
+; the first 16 bytes of its statement ID. Every later record names it.
+root = [
+  kind: "enbu.root",
+  version: 1,                       ; record format, not the update number
+  number: uint,                     ; 0 in genesis, previous number + 1;
+                                    ; storage name r-{number}
+  workspace: id / null,             ; null only in the genesis Root
+  previous: record-ref / null,      ; null only in the genesis Root
+  threshold: uint,                  ; 1 <= threshold <= len(signers)
+  signers: [+ root-signer],
+  directory: id,                    ; the scope whose artifacts list every scope
+  recovery: recovery-progress / null,
+  grants: [* record-ref],           ; each scope's Grant that stays active under
+                                    ; this Root (historically valid under an older
+                                    ; one); a scope left out waits for a Grant under
+                                    ; this Root. Empty in genesis.
+]
+
+; Present while a Recovery Code replacement is under way: the old code
+; stays a signer, and a recipient of scopes not moved yet, until every
+; scope the old code reads has its current data key wrapped to the new
+; code and not to the old one; the Root update that removes it sets null.
+; The new code's recovery-signer carries the old code's scopes.
+; Root update A fixes `scopes`: the scopes its `grants` carry that the old
+; code reads. Later updates only remove moved scopes; a scope registered
+; meanwhile under the current Root starts with the new code only, and one
+; registered under an older Root is held (directory-entry) and never added.
+; Root update B (recovery null) is valid only when this list is empty.
+recovery-progress = [
+  old-key: digest,                  ; the Recovery Code key being replaced
+  scopes: [* id],                   ; scopes the old code reads not moved yet, sorted
+]
+
+root-signer = device-signer / recovery-signer
+device-signer = [
+  key: public-key,
+  recovery: false,
+]
+; A Recovery Code key also names its age recipient and the scopes whose
+; keysets must wrap to it (null: every scope).
+recovery-signer = [
+  key: public-key,
+  recovery: true,
+  recipient: recipient,
+  scopes: [* id] / null,
+]
+
+grant = [
+  kind: "enbu.grant",
+  version: 1,
+  workspace: id,
+  scope: id,
+  root: record-ref,
+  previous: record-ref / null,      ; the Grant this term follows
+  term: uint,                       ; greater than every term it follows
+  authority: public-key,
+  base: record-ref / null,          ; null: emergency, membership re-approved
+  policy: digest / null,            ; emergency only: SHA-384 of the policy
+                                    ; payload the first Anchor must carry
+]
+
+; seq starts at 0 in every term. The first Anchor of a term has
+; previous = null (emergency) or, normally, the Grant's base or an Anchor
+; of the base's Grant descending from it: the base is a lower bound, and
+; the new Authority continues from the newest old-term Anchor it finds
+; after publishing the Grant.
+; Two Anchors with the same grant and seq are an equivocation.
+anchor = [
+  kind: "enbu.anchor",
+  version: 1,
+  workspace: id,
+  scope: id,
+  grant: record-ref,
+  seq: uint,
+  previous: record-ref / null,
+  horizon: record-ref,              ; oldest Anchor on this Anchor's previous chain
+                                    ; (any term) whose coverage pack is kept; this
+                                    ; Anchor itself when nothing before is known
+  keyset: pack-ref,                 ; plaintext: writers and key wraps
+  policy: pack-ref,                 ; encrypted
+  snapshot: pack-ref,               ; encrypted
+  coverage: pack-ref,               ; encrypted
+  deletions: pack-ref / null,       ; encrypted, unfinished deletion plan; run as
+                                    ; soon as this Anchor is published
+]
+
+; The edit itself, its observed versions and its origin live in the
+; encrypted changes pack. Only the author's key and the Anchor are public.
+commit = [
+  kind: "enbu.commit",
+  version: 1,
+  workspace: id,
+  scope: id,
+  anchor: record-ref,
+  author: digest,                   ; must be a writer in the Anchor's keyset, like
+                                    ; origin.author inside the changes pack
+  changes: pack-ref,
+]
+
+pack = [
+  kind: "enbu.pack",
+  version: 1,
+  workspace: id,
+  scope: id,
+  content: pack-kind,
+  payload: bstr,                    ; keyset: plaintext; material: one chunk
+                                    ; encrypted under its version's DEK; every
+                                    ; other kind: age under the scope data key
+]
+
+pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
+            "changes" / "material"
+
+; ---- Pack payloads (after decryption) ----
+
+; The membership an Anchor carries. grant.policy is SHA-384 of this
+; payload's deterministic CBOR encoding (RFC 8949 section 4.2.1), before
+; encryption. Members are sorted by key and appear once. The Anchor's
+; keyset must agree with it: writers = keys of members with "write", in
+; the same order, and the current generation has exactly one wrap per
+; member with "read" (to that member's recipient) plus one per
+; recovery-signer of the keyset's Root (`keyset.root`) whose scopes include
+; this scope. While that Root's `recovery` names an old code key, the wrap
+; to that key is optional (a moved scope has dropped it); the wrap to every
+; other listed code key is required.
+; keyset.root is the newest Root the publisher knew: the Root the Anchor's
+; Grant names or a later one on the same chain (a carried Grant may name
+; an older Root than the code keys in force). A verifier fetches Roots up
+; to keyset.root if it is behind. Two checks apply:
+; - history: replaying Anchors on its path, a verifier checks each keyset
+;   against the Roots up to that keyset's own keyset.root (the wraps it
+;   required when published are valid history, even to a code key a later
+;   Root removed);
+; - activation: the keyset of the Anchor a device pins and uses must not
+;   wrap to a code key that any Root up to max(its Root pin, keyset.root)
+;   removed, so a removed code key is excluded monotonically and is never
+;   required again. A device never wraps new data to such a key.
+policy = [
+  members: [* member],
+]
+member = [
+  key: public-key,                  ; device signing key
+  recipient: recipient,
+  name: tstr,                       ; display name set by an admin
+  rights: [+ right],                ; sorted, unique
+]
+right = "read" / "write" / "admin"
+
+; Plaintext: verifiers need writer keys and wraps before they can decrypt.
+; A new keyset record is written whenever writers or readers change; the
+; scope data key (which encrypts packs) changes, generation + 1, whenever
+; readers change, added or removed, so a new reader opens no older pack.
+; Blob DEKs inside the packs are reused for current values.
+keyset = [
+  generation: uint,
+  root: record-ref,                 ; the Root whose code keys this generation wraps to
+  writers: [* public-key],
+  wraps: [* key-wrap],
+]
+
+key-wrap = [
+  to: recipient,
+  generation: uint,
+  stanza: bstr,                     ; age-wrapped scope data key
+]
+
+version-id = [
+  commit: digest,                   ; statement ID of the Commit
+  artifact: id,
+]
+
+changes = [
+  observed-anchor: record-ref,
+  origin: origin / null,
+  edits: [+ edit],
+]
+
+; An auto-import names the Commit it republishes (itself possibly an
+; import) and the author of the original edit. Every reader accepts it by
+; the same rule as any Commit: the signer and `author` are writers of this
+; Anchor, observed versions are known, the shape is valid. No reader
+; fetches the source. Whether the source is done is the Authority's
+; decision, certified in the next Anchor's coverage pack (`handles`).
+; A reviewed recovery (reviewed = true) is the author's own new edit: its
+; observed versions are the ones the person reviewed, and `commit` is
+; audit information only (it need not be stored).
+origin = [
+  commit: record-ref,               ; the source Commit
+  author: digest,                   ; signer of the original edit
+  reviewed: bool,                   ; true only when this Commit is signed by
+                                    ; `author`: a person's choice, which may keep
+                                    ; a creation whose Anchor is behind the horizon
+]
+
+edit = [
+  artifact: id,
+  create: creation / null,          ; set when observed is empty, unless the
+                                    ; artifact already exists for the verifier
+                                    ; (an import whose base a cut replaced)
+  observed: [* version-id],
+  base: version-id / null,          ; merge hint only: the version the edit started
+                                    ; from (an import keeps its original edit's, even
+                                    ; when its observed list was cut down); replaces
+                                    ; nothing and authorizes nothing
+  value: artifact / null,           ; null deletes (a tombstone)
+]
+
+; artifact = SHA-384("enbu.artifact.v1" || anchor statement ID || nonce)[0:16].
+; The anchor is the Commit's own, or for an import one before the import's
+; Anchor whose next Anchor is at or after the verifier's horizon (so the
+; creation's Coverage status is known; any, if origin.reviewed).
+creation = [
+  anchor: record-ref,
+  nonce: bstr .size 16,
+]
+
+artifact = [
+  metadata: metadata,
+  material: material,
+]
+
+metadata = [
+  name: tstr,
+  media-type: tstr,
+  merge: "opaque" / "text" / "dotenv",
+  tags: [* tstr],
+  annotations: { * tstr => tstr },
+]
+
+material = inline-material / blob-material
+inline-material = [0, data: bstr]
+
+; Large values are split into fixed 4 MiB plaintext chunks, each encrypted
+; with the per-version data key as its own blob. The Commit's root holds
+; the chunks it introduced; Snapshot roots hold the chunks of every value
+; they keep. A chunk is found by its object ID, never by a root, so a
+; record never names the root that contains it. A range read fetches
+; chunks offset / CHUNK_SIZE to (offset + length - 1) / CHUNK_SIZE.
+blob-material = [
+  1,
+  size: uint,
+  sha384: digest,                   ; plaintext identity
+  dek: bstr,                        ; per-version data key
+  chunks: [+ digest],               ; object IDs of the encrypted chunks, in order
+]
+
+snapshot = [* candidate]
+candidate = [
+  version: version-id,
+  value: artifact / null,
+  author: public-key,               ; the signer, or origin.author when the
+                                    ; Authority certified the import's source at
+                                    ; this cut; display only
+  previous: [version: version-id, value: artifact] / null,
+                                    ; text and dotenv only: the version this candidate
+                                    ; replaced, kept (with its material) while the
+                                    ; candidate stands, as a three-way merge base
+]
+
+; `covered`: the Commits this Anchor applied. `handles`: stored late
+; Commits the Authority read and found carried by a covered Commit (an
+; import with the same values whose observed versions are a subset, a
+; reviewed recovery by the same author, or an import identical to one of
+; those), down the Origin chain. Pruning deletes a late Commit only when an
+; Anchor it keeps lists it. Both lists are kept back to the horizon like
+; the rest of the pack; nothing carries over between Anchors.
+coverage = [
+  covered: [* digest],              ; sorted statement IDs
+  handles: [* digest],              ; sorted statement IDs
+]
+
+deletions = [* digest]              ; exact object IDs still to delete
+
+; The directory scope is an ordinary scope (readable by every member):
+; each other scope is one artifact there, created, renamed and removed by
+; ordinary Commits, whose value must decode as a directory-entry (receivers
+; refuse a Commit whose value does not). Its Snapshot is an ordinary
+; snapshot pack.
+;
+; The registration is accepted once its first Grant (`grant`) was ever
+; active: signed under the then current Root (`root`), or carried by a later
+; Root. An accepted scope is active exactly when its current Grant (the
+; newest of its succession) is active; handovers never change the entry.
+; An entry whose first Grant no Root carried is held: no Grant of it is
+; active, nobody writes into it, and no recovery gate counts it, until a
+; Root update after recovery carries a new Grant (with a new keyset for
+; the current code keys).
+directory-entry = [
+  scope: id,
+  name: tstr,
+  root: record-ref,                 ; the Root the registering device saw
+  grant: record-ref,                ; the scope's first Grant, under that Root
+]
+
+; ---- Recovery Kit (printed, never stored by enbu) ----
+
+recovery-kit = [
+  kind: "enbu.recovery-kit",
+  version: 1,
+  suite: "enbu.recovery.v1",
+  salt: bstr .size 32,              ; random, public
+  genesis: record-ref,
+  storage: tstr,
+]

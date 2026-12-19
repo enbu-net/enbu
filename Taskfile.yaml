@@ -59,6 +59,15 @@ tasks:
       - quint test --backend typescript artifact_epoch.qnt
       - quint typecheck artifact_register.qnt
       - quint test --backend typescript artifact_register.qnt
+      - quint typecheck next/next_cut.qnt
+      - quint test --backend typescript next/next_cut.qnt
+      - quint typecheck next/next_authority.qnt
+      - quint test --backend typescript next/next_authority.qnt
+      - quint typecheck next/next_gc.qnt
+      - quint test --backend typescript next/next_gc.qnt
+      - quint typecheck next/next_recovery.qnt
+      - quint test --backend typescript next/next_recovery.qnt
+      - cddl compile-cddl --cddl next/protocol.cddl
   spec/bmc:
     desc: Check the selected Artifact model with Apalache
     vars:
@@ -100,6 +109,39 @@ tasks:
     cmds:
       - for: [artifact_epoch, artifact_lifecycle, artifact_replica, artifact_register]
         cmd: quint run spec/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      - task: spec/next
+        vars: { STEPS: '{{.STEPS}}', SAMPLES: '{{.SAMPLES}}', BACKEND: '{{.BACKEND}}' }
+
+  spec/next:
+    desc: Explore the next-protocol models (spec/next) and check that every reachability probe is violated
+    vars:
+      STEPS: '{{.STEPS | default "20"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      # A probe stops at the first trace that reaches it, so a large bound
+      # costs time only when a probe is about to be lost; rare situations
+      # are then still found on every run.
+      PROBE_SAMPLES: '{{.PROBE_SAMPLES | default "200000"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+      PROBES: >-
+        next_authority:noConcurrentGrants next_authority:noTermHalt next_authority:noRootHalt
+        next_authority:noAdoptionAfterRemoval next_authority:noReviewedEmergency next_authority:noRecoveryRoot next_authority:noCarriedGrant next_authority:noEndedPin next_authority:noWriteOnlyRevocation
+        next_cut:noGone next_cut:noRevival next_cut:noLatePruned next_cut:noUnknownLate
+        next_cut:noMultiArtifactCut
+        next_gc:noStaleDelete next_gc:noInheritedPlan next_gc:noEmergency next_gc:noSkippedTerm next_gc:noDoubleIssue next_gc:noStaleBase next_recovery:neverDone next_recovery:neverThree next_recovery:neverApproved next_recovery:neverMissed
+    cmds:
+      - for: [next_cut, next_authority, next_gc, next_recovery]
+        cmd: quint run spec/next/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      # A probe names a situation the safety run must reach; finding no
+      # violation means the exploration stopped reaching it. Only a reported
+      # invariant violation counts: any other failure (a model or tool
+      # error) fails the task instead of passing as "reached".
+      - for: { var: PROBES, split: ' ' }
+        cmd: >-
+          m='{{splitList ":" .ITEM | first}}' p='{{splitList ":" .ITEM | last}}';
+          out=$(quint run "spec/next/$m.qnt" --main "$m" --backend={{.BACKEND}} --invariant="$p"
+          --max-steps={{.STEPS}} --max-samples={{.PROBE_SAMPLES}} 2>&1) || true;
+          case "$out" in *'[violation] Found'*) ;; *)
+          printf '%s\n' "$out" | tail -n 5 >&2; echo "probe $m.$p was not reached" >&2; exit 1;; esac
 
   cli/test:
     desc: Run all CLI tests
