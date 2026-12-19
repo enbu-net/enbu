@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Spinner, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { toDisplayError, displayError, type DisplayError } from "../../lib/app-error";
 import { copySecret } from "../../lib/clipboard";
+import { useAction } from "../../lib/use-action";
 import { useOpenURL } from "../../lib/use-host";
 import { OAuthState, type OAuthStart } from "../../lib/types";
 import { PageCenter } from "../../components/layout";
@@ -34,7 +35,7 @@ export function LoginInProgress({
         onCancel={onCancel}
         onRetry={() => {
           login.reset();
-          void login.begin();
+          return login.begin();
         }}
       />
     </PageCenter>
@@ -55,9 +56,21 @@ function OAuthLoginPanel({
   status: LoginStatus | null;
   expiresIn: number;
   onCancel: () => Promise<void>;
-  onRetry: () => void;
+  onRetry: () => Promise<void>;
 }) {
   const openURL = useOpenURL();
+  const action = useAction();
+  // Claim synchronously: React may not have disabled the other button yet.
+  const acting = useRef(false);
+  async function runAction(next: () => Promise<void>) {
+    if (acting.current) return;
+    acting.current = true;
+    try {
+      await action.run(next);
+    } finally {
+      acting.current = false;
+    }
+  }
   const [copiedCode, setCopiedCode] = useState("");
   const [copyError, setCopyError] = useState<DisplayError | null>(null);
   const terminal =
@@ -132,6 +145,8 @@ function OAuthLoginPanel({
         <ErrorAlert error={status.error ?? displayError("internal")} />
       )}
 
+      {action.error && <ErrorAlert error={action.error} onDismiss={() => action.setError(null)} />}
+
       <HStack justifyContent="center" flexWrap="wrap" gap="2">
         {terminal && (
           <Button
@@ -140,12 +155,20 @@ function OAuthLoginPanel({
             fontWeight="semibold"
             h="auto"
             minH="38px"
-            onClick={onRetry}
+            disabled={action.busy}
+            onClick={() => void runAction(onRetry)}
           >
             {m.auth_tryAgain()}
           </Button>
         )}
-        <Button variant="ghost" h="auto" minH="38px" color="fg.muted" onClick={onCancel}>
+        <Button
+          variant="ghost"
+          h="auto"
+          minH="38px"
+          color="fg.muted"
+          disabled={action.busy}
+          onClick={() => void runAction(onCancel)}
+        >
           {m.auth_cancel()}
         </Button>
       </HStack>
