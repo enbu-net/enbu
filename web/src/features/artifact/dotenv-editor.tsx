@@ -25,7 +25,7 @@ export function EditDotenv({
   const guard = useDotenvGuard(setOpen);
   return (
     <>
-      {guard.error && <ErrorAlert error={guard.error} />}
+      {!open && guard.error && <ErrorAlert error={guard.error} />}
       <Button
         variant="outline"
         disabled={disabled || guard.busy}
@@ -39,7 +39,7 @@ export function EditDotenv({
           scope={view.dotenvScope}
           load={view.readDotenv}
           save={view.saveDotenv}
-          onClose={() => void guard.toggle(false)}
+          guard={guard}
         />
       )}
     </>
@@ -51,18 +51,19 @@ function DotenvEditor({
   scope,
   load,
   save,
-  onClose,
+  guard,
 }: {
   row: ArtifactRow;
   scope: string;
   load: (row: ArtifactRow) => Promise<DotenvSnapshot>;
   save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<DotenvSaveResult>;
-  onClose: () => void;
+  guard: ReturnType<typeof useDotenvGuard>;
 }) {
   const title = useId();
   const desc = useId();
   const host = useHost();
-  const state = useDotenvEditor(row, scope, load, save, onClose);
+  const state = useDotenvEditor(row, scope, load, save, () => void guard.toggle(false));
+  const error = state.error ?? guard.error;
   const close = () => void state.close();
   const [confirm, setConfirm] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -80,10 +81,15 @@ function DotenvEditor({
         </Heading>
         <Text>{row.path}</Text>
         <Text id={desc}>{m.dotenv_saveHelp()}</Text>
-        {state.error && <DotenvErrorNotice error={state.error} />}
+        {error && <DotenvErrorNotice error={error} />}
         {state.saved === undefined && <DraftNotice host={host} state={state} />}
         {state.saved !== undefined && (
-          <SavedNotice result={state.saved} busy={state.saving} close={close} />
+          <SavedNotice
+            result={state.saved}
+            busy={state.saving}
+            closing={guard.busy}
+            close={close}
+          />
         )}
         {state.loading && <Text role="status">{m.common_loading()}</Text>}
         {state.canRetry && (
@@ -170,10 +176,12 @@ function DotenvEditor({
 function SavedNotice({
   result,
   busy,
+  closing,
   close,
 }: {
   result: DotenvSaveResult;
   busy: boolean;
+  closing: boolean;
   close: () => void;
 }) {
   return (
@@ -184,7 +192,7 @@ function SavedNotice({
       {result.temporary && (
         <Text role="alert">{m.dotenv_cleanupRequired({ path: result.temporary })}</Text>
       )}
-      <Button onClick={close} disabled={busy}>
+      <Button onClick={close} disabled={busy || closing}>
         {m.dotenv_done()}
       </Button>
     </>
