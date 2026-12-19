@@ -28,7 +28,7 @@ func (a *App) artifactBranches(ctx context.Context, where ArtifactLocation, s *a
 	if err != nil {
 		return nil, err
 	}
-	s.repo.Store = store
+	s.repo.Store = withManagementCache(store, s.directory)
 	return s.repo.ControlGraph(ctx, s.pin.Control)
 }
 
@@ -110,7 +110,7 @@ func (a *App) acceptControl(ctx context.Context, where ArtifactLocation, s *arti
 	if err != nil {
 		return err
 	}
-	s.repo.Store = store
+	s.repo.Store = withManagementCache(store, s.directory)
 	controls, err := s.repo.OpenControls(ctx, id)
 	if err != nil {
 		return err

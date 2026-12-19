@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -41,6 +42,7 @@ func controlHistory(tb testing.TB, changes int) (*Repository, artifact.Digest) {
 	parent := repo.Genesis
 	for i := range changes {
 		body.Parents = []artifact.Digest{parent}
+		body.Spaces = slices.Clone(body.Spaces) // never edit a verified record
 		body.Spaces[0].Labels = map[string]string{"revision": strconv.Itoa(i)}
 		wire, id, err := body.Sign(signer)
 		if err != nil {
@@ -70,6 +72,7 @@ func pinnedHistory(tb testing.TB, changes int) func() int {
 	})
 	return func() int {
 		reads = 0
+		repo.verified = nil // a cold open, as in a new operation
 		controls, err := repo.OpenControls(tb.Context(), tip)
 		if err != nil {
 			tb.Fatal(err)
@@ -102,6 +105,7 @@ func TestControlHistoryBudgets(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	repo, tip := controlHistory(t, 2)
+	repo.verified = nil
 	loader := newControlLoader(repo, newControls())
 	loader.readsLeft = 2
 	if err := loader.load(ctx, tip); !errors.Is(err, storage.ErrDiscoveryLimit) {
@@ -111,6 +115,7 @@ func TestControlHistoryBudgets(t *testing.T) {
 	// by address and each record again to verify it, and those reads
 	// count: three records, two links, three verifications.
 	for reads, want := range map[int]error{7: storage.ErrDiscoveryLimit, 8: nil} {
+		repo.verified = nil
 		loader = newControlLoader(repo, newControls())
 		loader.readsLeft, loader.edgeBudget, loader.draftBudget = reads, 0, 0
 		if err := loader.load(ctx, tip); !errors.Is(err, want) || err == nil && len(loader.controls.records) != 3 {
@@ -118,6 +123,7 @@ func TestControlHistoryBudgets(t *testing.T) {
 		}
 	}
 	for reads, want := range map[int]error{5: storage.ErrDiscoveryLimit, 6: nil} {
+		repo.verified = nil
 		loader = newControlLoader(repo, newControls())
 		loader.readsLeft, loader.draftBudget = reads, 0
 		if err := loader.load(ctx, tip); !errors.Is(err, want) || err == nil && len(loader.controls.records) != 3 {
@@ -165,6 +171,7 @@ func TestControlOpenRetriesMissingParentOnNextOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := initial.Head.control.Parents[0]
+	repo.verified = nil // the next operation opens a new Repository
 	reads := map[digest.Digest]int{}
 	unavailable := true
 	repo.Store = storagetest.Wrap(repo.Store, storagetest.Hooks{

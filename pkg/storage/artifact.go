@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"io"
 
 	"github.com/opencontainers/go-digest"
@@ -60,4 +61,17 @@ func (k Kind) ArtifactRoot() bool { return k == ArtifactControl || k == Artifact
 func ArtifactGraph(s Store) bool {
 	g, ok := s.(interface{ UsesArtifactGraph() bool })
 	return ok && g.UsesArtifactGraph()
+}
+
+// IndexArtifactRoot makes a graph store locate the layers a root published
+// by reading only its manifest. Other stores, which need no locating, and
+// graph stores without the shortcut read the root's head instead.
+func IndexArtifactRoot(ctx context.Context, s Store, kind Kind, rev digest.Digest) error {
+	if g, ok := s.(interface {
+		IndexArtifactRoot(ctx context.Context, kind Kind, rev digest.Digest) error
+	}); ok {
+		return g.IndexArtifactRoot(ctx, kind, rev)
+	}
+	_, err := s.FetchHead(ctx, kind, rev)
+	return err
 }

@@ -56,6 +56,9 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 	if err := l.rejected[id]; err != nil {
 		return err
 	}
+	if l.reuse(id) {
+		return nil
+	}
 	active := make(map[artifact.Digest]bool)
 	path := []controlStep{{id: id}}
 	available, edges := l.draftBudget, l.edgeBudget
@@ -208,5 +211,44 @@ func (l *controlLoader) finish(ctx context.Context, step *controlStep) error {
 		return err
 	}
 	l.controls.indexVerified(v)
+	l.repo.rememberVerified(v)
 	return nil
+}
+
+// reuse indexes id and its ancestors from what the Repository verified
+// before, parents first, as a fresh walk would. It reports false, having
+// indexed only complete ancestries, when any of them was not verified yet;
+// the walk then reads and verifies the rest.
+func (l *controlLoader) reuse(id artifact.Digest) bool {
+	type visit struct {
+		v    *VerifiedControl
+		next int
+	}
+	root := l.repo.verifiedControl(id)
+	if root == nil {
+		return false
+	}
+	path := []visit{{v: root}}
+	for len(path) > 0 {
+		top := &path[len(path)-1]
+		parents := top.v.control.Parents
+		if top.next < len(parents) {
+			parent := parents[top.next]
+			top.next++
+			if l.controls.records[parent] != nil {
+				continue
+			}
+			p := l.repo.verifiedControl(parent)
+			if p == nil {
+				return false
+			}
+			path = append(path, visit{v: p})
+			continue
+		}
+		if l.controls.records[top.v.id] == nil {
+			l.controls.indexVerified(top.v)
+		}
+		path = path[:len(path)-1]
+	}
+	return true
 }

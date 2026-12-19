@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -15,7 +17,34 @@ import (
 // IndexArtifactManifest records a locator from a restored replica. FetchHead
 // still verifies the selected layer against its own protocol address.
 func (g *artifactGraph) IndexArtifactManifest(manifest, commit digest.Digest) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.roots[manifest] = commit
+}
+
+// IndexArtifactRoot reads only a root's manifest pages, so the layers it
+// published can be located, without downloading the root itself.
+func (g *artifactGraph) IndexArtifactRoot(ctx context.Context, kind storage.Kind, rev digest.Digest) error {
+	if !kind.ArtifactRoot() {
+		return storage.ErrUnsupported
+	}
+	name, err := storage.Name(kind, rev)
+	if err != nil {
+		return err
+	}
+	_, err = g.root(ctx, name)
+	return err
+}
+
+// located finds a dependency's layer among those this operation has seen.
+func (g *artifactGraph) located(name string) (ocispec.Descriptor, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if d, ok := g.pending[name]; ok {
+		return d, true
+	}
+	d, ok := g.layers[name]
+	return d, ok
 }
 
 // A root populates the operation's locator index. Only manifest pages are
@@ -45,13 +74,12 @@ func (g *artifactGraph) FetchHead(ctx context.Context, kind storage.Kind, rev di
 }
 
 func (g *artifactGraph) dependency(ctx context.Context, name string, kind storage.Kind, rev digest.Digest) (ocispec.Descriptor, error) {
-	if d, ok := g.pending[name]; ok {
+	if d, ok := g.located(name); ok {
 		return d, nil
 	}
-	if d, ok := g.layers[name]; ok {
-		return d, nil
-	}
+	g.mu.Lock()
 	commit, ok := g.roots[rev]
+	g.mu.Unlock()
 	if !ok || kind != storage.ArtifactManifest {
 		return ocispec.Descriptor{}, storage.ErrNotFound
 	}
@@ -64,25 +92,32 @@ func (g *artifactGraph) dependency(ctx context.Context, name string, kind storag
 	if _, err := g.root(ctx, root); err != nil {
 		return ocispec.Descriptor{}, err
 	}
-	d, ok := g.layers[name]
+	d, ok := g.located(name)
 	if !ok {
 		return ocispec.Descriptor{}, storage.ErrNotFound
 	}
 	return d, nil
 }
 
+// root reads a root's manifest (or index) by its tag in one request, so a
+// single-page root costs that request and its first layer, not also a
+// separate tag resolution.
 func (g *artifactGraph) root(ctx context.Context, name string) (ocispec.Descriptor, error) {
-	desc, err := g.repo.Resolve(ctx, name)
+	desc, body, err := g.fetchTag(ctx, name)
 	if err != nil {
-		return ocispec.Descriptor{}, remoteError(err)
+		return ocispec.Descriptor{}, err
 	}
-	pages, err := g.pages(ctx, &desc)
+	pages, err := rootPages(&desc, body)
 	if err != nil {
 		return ocispec.Descriptor{}, err
 	}
 	var first ocispec.Descriptor
 	for i := range pages {
-		page, err := g.page(ctx, &pages[i])
+		known := body
+		if pages[i].Digest != desc.Digest {
+			known = nil
+		}
+		page, err := g.page(ctx, &pages[i], known)
 		if err != nil {
 			return ocispec.Descriptor{}, err
 		}
@@ -93,42 +128,74 @@ func (g *artifactGraph) root(ctx context.Context, name string) (ocispec.Descript
 			}
 			page = page[1:]
 		}
-		for j := range page {
-			key := page[j].Annotations[artifactName]
-			if !strings.HasPrefix(key, storage.ArtifactPrefix) || len(key) > 128 {
-				return ocispec.Descriptor{}, storage.ErrCorrupt
-			}
-			g.layers[key] = page[j]
+		if err := g.index(page); err != nil {
+			return ocispec.Descriptor{}, err
 		}
 	}
 	return first, nil
 }
 
-func (g *artifactGraph) pages(ctx context.Context, desc *ocispec.Descriptor) ([]ocispec.Descriptor, error) {
+// index records where a root's dependency layers are.
+func (g *artifactGraph) index(page []ocispec.Descriptor) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for j := range page {
+		key := page[j].Annotations[artifactName]
+		if !strings.HasPrefix(key, storage.ArtifactPrefix) || len(key) > 128 {
+			return storage.ErrCorrupt
+		}
+		g.layers[key] = page[j]
+	}
+	return nil
+}
+
+// fetchTag reads the manifest a tag names and checks it against the size
+// and digest the registry declared for it.
+func (g *artifactGraph) fetchTag(ctx context.Context, name string) (ocispec.Descriptor, []byte, error) {
+	desc, reader, err := g.repo.FetchReference(ctx, name)
+	if err != nil {
+		return ocispec.Descriptor{}, nil, remoteError(err)
+	}
+	defer func() { _ = reader.Close() }()
+	if desc.Size < 0 || desc.Size > storage.MaxHeadBytes {
+		return ocispec.Descriptor{}, nil, storage.ErrTooLarge
+	}
+	body, err := io.ReadAll(io.LimitReader(reader, storage.MaxHeadBytes+1))
+	if err != nil {
+		return ocispec.Descriptor{}, nil, err
+	}
+	if int64(len(body)) != desc.Size || digest.FromBytes(body) != desc.Digest {
+		return ocispec.Descriptor{}, nil, fmt.Errorf("%w: OCI manifest size or digest mismatch", storage.ErrCorrupt)
+	}
+	return desc, body, nil
+}
+
+// rootPages lists the manifest pages of a root from its tagged body.
+func rootPages(desc *ocispec.Descriptor, body []byte) ([]ocispec.Descriptor, error) {
 	if desc.MediaType == ocispec.MediaTypeImageManifest {
 		return []ocispec.Descriptor{*desc}, nil
 	}
 	if desc.MediaType != ocispec.MediaTypeImageIndex {
 		return nil, storage.ErrCorrupt
 	}
-	raw, err := fetchLimited(ctx, g.repo, *desc, storage.MaxHeadBytes)
-	if err != nil {
-		return nil, err
-	}
 	var index ocispec.Index
-	if json.Unmarshal(raw, &index) != nil || index.SchemaVersion != 2 || index.MediaType != desc.MediaType || len(index.Manifests) == 0 || len(index.Manifests) > graphLeaves {
+	if json.Unmarshal(body, &index) != nil || index.SchemaVersion != 2 || index.MediaType != desc.MediaType || len(index.Manifests) == 0 || len(index.Manifests) > graphLeaves {
 		return nil, storage.ErrCorrupt
 	}
 	return index.Manifests, nil
 }
 
-func (g *artifactGraph) page(ctx context.Context, desc *ocispec.Descriptor) ([]ocispec.Descriptor, error) {
+// page parses one manifest page, fetching it unless known holds its bytes.
+func (g *artifactGraph) page(ctx context.Context, desc *ocispec.Descriptor, known []byte) ([]ocispec.Descriptor, error) {
 	if desc.MediaType != ocispec.MediaTypeImageManifest || desc.Digest.Validate() != nil {
 		return nil, storage.ErrCorrupt
 	}
-	raw, err := fetchLimited(ctx, g.repo, *desc, storage.MaxHeadBytes)
-	if err != nil {
-		return nil, err
+	raw := known
+	if raw == nil {
+		var err error
+		if raw, err = fetchLimited(ctx, g.repo, *desc, storage.MaxHeadBytes); err != nil {
+			return nil, err
+		}
 	}
 	var m ocispec.Manifest
 	if json.Unmarshal(raw, &m) != nil || m.SchemaVersion != 2 || m.MediaType != desc.MediaType || len(m.Layers) == 0 || len(m.Layers) > graphWidth {

@@ -344,6 +344,12 @@ jobs:
               ENBU_PERF_BUDGET: ${{ github.event_name == 'schedule' && '1m' || '15s' }}
               ENBU_PERF_REPORT: ${{ github.step_summary }}
             run: task perf/test
+          - name: Keep everyday operations flat over ${{ github.event_name == 'schedule' && '60' || '12' }} admissions
+            env:
+              CGO_ENABLED: '0'
+              ENBU_PERF_CHANGES: ${{ github.event_name == 'schedule' && '60' || '12' }}
+              ENBU_PERF_REPORT: ${{ github.step_summary }}
+            run: task perf/growth
 
       # Locks the keyring at the end, so it runs after the steps that need it unlocked.
       - name: Secret Service probe (unlocked, then locked)
