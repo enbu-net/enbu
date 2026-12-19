@@ -151,6 +151,19 @@ func (s *managementCache) locate(ctx context.Context, kind storage.Kind, ref dig
 	return nil, missing
 }
 
+// NoteArtifactRoot adds a Control this operation uses without fetching it
+// (verified earlier in the process) to the roots a dependency search walks.
+func (s *managementCache) NoteArtifactRoot(kind storage.Kind, rev digest.Digest) {
+	if kind != storage.ArtifactControl {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.read[rev] && !slices.Contains(s.served, rev) {
+		s.served = append(s.served, rev)
+	}
+}
+
 // readRemotely notes a root whose layers this operation's store indexed.
 func (s *managementCache) readRemotely(root digest.Digest) {
 	s.mu.Lock()

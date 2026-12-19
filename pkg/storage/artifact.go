@@ -66,6 +66,18 @@ func ArtifactGraph(s Store) bool {
 // IndexArtifactRoot makes a graph store locate the layers a root published
 // by reading only its manifest. Other stores, which need no locating, and
 // graph stores without the shortcut read the root's head instead.
+// NoteArtifactRoot tells s that this operation uses the root rev without
+// fetching it (its record was verified earlier and kept in memory), so a
+// store that locates dependencies through the roots it served can search
+// that root too. Stores without such an index ignore it.
+func NoteArtifactRoot(s Store, kind Kind, rev digest.Digest) {
+	if n, ok := s.(interface {
+		NoteArtifactRoot(kind Kind, rev digest.Digest)
+	}); ok {
+		n.NoteArtifactRoot(kind, rev)
+	}
+}
+
 func IndexArtifactRoot(ctx context.Context, s Store, kind Kind, rev digest.Digest) error {
 	if g, ok := s.(interface {
 		IndexArtifactRoot(ctx context.Context, kind Kind, rev digest.Digest) error

@@ -243,3 +243,28 @@ func TestManagementCachePrefetchStopsOnCancel(t *testing.T) {
 		t.Fatalf("cancelled listing downloaded %v", remote.reads)
 	}
 }
+
+// A Control the repository reused from memory, without fetching it, still
+// locates its dependencies (a retried publication on a fresh store).
+func TestManagementCacheLocatesThroughNotedRoots(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	remote := newGraphFake()
+	root := object(t, remote, storage.ArtifactControl, "published")
+	checkpoint := object(t, remote, storage.ArtifactCheckpoint, "checkpoint")
+	remote.owner[checkpoint] = root
+	s := withManagementCache(storage.Operation(remote), t.TempDir())
+	if _, err := s.FetchHead(ctx, storage.ArtifactCheckpoint, checkpoint); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("found without a root: %v", err)
+	}
+	storage.NoteArtifactRoot(s, storage.ArtifactControl, root)
+	raw, err := s.FetchHead(ctx, storage.ArtifactCheckpoint, checkpoint)
+	if err != nil || string(raw) != "checkpoint" {
+		t.Fatalf("noted root: %q %v", raw, err)
+	}
+	remote.graphCounts.mu.Lock()
+	defer remote.graphCounts.mu.Unlock()
+	if remote.reads[root] != 0 {
+		t.Fatalf("root fetched %d times, want manifest only", remote.reads[root])
+	}
+}

@@ -58,6 +58,10 @@ func (m errorMapper) IndexArtifactManifest(manifest, commit digest.Digest) {
 	}
 }
 
+func (m errorMapper) NoteArtifactRoot(kind Kind, rev digest.Digest) {
+	NoteArtifactRoot(m.Store, kind, rev)
+}
+
 func (m errorMapper) IndexArtifactRoot(ctx context.Context, kind Kind, rev digest.Digest) error {
 	return m.wrap(IndexArtifactRoot(ctx, m.Store, kind, rev))
 }

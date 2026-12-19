@@ -130,3 +130,36 @@ func TestReopenFallsBackWhenAncestryIsPartlyRemembered(t *testing.T) {
 		t.Fatal("ancestor verified again but not remembered")
 	}
 }
+
+// Every Control reused from memory is noted to the store, which may need
+// its manifest to locate a dependency it never fetched.
+func TestReopenNotesReusedControls(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, tip := controlHistory(t, 3)
+	first, err := repo.OpenControls(ctx, tip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noted := &notingStore{Store: repo.Store}
+	repo.Store = noted
+	if _, err := repo.OpenControls(ctx, tip); err != nil {
+		t.Fatal(err)
+	}
+	for id := range first.records {
+		if !slices.Contains(noted.roots, address(id)) {
+			t.Fatalf("reused Control %x not noted", id)
+		}
+	}
+}
+
+type notingStore struct {
+	storage.Store
+	roots []digest.Digest
+}
+
+func (n *notingStore) NoteArtifactRoot(kind storage.Kind, rev digest.Digest) {
+	if kind == storage.ArtifactControl {
+		n.roots = append(n.roots, rev)
+	}
+}

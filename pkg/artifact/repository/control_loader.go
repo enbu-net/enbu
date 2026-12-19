@@ -247,6 +247,8 @@ func (l *controlLoader) reuse(id artifact.Digest) bool {
 		}
 		if l.controls.records[top.v.id] == nil {
 			l.controls.indexVerified(top.v)
+			// Not fetched, but its manifest may still locate dependencies.
+			storage.NoteArtifactRoot(l.repo.Store, storage.ArtifactControl, address(top.v.id))
 		}
 		path = path[:len(path)-1]
 	}
