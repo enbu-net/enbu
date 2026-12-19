@@ -199,3 +199,47 @@ func TestManagementCacheForwardsStoreCapabilities(t *testing.T) {
 		t.Fatalf("present: %v %v", present, err)
 	}
 }
+
+// A cached Control fetched again before any remote read is listed once
+// among the roots a dependency search walks.
+func TestManagementCacheListsServedRootsOnce(t *testing.T) {
+	t.Parallel()
+	ctx, dir := t.Context(), t.TempDir()
+	remote := newGraphFake()
+	id := object(t, remote, storage.ArtifactControl, "root")
+	if _, err := withManagementCache(remote, dir).FetchHead(ctx, storage.ArtifactControl, id); err != nil {
+		t.Fatal(err)
+	}
+	s, ok := withManagementCache(storage.Operation(remote), dir).(*managementCache)
+	if !ok {
+		t.Fatal("not a management cache")
+	}
+	for range 3 {
+		if _, err := s.FetchHead(ctx, storage.ArtifactControl, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.served) != 1 {
+		t.Fatalf("served %v, want the root once", s.served)
+	}
+}
+
+// A cancelled listing queues no downloads.
+func TestManagementCachePrefetchStopsOnCancel(t *testing.T) {
+	t.Parallel()
+	remote := newGraphFake()
+	for _, body := range []string{"a", "b", "c"} {
+		object(t, remote, storage.ArtifactControl, body)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	s := withManagementCache(storage.Operation(remote), t.TempDir())
+	if _, err := s.Discover(ctx, storage.ArtifactControl); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	remote.graphCounts.mu.Lock()
+	defer remote.graphCounts.mu.Unlock()
+	if len(remote.reads) != 0 {
+		t.Fatalf("cancelled listing downloaded %v", remote.reads)
+	}
+}

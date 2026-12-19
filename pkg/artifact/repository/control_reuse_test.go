@@ -103,3 +103,30 @@ func TestReopenNeverRemembersRejectedControls(t *testing.T) {
 		t.Fatalf("forged Control remembered or not reread: %d reads", reads[address(forged)])
 	}
 }
+
+// When only part of a head's ancestry is remembered, the reopen falls back
+// to reading and verifying what is missing, and reaches the same history.
+func TestReopenFallsBackWhenAncestryIsPartlyRemembered(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, tip := controlHistory(t, 4)
+	first, err := repo.OpenControls(ctx, tip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := first.Head.control.Parents[0]
+	repo.verifiedMu.Lock()
+	delete(repo.verified, parent)
+	repo.verifiedMu.Unlock()
+	reads := countReads(repo)
+	again, err := repo.OpenControls(ctx, tip)
+	if err != nil || again.Head.ID() != tip || len(again.records) != len(first.records) {
+		t.Fatalf("reopen: %v records=%d want %d", err, len(again.records), len(first.records))
+	}
+	if reads[address(parent)] != 1 {
+		t.Fatalf("forgotten ancestor read %d times, want once", reads[address(parent)])
+	}
+	if repo.verifiedControl(parent) == nil {
+		t.Fatal("ancestor verified again but not remembered")
+	}
+}

@@ -42,6 +42,11 @@ type managementCache struct {
 // of one after another; the loader then verifies them from the cache.
 const prefetchWidth = 8
 
+// prefetchLimit bounds the Controls one listing downloads ahead of the
+// loader, so a padded listing cannot fill the cache; the loader itself stops
+// at its own record budget.
+const prefetchLimit = 1024
+
 // locatorDir holds, per dependency name, the root that located it on a
 // registry, so the next miss reads that root instead of walking history.
 const locatorDir = "locators"
@@ -67,7 +72,7 @@ func (s *managementCache) FetchHead(ctx context.Context, kind storage.Kind, ref 
 	if raw, err := s.cache.FetchHead(ctx, kind, ref); err == nil {
 		if kind == storage.ArtifactControl {
 			s.mu.Lock()
-			if !s.read[ref] {
+			if !s.read[ref] && !slices.Contains(s.served, ref) {
 				s.served = append(s.served, ref)
 			}
 			s.mu.Unlock()
@@ -169,12 +174,23 @@ func (s *managementCache) Discover(ctx context.Context, kind storage.Kind) ([]di
 		have[id] = true
 	}
 	var wg sync.WaitGroup
+	defer wg.Wait()
 	slots := make(chan struct{}, prefetchWidth)
+	budget := prefetchLimit
 	for _, id := range ids {
 		if have[id] {
 			continue
 		}
-		slots <- struct{}{}
+		// Beyond the budget, the loader fetches what it needs one by one.
+		if budget == 0 {
+			break
+		}
+		budget--
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return ids, nil
+		}
 		wg.Go(func() {
 			defer func() { <-slots }()
 			// A failure here is the loader's to report when it reads id.
@@ -184,7 +200,6 @@ func (s *managementCache) Discover(ctx context.Context, kind storage.Kind) ([]di
 			}
 		})
 	}
-	wg.Wait()
 	return ids, nil
 }
 
