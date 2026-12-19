@@ -361,7 +361,10 @@ func checkedConfig(_ path: URL, _ folder: URL) throws -> Data {
         let recorded = config.split(separator: "\n")
             .first { $0.hasPrefix("selected_repo = ") }.map(String.init)
         let choices = [folder.path, folder.resolvingSymlinksInPath().path]
-        return choices.contains { recorded == "selected_repo = \"\($0)\"" } ? data : nil
+        return choices.contains { choice in
+            let wanted = "selected_repo = \"\(choice)\""
+            return recorded.map { $0.utf8.elementsEqual(wanted.utf8) } == true
+        } ? data : nil
     }
 }
 
@@ -382,7 +385,7 @@ func run(_ bundle: URL) throws {
     defer { try? fm.removeItem(at: root) }
     let profile = root.appendingPathComponent("profile", isDirectory: true)
     let prefix = "Enbu smoke " + UUID().uuidString
-    let folders = [" A", " B", " Bad"].map {
+    let folders = [" A", " B 試験用 日本語", " Bad"].map {
         downloads.appendingPathComponent(prefix + $0, isDirectory: true)
     }
     try fm.createDirectory(at: profile, withIntermediateDirectories: false)
@@ -566,6 +569,8 @@ func run(_ bundle: URL) throws {
         heading(newAX, "Set up enbu") ? true : nil
     }
     guard try Data(contentsOf: config) == saved else { throw Failure("restart changed the saved selection") }
+    let reopened = [folders[1].path, folders[1].resolvingSymlinksInPath().path]
+    _ = try element(newAX, [kAXButtonRole], reopened)
     try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0])
     _ = try checkedConfig(config, folders[0])
     print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
