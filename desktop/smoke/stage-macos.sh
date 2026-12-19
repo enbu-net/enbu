@@ -7,7 +7,6 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
 fi
 bundle=$1
 driver=$2
-repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 if [[ ! -d $bundle || -L $bundle || ${bundle##*/} != enbu-desktop.app ]]; then
   echo 'Expected the fresh production enbu-desktop.app, not a link' >&2
   exit 1
@@ -52,10 +51,13 @@ trap cleanup EXIT
 mkdir -p "$mountpoint" "$work/Installed apps"
 original_device=$(stat -f %d "$mountpoint")
 dmg="$work/enbu-desktop.dmg"
-python3 -m venv "$work/dmgbuild"
-"$work/dmgbuild/bin/pip" install --quiet --disable-pip-version-check --require-hashes --no-deps \
-  -r "$repo/tools/release-darwin/requirements.txt"
-"$work/dmgbuild/bin/dmgbuild" -s "$repo/tools/release-darwin/dmg-settings.py" -D "app=$bundle" enbu "$dmg"
+# Reproduce the on-disk layout with the runner's own tool, not the release
+# image's Finder presentation or reproducible-build recipe.
+contents="$work/contents"
+mkdir "$contents"
+ditto "$bundle" "$contents/enbu-desktop.app"
+ln -s /Applications "$contents/Applications"
+hdiutil create -srcfolder "$contents" -volname enbu -fs HFS+ -format UDZO "$dmg" >/dev/null
 dmg_hash=$(shasum -a 256 < "$dmg")
 attach_attempted=true
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$dmg" >/dev/null

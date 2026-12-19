@@ -30,7 +30,8 @@ try {
     if ($LASTEXITCODE -ne 0 -or $env:SOURCE_DATE_EPOCH -notmatch '\A[0-9]+\z') {
         throw 'Could not obtain the checked-out commit timestamp'
     }
-    & go run -mod=readonly ./tools/reproarchive zip $archive $inputDir
+    # The successful output stream is only the path consumed by the driver.
+    & go run -mod=readonly ./tools/reproarchive zip $archive $inputDir | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Release ZIP codec failed' }
     $zipHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     $zip = [IO.Compression.ZipFile]::OpenRead($archive)

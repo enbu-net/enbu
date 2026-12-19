@@ -29,13 +29,13 @@ failure diagnostics, not assertions.
   runner. It creates and removes uniquely named fixtures in that runner's
   Downloads, then uses NSOpenPanel's own sidebar, selection and Open control.
   This exercises the real WKWebView, compact window switching and restart
-  without posting keyboard events. CI mounts a fresh read-only DMG made with
-  the release recipe, copies just its ad-hoc signed bundle, detaches the image,
-  and runs the isolated copy.
+  without posting keyboard events. CI uses the runner's `hdiutil` to create a
+  fresh UDZO DMG with the release layout (app and Applications link), mounts
+  it read-only, copies just the signed bundle, detaches it, and runs the copy.
 
 These packages wrap the existing CI builds. This tests package preparation and
-first folder open, not byte parity with published downloads, SmartScreen,
-Gatekeeper, or OS installer behavior. The helpers verify and log package and
+first folder open, not the release DMG's Finder presentation, parity with
+published downloads, SmartScreen, Gatekeeper, or OS installer behavior. The helpers verify and log package and
 unpacked executable hashes and do not relax host security settings.
 
 A probe exit code of 77 means no suitable session or permissions. The CI
