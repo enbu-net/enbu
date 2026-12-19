@@ -18,7 +18,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 
@@ -178,7 +177,7 @@ public static class EnbuDesktopSmoke {
             edit.Left <= confirm.Left && edit.Right >= confirm.Right && gap >= 0 && gap <= height;
     }
 
-    static IntPtr VerifiedFolderEdit(IntPtr main, IntPtr dialog, IntPtr confirm, int pid) {
+    static uint ActiveOwnedDialogThread(IntPtr main, IntPtr dialog, int pid) {
         const uint ownedWindow = 4; // GW_OWNER
         uint mainPid, dialogPid;
         GetWindowThreadProcessId(main, out mainPid);
@@ -186,9 +185,70 @@ public static class EnbuDesktopSmoke {
         if (dialogThread == 0 || dialogPid != (uint)pid || mainPid != (uint)pid ||
             GetWindow(dialog, ownedWindow) != main || GetForegroundWindow() != dialog)
             throw new InvalidOperationException("The staged enbu dialog is not the active owned modal");
+        return dialogThread;
+    }
 
-        if (!OwnedNativeChild(dialog, confirm, pid, dialogThread) || GetDlgItem(dialog, 1) != confirm ||
-            !String.Equals(NativeClass(confirm), "Button", StringComparison.OrdinalIgnoreCase)) // IDOK
+    [DllImport("user32.dll", EntryPoint = "PostMessageW", ExactSpelling = true, SetLastError = true)]
+    static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
+
+    static string VisibleButtonCaption(string caption) {
+        var text = new StringBuilder(caption.Length);
+        for (int i = 0; i < caption.Length; ++i) {
+            if (caption[i] == '&' && i + 1 < caption.Length) {
+                if (caption[i + 1] != '&') continue; // mnemonic, not part of the caption
+                ++i; // doubled ampersand is a literal
+            }
+            text.Append(caption[i]);
+        }
+        return text.ToString().Trim();
+    }
+
+    static IntPtr VerifiedPickerCommand(IntPtr main, IntPtr dialog, int pid, int command, bool requireEnabled) {
+        if (command != 1 && command != 2) throw new InvalidOperationException("Unsupported native picker command");
+        uint thread = ActiveOwnedDialogThread(main, dialog, pid);
+        IntPtr button = GetDlgItem(dialog, command); // IDOK or IDCANCEL, never an edit-control guess
+        if (!OwnedNativeChild(dialog, button, pid, thread) ||
+            !String.Equals(NativeClass(button), "Button", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The standard native picker command has no owned visible Button HWND");
+        var caption = new StringBuilder(128);
+        UIntPtr copied;
+        const uint flags = 0x23; // SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+        if (ReadWindowText(button, 0x000D, new UIntPtr((uint)caption.Capacity), caption, flags, 1000, out copied) == IntPtr.Zero ||
+            copied.ToUInt64() != (ulong)caption.Length || caption.Length >= caption.Capacity - 1)
+            throw new InvalidOperationException("Cannot read the native picker button caption");
+        string expected = command == 1 ? "Select Folder" : "Cancel";
+        if (!String.Equals(VisibleButtonCaption(caption.ToString()), expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The native picker command did not read back the expected caption");
+        if (requireEnabled && !IsWindowEnabled(button))
+            throw new InvalidOperationException("The exact owned native picker command is not enabled");
+        return button;
+    }
+
+    public static IntPtr ObservePickerCommand(IntPtr main, IntPtr dialog, int pid, int command, bool requireEnabled, out string reason) {
+        try {
+            IntPtr button = VerifiedPickerCommand(main, dialog, pid, command, requireEnabled);
+            reason = "";
+            return button;
+        } catch (InvalidOperationException e) {
+            reason = e.Message;
+            return IntPtr.Zero;
+        }
+    }
+
+    public static void PressOwnedPickerCommand(IntPtr main, IntPtr dialog, int pid, int command, IntPtr expected) {
+        IntPtr button = VerifiedPickerCommand(main, dialog, pid, command, true);
+        if (button != expected || GetDlgItem(dialog, command) != button ||
+            GetForegroundWindow() != dialog || !IsWindowEnabled(button))
+            throw new InvalidOperationException("The active owned native picker command changed before activation");
+        // BM_CLICK is the standard Button click. Queue it only to the verified
+        // HWND; the driver independently waits for the modal to close.
+        if (!PostMessage(button, 0x00F5, UIntPtr.Zero, IntPtr.Zero))
+            throw new InvalidOperationException("Windows rejected the owned native picker button click");
+    }
+
+    static IntPtr VerifiedFolderEdit(IntPtr main, IntPtr dialog, IntPtr confirm, int pid) {
+        uint dialogThread = ActiveOwnedDialogThread(main, dialog, pid);
+        if (VerifiedPickerCommand(main, dialog, pid, 1, false) != confirm)
             throw new InvalidOperationException("The checked Select Folder button is not the native modal's IDOK");
 
         // The UIA provider calls focus a Pane and exposes no Folder label.
@@ -346,31 +406,7 @@ public static class EnbuDesktopSmoke {
         }
     }
 
-    // A UIA provider can block in Invoke until its modal dialog closes.
-    // Drive the dialog from the main thread and propagate invocation failures.
-    public sealed class Press {
-        readonly Thread thread;
-        Exception failure;
-        public Press(AutomationElement button) {
-            thread = new Thread(() => {
-                try { ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); }
-                catch (Exception e) { failure = e; }
-            });
-            thread.IsBackground = true;
-            thread.SetApartmentState(ApartmentState.MTA);
-            thread.Start();
-        }
-        public bool Completed { get { return thread.Join(0); } }
-        public void Check() {
-            if (Completed && failure != null) {
-                throw new InvalidOperationException("UI Automation invocation failed", failure);
-            }
-        }
-        public void Finish() {
-            if (!thread.Join(4000)) throw new TimeoutException("UI Automation invocation did not complete");
-            Check();
-        }
-    }
+
 }
 '@
 
@@ -508,24 +544,25 @@ function Settings-Values($editor) {
     $editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
 }
 
-function Click($button) {
-    $press = [EnbuDesktopSmoke+Press]::new($button)
-    $press.Finish()
-}
-
 function Click-WebView($button) {
     $window = Wait-For 'staged enbu window' { Window 'enbu' }
     [EnbuDesktopSmoke]::ClickOwnedControl($button, [IntPtr]$window.Current.NativeWindowHandle, $script:process.Id)
 }
 
-function Inside-OwnedControl($element, $owner) {
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-    for ($i = 0; $i -lt 24 -and $null -ne $element; $i++) {
-        if ($element.Current.ProcessId -ne $script:process.Id) { return $false }
-        if ([System.Windows.Automation.Automation]::Compare($element, $owner)) { return $true }
-        $element = $walker.GetParent($element)
+function Wait-PickerCommand([IntPtr]$mainHandle, [IntPtr]$dialogHandle, [int]$command, [bool]$enabled) {
+    $script:nativeCommandObservation = 'native command not yet observed'
+    try {
+        Wait-For "verified app-owned native picker command $command (enabled required: $enabled)" {
+            $reason = ''
+            $button = [EnbuDesktopSmoke]::ObservePickerCommand(
+                $mainHandle, $dialogHandle, $script:process.Id, $command, $enabled, [ref]$reason)
+            $script:nativeCommandObservation = $reason
+            if ($button -ne [IntPtr]::Zero) { $button }
+        }
+    } catch {
+        Write-Warning "Owned native picker footer: $script:nativeCommandObservation"
+        throw
     }
-    return $false
 }
 
 function Pick($label, $path) {
@@ -540,18 +577,12 @@ function Pick($label, $path) {
         throw
     }
 
-    $id = if ($path) { '1' } else { '2' } # IDOK or IDCANCEL
-    $caption = if ($path) { 'Select Folder' } else { 'Cancel' }
-    $readAction = {
-        $control = Find-Control $dialog $uia::AutomationIdProperty $id ([System.Windows.Automation.ControlType]::Button)
-        if ($null -ne $control -and $control.Current.Name -ceq $caption -and
-            (Inside-OwnedControl $control $dialog)) { $control }
-    }
+    $command = if ($path) { 1 } else { 2 } # IDOK or IDCANCEL
+    $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
+    $dialogHandle = [IntPtr]$dialog.Current.NativeWindowHandle
+    $confirmHandle = Wait-PickerCommand $mainHandle $dialogHandle $command $false
+    Write-Output "The owned native picker footer command $command was verified"
     if ($path) {
-        $confirm = Wait-For 'exact owned Select Folder footer button' $readAction
-        $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
-        $dialogHandle = [IntPtr]$dialog.Current.NativeWindowHandle
-        $confirmHandle = [IntPtr]$confirm.Current.NativeWindowHandle
         $script:nativePickerReason = 'focus not yet observed'
         try {
             Wait-For 'verified Win32 picker focus and caret' {
@@ -569,14 +600,10 @@ function Pick($label, $path) {
             $mainHandle, $dialogHandle, $confirmHandle, $script:process.Id, $path)
         Write-Output 'The native focus/caret edit acknowledged the exact fixture path'
     }
-    $action = Wait-For "enabled app-owned native $caption button" {
-        $control = & $readAction
-        if ($null -ne $control -and $control.Current.IsEnabled) { $control }
-    }
-    if ($path -and -not [System.Windows.Automation.Automation]::Compare($action, $confirm)) {
-        throw 'Select Folder action changed after exact native edit readback'
-    }
-    Click $action
+    $action = Wait-PickerCommand $mainHandle $dialogHandle $command $true
+    if ($action -ne $confirmHandle) { throw 'Native picker footer command changed before activation' }
+    [EnbuDesktopSmoke]::PressOwnedPickerCommand(
+        $mainHandle, $dialogHandle, $script:process.Id, $command, $confirmHandle)
     Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null
 }
 
