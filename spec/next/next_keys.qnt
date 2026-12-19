@@ -99,30 +99,34 @@ module next_keys_core {
     st1.with("leaf", st1.leaf.put(slot, sec))
        .with("wraps", st1.wraps.union(devicesOf(p).filter(d => active(st1, d)).map(d => (sec, -d))))
 
-  // Refresh path(slot): fresh secrets for the slot's node and the root,
-  // each wrapped to its present children's current secrets.
-  pure def refresh(st: State, slot: int): State =
-    val n = parent(slot)
-    val sib = if (n == 4) 5 else 4
-    val r1 = draw(st, st.auth)
-    val st1 = r1._1
-    val ns = r1._2
+  // A fresh secret for inner node n, wrapped to its present children's
+  // current secrets.
+  pure def refreshNode(st: State, n: int): State =
+    val r = draw(st, st.auth)
+    val st1 = r._1
+    val ns = r._2
     val kids = leavesOf(n).filter(sl => st1.slots.get(sl) != NONE).map(sl => (ns, st1.leaf.get(sl)))
     val self = if (MUTANT == 4) Set((ns, st1.node.get(n))) else Set()
-    val r2 = draw(st1, st1.auth)
-    val st2 = r2._1
-    val rs = if (MUTANT == 2) st1.node.get(6) else r2._2
-    val rootWraps = Set((rs, ns), (rs, st2.node.get(sib)))
-    st2.with("node", st2.node.put(n, ns).put(6, rs))
-       .with("wraps", st2.wraps.union(kids).union(self).union(rootWraps))
-       .with("roots", st2.roots.append(rs))
+    st1.with("node", st1.node.put(n, ns)).with("wraps", st1.wraps.union(kids).union(self))
 
-  // Everything again: every person key and every node (taint rule).
+  // A fresh root over both inner nodes' current secrets: one new
+  // generation, as one Anchor publishes one tree.
+  pure def newRoot(st: State): State =
+    val r = draw(st, st.auth)
+    val st1 = r._1
+    val rs = if (MUTANT == 2) st.node.get(6) else r._2
+    st1.with("node", st1.node.put(6, rs))
+       .with("wraps", st1.wraps.union(Set((rs, st1.node.get(4)), (rs, st1.node.get(5)))))
+       .with("roots", st1.roots.append(rs))
+
+  // Refresh path(slot): its inner node, then the root.
+  pure def refresh(st: State, slot: int): State = newRoot(refreshNode(st, parent(slot)))
+
+  // Everything again: every person key, every inner node and the root
+  // (taint rule), still one generation.
   pure def refreshAll(st: State): State =
     val st1 = SLOTS.filter(sl => st.slots.get(sl) != NONE).fold(st, (acc, sl) => newLeaf(acc, sl))
-    val st2 = refresh(st1, 0)
-    // node 5 and the root again over the new node 4
-    refresh(st2, 2)
+    newRoot(refreshNode(refreshNode(st1, 4), 5))
 
   pure def withRoots(st: State, k: int): bool = generation(st) < k
 
@@ -196,7 +200,7 @@ module next_keys_core {
   // The Authority device is replaced because it is no longer trusted: the
   // new one makes again every secret the old one made.
   action distrust: bool = all {
-    withRoots(s, MAX_GEN - 2), s.distrusted.size() == 0,
+    withRoots(s, MAX_GEN), s.distrusted.size() == 0,
     val b = if (s.auth == 91) 92 else 91
     val st1 = s.with("distrusted", s.distrusted.union(Set(s.auth))).with("auth", b)
     s' = if (MUTANT == 1) st1 else refreshAll(st1),
@@ -300,8 +304,9 @@ module next_keys_test {
   // A distrusted Authority device knows nothing current after the new one
   // made everything again.
   run distrustTest =
-    init.then(addPerson(1, 0)).then(addPerson(2, 3)).then(distrust)
-      .expect(safety and not(knowsAuth(s, 91).contains(root(s))))
+    init.then(addPerson(1, 0)).then(addPerson(2, 3))
+      .expect(generation(s) == 2).then(distrust)
+      .expect(safety and generation(s) == 3 and not(knowsAuth(s, 91).contains(root(s))))
 
   // A person who joins later cannot open earlier roots.
   run joinTest =
