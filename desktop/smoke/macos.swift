@@ -64,17 +64,20 @@ func pickerChildren(_ node: AXUIElement) -> [AXUIElement] {
     let attributes = lists.contains(role)
         ? [kAXVisibleRowsAttribute, kAXRowsAttribute, kAXChildrenAttribute]
         : [kAXChildrenAttribute]
-    for key in attributes {
-        var values: CFArray?
-        if AXUIElementCopyAttributeValues(node, key as CFString, 0, 80, &values) == .success,
-           let items = values as? [AXUIElement] {
-            children.append(contentsOf: items)
-        } else if key == kAXChildrenAttribute, let items = attr(node, key) as? [AXUIElement] {
-            // Keep the proven AXChildren route for providers without paged arrays.
-            children.append(contentsOf: items.prefix(80))
-        }
-    }
+    for key in attributes { children.append(contentsOf: pickerElements(node, key)) }
     return children
+}
+
+func pickerElements(_ node: AXUIElement, _ key: String) -> [AXUIElement] {
+    var values: CFArray?
+    if AXUIElementCopyAttributeValues(node, key as CFString, 0, 80, &values) == .success {
+        return values as? [AXUIElement] ?? []
+    }
+    // Keep the proven AXChildren route for providers without paged arrays.
+    if key == kAXChildrenAttribute, let items = attr(node, key) as? [AXUIElement] {
+        return Array(items.prefix(80))
+    }
+    return []
 }
 
 func find(_ root: AXUIElement, _ matches: (AXUIElement) -> Bool) -> AXUIElement? {
@@ -163,7 +166,8 @@ func selectionContainers(_ node: AXUIElement, _ pid: pid_t) -> [AXUIElement] {
     for _ in 0..<6 {
         guard let parent = candidate, ownerPID(parent) == pid else { break }
         let role = text(parent, [kAXRoleAttribute]).first
-        if [kAXOutlineRole, kAXTableRole, kAXListRole].contains(where: { $0 == role }) {
+        if [kAXOutlineRole, kAXTableRole, kAXListRole, kAXBrowserRole, kAXColumnRole]
+            .contains(where: { $0 == role }) {
             parents.append(parent)
         }
         candidate = elementAttribute(parent, kAXParentAttribute)
@@ -186,6 +190,52 @@ func settable(_ node: AXUIElement, _ key: String) -> Bool {
     return AXUIElementIsAttributeSettable(node, key as CFString, &allowed) == .success && allowed.boolValue
 }
 
+// An editable selection attribute on a container is not evidence that an
+// arbitrary child can be selected through it. Verify the exact item belongs
+// to the supported rows or children collection before supplying it.
+func pickerSelectionTargets(_ node: AXUIElement, _ pid: pid_t) -> [(AXUIElement, String)] {
+    var targets = [(AXUIElement, String)]()
+    for parent in selectionContainers(node, pid) {
+        for (selectedKey, members) in [
+            (kAXSelectedRowsAttribute, [kAXVisibleRowsAttribute, kAXRowsAttribute]),
+            (kAXSelectedChildrenAttribute, [kAXVisibleChildrenAttribute, kAXChildrenAttribute]),
+        ] where settable(parent, selectedKey) {
+            if members.contains(where: { key in pickerElements(parent, key).contains { CFEqual($0, node) } }) {
+                targets.append((parent, selectedKey))
+            }
+        }
+    }
+    return targets
+}
+
+func fixtureRow(_ dialog: AXUIElement, _ pid: pid_t, _ label: String, _ observed: inout Set<String>) -> AXUIElement? {
+    let nameKeys = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+    var candidate: AXUIElement?
+    _ = find(dialog, owner: pid) { leaf in
+        guard text(leaf, nameKeys).contains(label) else { return false }
+        var ancestor: AXUIElement? = leaf
+        for _ in 0..<7 {
+            guard let item = ancestor, ownerPID(item) == pid, !CFEqual(item, dialog) else { break }
+            let role = text(item, [kAXRoleAttribute]).first ?? "unknown"
+            // Keep the match inside the native collection, not on a sheet or
+            // toolbar label. The fixture's random exact name is not a sidebar
+            // Favorite; the selectable object's role is intentionally open.
+            let inFileBrowser = !selectionContainers(item, pid).isEmpty
+            let direct = inFileBrowser && settable(item, kAXSelectedAttribute)
+            let pick = inFileBrowser && actions(item).contains(kAXPickAction)
+            let viaContainer = inFileBrowser && !pickerSelectionTargets(item, pid).isEmpty
+            observed.insert("\(role):browser=\(inFileBrowser):selected=\(direct):pick=\(pick):container=\(viaContainer)")
+            if direct || pick || viaContainer || (inFileBrowser && selected(item, pid)) {
+                candidate = item
+                return true
+            }
+            ancestor = elementAttribute(item, kAXParentAttribute)
+        }
+        return false
+    }
+    return candidate
+}
+
 func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool = false) throws {
     guard ownerPID(node) == pid else { throw Failure("\(stage): wrong selection owner") }
     let offered = actions(node)
@@ -200,11 +250,15 @@ func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool
        AXUIElementSetAttributeValue(node, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success {
         return
     }
-    for parent in selectionContainers(node, pid) {
-        for key in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] where settable(parent, key) {
-            if AXUIElementSetAttributeValue(parent, key as CFString, [node] as NSArray) == .success {
-                return
+    if sidebar {
+        for parent in selectionContainers(node, pid) {
+            for key in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] where settable(parent, key) {
+                if AXUIElementSetAttributeValue(parent, key as CFString, [node] as NSArray) == .success { return }
             }
+        }
+    } else {
+        for (parent, key) in pickerSelectionTargets(node, pid) {
+            if AXUIElementSetAttributeValue(parent, key as CFString, [node] as NSArray) == .success { return }
         }
     }
     if offered.contains(kAXPickAction),
@@ -219,8 +273,9 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
         let fixture = path.lastPathComponent
         var downloadsSelected = false
         var downloadsLocation = false
+        var selectionCapabilities = Set<String>()
         do {
-            let initialTarget = row(openPanel, pid, fixture)
+            let initialTarget = fixtureRow(openPanel, pid, fixture, &selectionCapabilities)
             if initialTarget == nil {
                 let downloads = try wait("owned Downloads sidebar row") { row(openPanel, pid, "Downloads", sidebar: true) }
                 try selectRow(downloads, pid, "navigate to Downloads", sidebar: true)
@@ -243,7 +298,7 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
                             matches($0, [kAXPopUpButtonRole, kAXMenuButtonRole], ["Downloads"])
                         } != nil
                     }
-                    return row(dialog, pid, fixture)
+                    return fixtureRow(dialog, pid, fixture, &selectionCapabilities)
                 }
             }
             // An exact UUID fixture exists only in the runner's Downloads.
@@ -276,6 +331,7 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
             output("Native Downloads diagnostic: sidebarSelected=\(downloadsSelected) " +
                    "locationPopup=\(downloadsLocation) exactFixtureText=\(exactFixtureText) " +
                    "app-owned roles \(roles.sorted().prefix(20).joined(separator: ","))")
+            output("Exact fixture accessibility: \(selectionCapabilities.sorted().prefix(18).joined(separator: ","))")
             throw error
         }
     } else {

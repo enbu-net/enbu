@@ -365,36 +365,56 @@ function Click-WebView($button) {
     [EnbuDesktopSmoke]::ClickOwnedControl($button, [IntPtr]$window.Current.NativeWindowHandle, $script:process.Id)
 }
 
-function Picker-Item($dialog, $name, [switch]$Navigation) {
-    $ct = [System.Windows.Automation.ControlType]
-    $candidates = @()
-    $filter = Condition $uia::NameProperty $name
-    foreach ($item in $dialog.FindAll($scope::Descendants, $filter)) {
-        $current = $item.Current
-        if ($current.IsOffscreen -or $current.ProcessId -ne $script:process.Id) { continue }
-        if ($Navigation) {
-            if ($current.ControlType -ne $ct::TreeItem) { continue }
-        } elseif ($current.ControlType -ne $ct::ListItem -and $current.ControlType -ne $ct::DataItem) {
-            continue
-        }
-        $candidates += $item
-    }
-    if ($candidates.Count -gt 1) { throw 'Native picker item is ambiguous' }
-    if ($candidates.Count -eq 1) { return $candidates[0] }
-}
-
-function Picker-Selected($dialog, $name) {
-    $item = Picker-Item $dialog $name
-    if ($null -eq $item) { return $false }
-    $selection = $null
-    if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
-        return $selection.Current.IsSelected
+function Inside-OwnedControl($element, $owner) {
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    for ($i = 0; $i -lt 24 -and $null -ne $element; $i++) {
+        if ($element.Current.ProcessId -ne $script:process.Id) { return $false }
+        if ([System.Windows.Automation.Automation]::Compare($element, $owner)) { return $true }
+        $element = $walker.GetParent($element)
     }
     return $false
 }
 
-function Click-PickerItem($item, $dialog) {
-    [EnbuDesktopSmoke]::ClickOwnedControl($item, [IntPtr]$dialog.Current.NativeWindowHandle, $script:process.Id)
+function Is-FolderLabel($element, $dialog) {
+    if ($null -eq $element -or -not (Inside-OwnedControl $element $dialog)) { return $false }
+    ([string]$element.Current.Name).Trim().TrimEnd(':') -ceq 'Folder'
+}
+
+function Is-BesideFolderLabel($editor, $dialog) {
+    # Some common-item dialog providers don't expose LabeledBy. Use only the
+    # verified same native control group and the exact visible left-hand label,
+    # never an unrelated Edit in the dialog (e.g. Search Documents).
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    foreach ($name in @('Folder:', 'Folder')) {
+        $label = Find-Control $dialog $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Text)
+        if (-not (Is-FolderLabel $label $dialog)) { continue }
+        $group = $walker.GetParent($label)
+        if ($null -eq $group -or -not (Inside-OwnedControl $group $dialog) -or
+            -not (Inside-OwnedControl $editor $group)) { continue }
+        $caption = $label.Current.BoundingRectangle
+        $field = $editor.Current.BoundingRectangle
+        if ($caption.IsEmpty -or $field.IsEmpty) { continue }
+        $centerY = $caption.Top + ($caption.Height / 2)
+        $gap = $field.Left - $caption.Right
+        if ($gap -ge -2 -and $gap -le 30 -and $centerY -ge $field.Top -and $centerY -le $field.Bottom) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Focused-FolderEditor($dialog) {
+    $editor = $uia::FocusedElement
+    if ($null -eq $editor -or -not (Inside-OwnedControl $editor $dialog)) { return }
+    $current = $editor.Current
+    if ($current.IsOffscreen -or -not $current.IsEnabled -or -not $current.HasKeyboardFocus -or
+        $current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { return }
+    if (-not (Is-FolderLabel $current.LabeledBy $dialog) -and -not (Is-BesideFolderLabel $editor $dialog)) { return }
+    $value = $null
+    if ($editor.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
+        -not $value.Current.IsReadOnly) {
+        return $value
+    }
 }
 
 function Pick($label, $path) {
@@ -408,21 +428,31 @@ function Pick($label, $path) {
         throw
     }
     if ($path) {
-        $name = Split-Path -Leaf $path
-        if ($null -eq (Picker-Item $dialog $name)) {
-            $navigation = Wait-For 'owned Downloads tree item' { Picker-Item $dialog 'Downloads' -Navigation }
-            Click-PickerItem $navigation $dialog
+        try {
+            $value = Wait-For 'focused writable Folder: edit in owned native picker' { Focused-FolderEditor $dialog }
+        } catch {
+            $focused = $uia::FocusedElement
+            if ($null -ne $focused -and (Inside-OwnedControl $focused $dialog)) {
+                $info = $focused.Current
+                Write-Warning "Owned picker focus: type=$($info.ControlType.ProgrammaticName), id=$($info.AutomationId), hasFolderLabel=$(Is-FolderLabel $info.LabeledBy $dialog)"
+            } else {
+                Write-Warning 'No app-owned control has native picker focus'
+            }
+            throw
         }
-        $item = Wait-For 'owned test folder row in Downloads' { Picker-Item $dialog $name }
-        Click-PickerItem $item $dialog
-        Wait-For 'native selected folder acknowledged' { Picker-Selected $dialog $name } | Out-Null
-        $id = '1' # IDOK: confirm after the OS reports the requested row selected.
+        $value.SetValue($path)
+        Wait-For 'native Folder: field readback equals the exact fixture path' { $value.Current.Value -ceq $path } | Out-Null
+        Write-Output 'The owned native Folder: field acknowledged the fixture path'
+        $id = '1' # IDOK
+        $caption = 'Select Folder'
     } else {
-        $id = '2' # IDCANCEL: leave the real native picker without a selection.
+        $id = '2' # IDCANCEL
+        $caption = 'Cancel'
     }
-    $action = Wait-For "enabled native dialog button $id" {
+    $action = Wait-For "enabled app-owned native $caption button" {
         $control = Find-Control $dialog $uia::AutomationIdProperty $id ([System.Windows.Automation.ControlType]::Button)
-        if ($null -ne $control -and $control.Current.IsEnabled) { $control }
+        if ($null -ne $control -and $control.Current.IsEnabled -and
+            $control.Current.Name -ceq $caption -and (Inside-OwnedControl $control $dialog)) { $control }
     }
     Click $action
     Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null

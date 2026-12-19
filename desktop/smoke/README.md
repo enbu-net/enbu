@@ -17,9 +17,9 @@ failure diagnostics, not assertions.
   a Settings edit that persists through restart. It requires the WebView2
   runtime and a disposable GitHub-hosted session. WebView buttons receive a
   pointer click only after the foreground window, UIA hit, and native hit
-  agree on the staged enbu control. The test selects uniquely named
-  fixture folders through the owned native dialog's Downloads navigation and
-  requires native selection state before confirming. CI stages the production
+  agree on the staged enbu control. The owned native dialog's focused
+  Folder field must be labelled, writable, and report the exact fixture path
+  before the test uses its Select Folder control. CI stages the production
   executable like an extracted portable zip; it does not test release download
   or an installer.
 - **macOS arm64:** run
