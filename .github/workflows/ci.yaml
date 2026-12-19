@@ -256,7 +256,42 @@ jobs:
           temp=$(cygpath -u "$RUNNER_TEMP")
           scratch=$(mktemp -d "$temp/enbu-close-bin.XXXXXX")
           details="$temp/${scratch##*/}-diagnostics"
-          trap 'rm -rf -- "$scratch" "$details"' EXIT
+          cleanup_fixture() {
+            local delay attempt=0 first_error='' error='' code=1
+            # The app is gone, but WebView2 can still finish its profile writes.
+            # Retry only the two disposable paths created for this proof.
+            for delay in 0 0.2 0.4 0.8 1.6 2; do
+              attempt=$((attempt + 1))
+              if [ "$delay" != 0 ]; then sleep "$delay"; fi
+              if error=$(rm -rf -- "$scratch" "$details" 2>&1); then
+                if [ ! -e "$scratch" ] && [ ! -L "$scratch" ] && [ ! -e "$details" ] && [ ! -L "$details" ]; then
+                  if [ "$attempt" -gt 1 ]; then
+                    printf 'Removed the disposable fixture paths on attempt %s. First error: %s\n' "$attempt" "$first_error"
+                  fi
+                  return 0
+                fi
+                error='A disposable path remained after rm reported success.'
+                code=1
+              else
+                code=$?
+                if [ -z "$error" ]; then error="rm exited $code"; fi
+              fi
+              if [ -z "$first_error" ]; then first_error="$error"; fi
+            done
+            printf 'Native fixture cleanup failed after %s attempts.\nFirst: %s\nLast: %s\n' \
+              "$attempt" "$first_error" "$error" >&2
+            return "$code"
+          }
+          finish_proof() {
+            local proof_status=$? cleanup_status=0
+            trap - EXIT
+            cleanup_fixture || cleanup_status=$?
+            if [ "$proof_status" -ne 0 ]; then exit "$proof_status"; fi
+            if [ "$cleanup_status" -ne 0 ]; then exit "$cleanup_status"; fi
+            printf 'Native unsaved close: **PASS** (%s s total; helper build %s s, CLI build %s s).\n' \
+              "$SECONDS" "$helper_built" "$((built - helper_built))" >> "$GITHUB_STEP_SUMMARY"
+          }
+          trap finish_proof EXIT
           fixture=$(cygpath -w "$scratch/loopbackoci.exe")
           cli=$(cygpath -w "$scratch/enbu.exe")
           app=$(cygpath -w "$temp/enbu-gui-stage/enbu-desktop.exe")
@@ -267,8 +302,6 @@ jobs:
           built=$SECONDS
           MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
             -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture" -UnsavedCloseCLI "$cli"
-          printf 'Native unsaved close: **PASS** (%s s total; helper build %s s, CLI build %s s).\n' \
-            "$SECONDS" "$helper_built" "$((built - helper_built))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep a native UI failure screenshot
         if: failure() && steps.windows-smoke.outcome == 'failure'
