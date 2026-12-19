@@ -157,8 +157,30 @@ shallower, but the path index fetches the whole path in one round trip at
 any depth, so depth costs only HPKE opens (well under a millisecond each).
 A blank (vacated) node is replaced by its children in its parent's seals,
 which grows with the arity. rLKH's bound improves with arity but stays
-polynomial at depth 5. Hence 4. The end-to-end benchmark measures 2, 4, 8
-and 16 before this is fixed.
+polynomial at depth 5. Hence 4.
+
+Measured 2026-12-19 (Go 1.27.5 `crypto/hpke`, X-Wing + HKDF-SHA384 +
+AES-256-GCM, one core of a 4-core cloud VM, `GOEXPERIMENT=runtimesecret`):
+node key from its seed 0.13 ms, one seal 0.17 ms, one open 0.13 ms; a
+seal is 1,168 B and a node public key 1,216 B, so a node record is
+`arity × 1,168 + 1,216` B. Per removal, the Authority makes depth node
+keys and `arity × depth` seals and writes depth node records; a member
+downloads the same records (a node carries all its children's seals) and
+does depth opens and depth key derivations:
+
+| Arity | Node record | 1,000 people: Authority CPU / member CPU / bytes | 10,000 people: Authority CPU / member CPU / bytes | Full refresh at 1,000 (distrust) |
+| ---: | ---: | --- | --- | --- |
+| 2 | 3.5 KB | 4.7 ms / 2.6 ms / 35 KB | 6.5 ms / 3.7 ms / 49 KB | 999 nodes: 0.47 s, 3.4 MB |
+| 4 | 5.8 KB | 4.0 ms / 1.3 ms / 29 KB | 5.6 ms / 1.8 ms / 40 KB | 333 nodes: 0.27 s, 1.9 MB |
+| 8 | 10.3 KB | 5.9 ms / 1.1 ms / 41 KB | 7.3 ms / 1.3 ms / 52 KB | 143 nodes: 0.21 s, 1.5 MB |
+| 16 | 19.4 KB | 8.4 ms / 0.8 ms / 58 KB | 11.2 ms / 1.1 ms / 78 KB | 67 nodes: 0.19 s, 1.3 MB |
+
+CPU is milliseconds at every arity, so bytes per change decide: 4 is the
+smallest at 1,000 and 10,000 people (binary ties only at 10). 16 halves
+the member's CPU but doubles every change's bytes; the rare full refresh
+favours larger arities by less than the everyday changes cost them.
+Request counts and round trips do not depend on the arity (path index).
+The 4-ary choice stands.
 
 ## Operations
 
