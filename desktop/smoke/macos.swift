@@ -720,6 +720,38 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
             text(input, [kAXValueAttribute]).contains(value) ? true : nil
         }
     }
+    func fillStorage(_ url: String) throws {
+        let input = try wait("Storage field in the owned setup window") { field("Storage") }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              AXUIElementSetAttributeValue(input, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
+            throw Failure("could not focus Storage in the frontmost owned setup window")
+        }
+        _ = try wait("native focus on the exact owned Storage field") { () -> Bool? in
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let fresh = field("Storage"), CFEqual(fresh, input),
+                  let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+                  ownerPID(focused) == pid, CFEqual(focused, fresh) else { return nil }
+            return true
+        }
+        var writable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(input, kAXValueAttribute as CFString, &writable) == .success,
+              writable.boolValue,
+              AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, url as CFString) == .success else {
+            throw Failure("the exact focused Storage field did not accept the edit")
+        }
+        // A fresh read of the owned control and the renderer's enabled Create
+        // action distinguish a committed edit from a setter acknowledgement.
+        _ = try wait("renderer-acknowledged exact Storage and enabled Create workspace") { () -> Bool? in
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let fresh = field("Storage"),
+                  let current = text(fresh, [kAXValueAttribute]).first, current.utf8.elementsEqual(url.utf8),
+                  content({
+                      matches($0, [kAXButtonRole], ["Create workspace"]) &&
+                          attr($0, kAXEnabledAttribute) as? Bool == true
+                  }) != nil else { return nil }
+            return true
+        }
+    }
     func present(_ words: String) -> Bool {
         content { matches($0, [kAXStaticTextRole], [words]) } != nil
     }
@@ -762,7 +794,7 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
         throw error
     }
     try press(button("Continue"), "select isolated workspace")
-    try fill("Storage", storage)
+    try fillStorage(storage)
     try press(button("Create workspace"), "initialize workspace with normal keyring identity")
     _ = try wait("normal local workspace track form") { field("Path in the repository") }
     let descriptor = workspace.appendingPathComponent("enbu.artifact.json")

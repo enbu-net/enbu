@@ -795,6 +795,39 @@ function Set-CloseProofField($name, $value, [switch]$Focus) {
     } | Out-Null
 }
 
+function Set-CloseProofStorage([string]$url) {
+    $label = $messages.init_storage
+    $creation = $messages.artifact_init
+    $window = Wait-For 'owned setup window' { Window 'enbu' }
+    $hwnd = [IntPtr]$window.Current.NativeWindowHandle
+    $field = Wait-For 'Storage field in the owned setup window' {
+        Find-Control $window $uia::NameProperty $label ([System.Windows.Automation.ControlType]::Edit)
+    } 5
+    if (-not [EnbuDesktopSmoke]::IsForegroundWindow($hwnd)) {
+        throw 'The owned setup window is not foreground before focusing Storage'
+    }
+    $field.SetFocus()
+    $input = Wait-For 'native focus on the exact owned Storage field' {
+        $fresh = Find-Control $window $uia::NameProperty $label ([System.Windows.Automation.ControlType]::Edit)
+        $focused = $uia::FocusedElement
+        if ($null -ne $fresh -and $null -ne $focused -and [EnbuDesktopSmoke]::IsForegroundWindow($hwnd) -and
+            [System.Windows.Automation.Automation]::Compare($fresh, $field) -and
+            [System.Windows.Automation.Automation]::Compare($focused, $fresh)) { $fresh }
+    } 5
+    $values = Settings-Values $input
+    if ($values.Current.IsReadOnly) { throw 'Owned Storage field is read-only' }
+    $values.SetValue($url)
+    # The renderer must accept the value, not just the original UIA wrapper.
+    # Create is disabled while the controlled React value is empty.
+    Wait-For 'renderer-acknowledged exact Storage and enabled Create workspace' {
+        $fresh = Find-Control $window $uia::NameProperty $label ([System.Windows.Automation.ControlType]::Edit)
+        $submit = Find-Control $window $uia::NameProperty $creation ([System.Windows.Automation.ControlType]::Button)
+        $null -ne $fresh -and $null -ne $submit -and $submit.Current.IsEnabled -and
+            [EnbuDesktopSmoke]::IsForegroundWindow($hwnd) -and
+            [string]::Equals((Settings-Values $fresh).Current.Value, $url, [StringComparison]::Ordinal)
+    } 5 | Out-Null
+}
+
 function Submit-CloseProof($label, $seconds = 10) {
     Click-WebView (Wait-For "enabled application action $label" {
         $button = Button $label
@@ -896,7 +929,7 @@ function Invoke-UnsavedCloseProof {
         Submit-CloseProof $messages.welcome_enterPath
         Set-CloseProofField $messages.repo_pathLabel $workspace
         Submit-CloseProof $messages.repo_continue
-        Set-CloseProofField $messages.init_storage $url
+        Set-CloseProofStorage $url
         Submit-CloseProof $messages.artifact_init
         Wait-For 'admitted local workspace track form' { Close-ProofEdit $messages.artifact_path } 12 | Out-Null
         $location = Get-Content -LiteralPath (Join-Path $workspace enbu.artifact.json) -Encoding UTF8 -Raw | ConvertFrom-Json
