@@ -64,7 +64,7 @@ function DotenvEditor({
   const host = useHost();
   const state = useDotenvEditor(row, scope, load, save, () => void guard.toggle(false));
   const error = state.error ?? guard.error;
-  const close = () => void state.close();
+  const close = () => (guard.busy ? undefined : void state.close());
   const [confirm, setConfirm] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   return (
@@ -72,6 +72,7 @@ function DotenvEditor({
       labelledBy={title}
       describedBy={desc}
       dismissible={!state.dirty && !state.saving}
+      deferDismiss
       wide
       onClose={close}
     >

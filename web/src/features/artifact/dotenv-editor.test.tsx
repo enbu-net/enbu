@@ -4,9 +4,11 @@ import { createAppError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { m } from "../../paraglide/messages";
 import {
+  clickBackdrop,
   container,
   labelledInput,
   openDialog,
+  pressEscape,
   queryButton,
   renderAndSettle,
   setupDom,
@@ -100,33 +102,45 @@ it("masks values until asked, then edits, adds and removes in one local save", a
   expect(openDialog()).toBeNull();
 });
 
-it("keeps the saved result visible when Done cannot close the editor", async () => {
-  const mock = vi.mocked(backend);
-  mock.GetArtifacts.mockResolvedValue(view);
-  mock.ReadArtifactDotenv.mockResolvedValue({
-    revision: "reviewed",
-    entries: [{ key: "COLOR", value: "blue" }],
-  });
-  mock.SaveArtifactDotenv.mockResolvedValueOnce({ path: ".enbu-dotenv-test" });
-  await renderAndSettle(<Artifacts path="/example" selection="selected" />);
-  await click(m.dotenv_edit());
-  await click(m.dotenv_showValue({ number: 1 }));
-  setValue(1, "red");
-  await click(m.dotenv_save());
+it.each([
+  ["Done", () => click(m.dotenv_done())],
+  ["Escape", async () => act(() => pressEscape())],
+  ["backdrop", async () => act(() => clickBackdrop())],
+  ["already closed by the browser", async () => act(() => defined(openDialog()).close())],
+] as const)(
+  "keeps the saved result visible when %s cannot close the editor",
+  async (trigger, dismiss) => {
+    const mock = vi.mocked(backend);
+    mock.GetArtifacts.mockResolvedValue(view);
+    mock.ReadArtifactDotenv.mockResolvedValue({
+      revision: "reviewed",
+      entries: [{ key: "COLOR", value: "blue" }],
+    });
+    mock.SaveArtifactDotenv.mockResolvedValueOnce({ path: ".enbu-dotenv-test" });
+    await renderAndSettle(<Artifacts path="/example" selection="selected" />);
+    await click(m.dotenv_edit());
+    await click(m.dotenv_showValue({ number: 1 }));
+    setValue(1, "red");
+    await click(m.dotenv_save());
 
-  mock.SetDotenvEditorOpen.mockRejectedValueOnce(createAppError("unavailable"));
-  await click(m.dotenv_done());
+    const dialog = defined(openDialog());
+    const nativeClose = vi.spyOn(dialog, "close");
+    mock.SetDotenvEditorOpen.mockRejectedValueOnce(createAppError("unavailable"));
+    await dismiss();
+    await settle();
 
-  const dialog = defined(openDialog());
-  expect(dialog.textContent).toContain(m.error_unavailable());
-  expect(dialog.textContent).toContain(m.dotenv_copyWritten({ path: ".enbu-dotenv-test" }));
-  expect(defined(queryButton(m.dotenv_done())).disabled).toBe(false);
-  await click(m.dotenv_done());
-  expect(openDialog()).toBeNull();
-  expect(mock.SetDotenvEditorOpen.mock.calls).toEqual([[true], [false], [false]]);
-  expect(mock.SaveArtifactDotenv).toHaveBeenCalledOnce();
-  expect(mock.PushArtifacts).not.toHaveBeenCalled();
-});
+    expect(nativeClose).toHaveBeenCalledTimes(trigger === "already closed by the browser" ? 1 : 0);
+    expect(openDialog()).toBe(dialog);
+    expect(dialog.textContent).toContain(m.error_unavailable());
+    expect(dialog.textContent).toContain(m.dotenv_copyWritten({ path: ".enbu-dotenv-test" }));
+    expect(defined(queryButton(m.dotenv_done())).disabled).toBe(false);
+    await click(m.dotenv_done());
+    expect(openDialog()).toBeNull();
+    expect(mock.SetDotenvEditorOpen.mock.calls).toEqual([[true], [false], [false]]);
+    expect(mock.SaveArtifactDotenv).toHaveBeenCalledOnce();
+    expect(mock.PushArtifacts).not.toHaveBeenCalled();
+  },
+);
 
 it("does not lose drafts when save fails, and requires confirmation on close", async () => {
   vi.mocked(backend.GetArtifacts).mockResolvedValue(view);
