@@ -47,6 +47,11 @@ module next_authority {
     // Ghost: the Grants each device followed an Anchor of, with the Root
     // it pinned then.
     followed: int -> Set[{ grant: int, root: int }],
+    // Ghost: the rights each device saw removed, kept apart from
+    // `revoked` and computed by its own rules (oracleMove) straight from
+    // the README, so `revocation` does not check the protocol's
+    // bookkeeping against itself.
+    gone: int -> Set[int],
     // The Authority's durable issuing state and an older copy of it.
     issued: int -> int,
     backup: int -> int,
@@ -103,6 +108,7 @@ module next_authority {
     removedSeen: DEVICES.mapBy(_ => Set()),
     adopted: DEVICES.mapBy(_ => Set()),
     followed: DEVICES.mapBy(_ => Set()),
+    gone: DEVICES.mapBy(_ => Set()),
     issued: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     backup: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     topTerm: DEVICES.mapBy(d => if (d == 1) 1 else 0),
@@ -153,6 +159,9 @@ module next_authority {
     signing != Set(), signing.subseteq(st.roots.get(r).signers),
     signing.size() >= st.roots.get(r).threshold,
   }
+  // Device keys alone (no Recovery Code) can meet the threshold.
+  pure def adminsCanAct(signers: Set[int], threshold: int): bool =
+    threshold >= 1 and signers.exclude(CODES).size() >= threshold
   // Signatures that vouch for nothing more than a Recovery Code.
   pure def recoveryOnly(signing: Set[int]): bool = signing.subseteq(CODES)
   pure def usable(st: State, k: int): bool = not(st.lost.contains(k)) and not(st.stolen.contains(k))
@@ -184,6 +193,9 @@ module next_authority {
         CODES.contains(k) or honest(s, k) and s.rootPin.get(k) == r),
       meets(s, r, oldSigning), newSigning.subseteq(signers), newSigning.size() >= threshold,
       not(signers.contains(THIEF)),
+      // Never zero admins: device keys alone meet the new threshold, so the
+      // workspace never depends on the Recovery Code to act.
+      adminsCanAct(signers, threshold),
       newRoot(r, signers, threshold, oldSigning, newSigning,
               if (carry and active(s, op, g)) Set(g) else Set(), false),
     }
@@ -208,9 +220,12 @@ module next_authority {
   }
 
   // A Root update verifies only with signatures that meet the previous
-  // Root's threshold and its own.
+  // Root's threshold and its own, and only if device keys alone meet its
+  // threshold (never zero admins): a device refuses any other Root, even
+  // after review, whoever signed it.
   pure def rootValid(st: State, r: int): bool = and {
     meets(st, st.roots.get(r).prev, st.roots.get(r).oldSigning), meets(st, r, st.roots.get(r).newSigning),
+    adminsCanAct(st.roots.get(r).signers, st.roots.get(r).threshold),
   }
   pure def chainValid(st: State, r: int): bool = rootChain(st, r).forall(x => x == 0 or rootValid(st, x))
 
@@ -466,6 +481,34 @@ module next_authority {
     ancestors(st, x).fold(x, (f, y) =>
       if (anchor(st, y).grant == anchor(st, x).grant and anchor(st, y).seq == 0) y else f)
 
+  // Ghost oracle (README, Revocation): on a path every Anchor counts, a
+  // member missing from one is gone and one an Anchor adds back returns.
+  // `held` are rights that additions on this path may not bring back.
+  pure def oraclePath(st: State, gone: Set[int], held: Set[int], from: int, path: List[int]): Set[int] =
+    path.foldl({ at: from, gone: gone }, (acc, b) => {
+      at: b,
+      gone: acc.gone
+        .union(anchor(st, acc.at).members.exclude(anchor(st, b).members))
+        .exclude(anchor(st, b).members.exclude(anchor(st, acc.at).members).exclude(held)),
+    }).gone
+
+  // Ghost oracle: the device moves its pin to x. Without a path, everyone
+  // the pin listed and the new first Anchor does not is gone; only the
+  // emergency policy brings anyone back, never additions on the way; once
+  // pinned, later additions count as usual.
+  pure def oracleMove(st: State, d: int, x: int): Set[int] = {
+    val p = st.pin.get(d)
+    val g = st.gone.get(d)
+    if (ancestors(st, x).contains(p)) oraclePath(st, g, Set(), p, chain(st, p, x))
+    else {
+      val f = firstOf(st, x)
+      val gr = grantOf(st, f)
+      val dropped = g.union(anchor(st, p).members.exclude(anchor(st, f).members))
+      val held = if (gr.base == EMERGENCY) dropped.exclude(gr.policy) else dropped
+      oraclePath(st, held, held, f, chain(st, f, x))
+    }
+  }
+
   // What a device counts as revoked after moving its pin to x. Along a
   // path from its pin every step counts. Without one (a jump to a term
   // whose base skips the pin, or an emergency term) everyone the pin
@@ -493,6 +536,7 @@ module next_authority {
     val fresh = g != anchor(s, s.pin.get(d)).grant
     s' = withSeen(s, Set(d), g)
           .with("revoked", s.revoked.set(d, nextRevoked(s, d, x))).with("pin", s.pin.set(d, x))
+          .with("gone", s.gone.set(d, oracleMove(s, d, x)))
           .with("halted", s.halted.set(d, unhalt(s, d, x)))
           .with("adopted", s.adopted.setBy(d, a =>
             if (fresh) a.union(Set({ grant: g, removed: s.removedSeen.get(d), root: s.rootPin.get(d) })) else a))
@@ -515,6 +559,7 @@ module next_authority {
       anchor(s, x).members.intersect(rev) == Set(), wellRights(anchor(s, x).members),
       s' = withSeen(s, Set(d), anchor(s, x).grant)
             .with("revoked", s.revoked.set(d, rev)).with("pin", s.pin.set(d, x))
+            .with("gone", s.gone.set(d, oracleMove(s, d, x)))
             .with("reviewed", s.reviewed.setBy(d, r => r.union(newGrants(s, s.pin.get(d), x))))
             .with("followed", s.followed.setBy(d, f => f.union(Set({ grant: anchor(s, x).grant, root: s.rootPin.get(d) }))))
             .with("halted", s.halted.set(d, unhalt(s, d, x))),
@@ -574,7 +619,7 @@ module next_authority {
     nondet added = Set(Set(), Set(31), Set(32), Set(41), Set(42), full(Set(4))).oneOf()
     nondet signing = Set(Set(1), Set(2), Set(RECOVERY), Set(1, 2), Set(2, NEW_RECOVERY), Set(NEW_RECOVERY)).oneOf()
     nondet newSigning = Set(Set(1), Set(2), Set(RECOVERY), Set(NEW_RECOVERY), Set(THIEF)).oneOf()
-    nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF)).oneOf()
+    nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF), Set(RECOVERY, NEW_RECOVERY)).oneOf()
     nondet threshold = Set(1, 2).oneOf()
     nondet policy = Set(Set(1, 2), Set(1, 2, 3), Set(2, 3), Set(2, 4)).oneOf()
     nondet base = Set(EMERGENCY).union(s.anchors.keys()).oneOf()
@@ -595,8 +640,11 @@ module next_authority {
 
   // Revoked rights never come back without explicit re-approval: an
   // Authority's addition on a verified path, or a Root-approved emergency policy.
-  val revocation = DEVICES.forall(d =>
-    anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set())
+  val revocation = DEVICES.forall(d => and {
+    anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set(),
+    // Checked against the ghost, not the protocol's own `revoked`.
+    anchor(s, s.pin.get(d)).members.intersect(s.gone.get(d)) == Set(),
+  })
   // A device's current policy never lets anyone write who cannot read.
   val writersRead = DEVICES.forall(d => wellRights(anchor(s, s.pin.get(d)).members))
 
@@ -632,7 +680,17 @@ module next_authority {
       s.grants.get(f.grant).root == f.root or s.roots.get(f.root).grants.contains(f.grant))),
   }
 
-  val safety = revocation and writersRead and recoveryVisible and removedPowerless and endedStaysEnded
+  // Every Root the honest signers make keeps an admin: device keys alone
+  // meet its threshold (a thief's forged Root is outside this guarantee).
+  // No device pins one either, whoever made it (a thief included).
+  val adminsRemain = and {
+    s.roots.keys().forall(r =>
+      s.roots.get(r).forged or adminsCanAct(s.roots.get(r).signers, s.roots.get(r).threshold)),
+    DEVICES.forall(d => rootChain(s, s.rootPin.get(d)).forall(r =>
+      adminsCanAct(s.roots.get(r).signers, s.roots.get(r).threshold))),
+  }
+
+  val safety = revocation and writersRead and recoveryVisible and removedPowerless and endedStaysEnded and adminsRemain
 
   // Reachability probes: each must be violated by simulation, which shows
   // the situation it names occurs (task spec/simulate checks them).
@@ -923,4 +981,19 @@ module next_authority {
   // A thief's Anchor that lets someone write without reading is refused.
   run writeWithoutReadRefusedTest =
     init.then(steal(1)).then(stolenAnchor(0, 0, MEMBERS.exclude(Set(21)))).then(accept(2, 1)).fail()
+
+  // Never zero admins: a Root whose device keys alone cannot meet its
+  // threshold is refused, whether only codes are left or the threshold
+  // counts a code.
+  run codeOnlyRootRefusedTest =
+    init.then(updateRoot(1, Set(1), Set(RECOVERY, NEW_RECOVERY), Set(RECOVERY, NEW_RECOVERY), 1)).fail()
+  run thresholdNeedsCodeRefusedTest =
+    init.then(updateRoot(1, Set(1), Set(2, RECOVERY), Set(2, RECOVERY), 2)).fail()
+  // A thief's Root that leaves only codes is refused even after review.
+  run thiefCodeOnlyRootRefusedTest =
+    init.then(steal(RECOVERY)).then(stolenRoot(Set(RECOVERY), Set(RECOVERY), 0, Set(RECOVERY)))
+      .then(reviewRoot(2, 1)).fail()
+  run adminHandoverKeepsAdminTest =
+    init.then(updateRoot(1, Set(1), Set(2), Set(2, RECOVERY), 1)).expect(adminsRemain and safety)
+
 }

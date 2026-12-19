@@ -99,6 +99,10 @@ module next_cut {
     anchorAt(st, st.pin.get(d)).snapshot.union(st.applied.get(d).map(c => versions(st, c)).flatten())
   pure def live(st: State, d: int): Set[Version] = known(st, d).exclude(retired(st, st.applied.get(d)))
   pure def writers(st: State, d: int): Set[int] = anchorAt(st, st.pin.get(d)).writers
+  // p held write access in every Anchor from k to the device's pin: no
+  // Anchor in between removed it, even if a later one added it back.
+  pure def writerSince(st: State, d: int, p: int, k: int): bool =
+    k.to(st.pin.get(d)).forall(j => anchorAt(st, j).writers.contains(p))
   pure def horizon(st: State, d: int): int = anchorAt(st, st.pin.get(d)).horizon
   pure def idAnchor(a: int): int = if (a < 10) NONE else (a - 10) / 100
   pure def stored(st: State): Set[int] = st.inbox.exclude(st.deleted)
@@ -308,6 +312,10 @@ module next_cut {
       statusKnown(s, d, c), x.observed.forall(v => known(s, d).contains(v) or resolved(s, d, v)),
       x.anchor < s.pin.get(d), not(handled(s, d, c)),
       writers(s, d).contains(d), writers(s, d).contains(x.orig), writers(s, d).contains(x.author),
+      // A writer removed and re-added since the Commit's Anchor gets no
+      // auto-import: its re-approval does not reach back to edits it
+      // signed under the older Anchor. The author can review it.
+      writerSince(s, d, x.orig, x.anchor), writerSince(s, d, x.author, x.anchor),
       // A device does not import twice what it already holds.
       not(s.applied.get(d).union(s.outbox.get(d)).exists(i => commit(s, i).origin == c)),
       val i = s.next
@@ -381,6 +389,16 @@ module next_cut {
     s' = s.with("deleted", s.deleted.union(Set(c))),
   }
 
+  // The Authority adds a writer back (an explicit re-approval) in an
+  // administrative Anchor that covers nothing and keeps the Snapshot.
+  action readd(p: int): bool = all {
+    s.pin.get(AUTHORITY) == latest(s), s.outbox.get(AUTHORITY) == Set(), s.applied.get(AUTHORITY) == Set(),
+    DEVICES.contains(p), not(writers(s, AUTHORITY).contains(p)),
+    val a = anchorAt(s, latest(s))
+    s' = s.with("anchors", s.anchors.append({ ...a, coverage: Set(), handles: Set(), writers: a.writers.union(Set(p)) }))
+          .with("pin", s.pin.set(AUTHORITY, latest(s) + 1)).with("view", s.view.set(AUTHORITY, a.snapshot)),
+  }
+
   // Nothing happens; keeps random traces from stopping early.
   action idle = s' = s
 
@@ -403,6 +421,7 @@ module next_cut {
       idle,
       write(d, Set(a1, a2), del), create(d), forge(d, a1, origin, orig), publish(d, c), deliver(d, c),
       advance(d, k), cut(revoked, h), autoImport(d, c), autoImport(d, late), reviewWith(d, late, del), prune, discard(c),
+      readd(d),
     }
   }
 
@@ -451,7 +470,11 @@ module next_cut {
     not(0.to(anchorAt(s, latest(s)).horizon - 1).exists(k =>
       anchorAt(s, k).coverage.contains(c) or anchorAt(s, k).handles.contains(c))))
 
-  pure def currentWriter(st: State, c: int): bool = anchorAt(st, latest(st)).writers.contains(rootAuthor(st, c))
+  // p has held write access since Anchor k without a break. Writers that
+  // were removed and added back since k owe nothing for edits under k.
+  pure def writerThrough(st: State, p: int, k: int): bool =
+    k.to(latest(st)).forall(j => anchorAt(st, j).writers.contains(p))
+  pure def currentWriter(st: State, c: int): bool = writerThrough(st, rootAuthor(st, c), commit(st, c).anchor)
 
   // A deleted genuine Commit of a current writer was handled (covered, or
   // carried on by a covered import or reviewed recovery, or identical to a
@@ -479,7 +502,7 @@ module next_cut {
       else { x: commit(st, acc.x).origin, hit: acc.hit or commit(st, acc.x).origin == o }).hit
   val noStranded = s.commits.keys().forall(o =>
     o == 0 or imports(s, o) or handledTruth(s, o) or
-      not(anchorAt(s, latest(s)).writers.contains(commit(s, o).author)) or
+      not(writerThrough(s, commit(s, o).author, commit(s, o).anchor)) or
       s.commits.keys().exists(i => reaches(s, i, o) and genuine(s, i) and
         (DEVICES.exists(d => s.outbox.get(d).contains(i)) or stored(s).contains(i))))
 
@@ -496,6 +519,16 @@ module next_cut {
     }
   })
   val origTruth = s.commits.keys().forall(c => not(genuine(s, c)) or commit(s, c).orig == rootAuthor(s, c))
+
+  // A removed writer's re-approval does not reach back: an honest import
+  // republishes only a Commit whose signer and original author no Anchor
+  // removed between the Commit's Anchor and the import's.
+  val noBackdatedImport = s.commits.keys().forall(i => {
+    val y = commit(s, i)
+    val x = commit(s, y.origin)
+    not(imports(s, i)) or not(HONEST.contains(y.author)) or
+      x.anchor.to(y.anchor).forall(j => anchorAt(s, j).writers.contains(x.author) and anchorAt(s, j).writers.contains(x.orig))
+  })
 
   // A device applies only Commits made under its own Anchor.
   val epochIsolation = HONEST.forall(d =>
@@ -517,7 +550,7 @@ module next_cut {
 
   val safety = and {
     compaction, pruning, certification, noForgotten, noLoss, noStranded, noLaundering, origTruth, epochIsolation,
-    noResurrection, convergence, atomicity,
+    noResurrection, convergence, atomicity, noBackdatedImport,
   }
 
   // Reachability probes: each must be violated by simulation, which shows
@@ -796,4 +829,15 @@ module next_cut {
   run creationBehindHorizonNotImportedTest =
     init.then(create(2)).then(publish(2, 1)).then(cut(Set(), 0)).then(cut(Set(), 2)).then(advance(2, 2))
       .then(autoImport(2, 1)).fail()
+
+  // A writer removed and re-added since its Commit's Anchor: the Commit is
+  // not auto-imported, and the Authority may discard it.
+  run backdatedImportRefusedTest =
+    init.then(cut(Set(2), 0)).then(write(2, Set(1), false)).then(readd(2)).then(publish(2, 1))
+      .then(autoImport(AUTHORITY, 1)).fail()
+  // Its author, a writer again, can still settle it by review.
+  run backdatedReviewTest =
+    init.then(cut(Set(2), 0)).then(write(2, Set(1), false)).then(readd(2)).then(publish(2, 1))
+      .then(advance(2, 2)).then(reviewWith(2, 1, false)).expect(safety)
+
 }
