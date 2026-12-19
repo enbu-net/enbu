@@ -21,7 +21,6 @@ func preflight() -> String? {
         return "no logged-in foreground graphical session"
     }
     guard AXIsProcessTrusted() else { return "this driver lacks Accessibility trust" }
-    guard CGPreflightPostEventAccess() else { return "this driver lacks permission to post app-targeted key events" }
     return nil
 }
 
@@ -50,24 +49,6 @@ func elementAttribute(_ node: AXUIElement, _ key: String) -> AXUIElement? {
 func ownerPID(_ node: AXUIElement) -> pid_t? {
     var pid: pid_t = 0
     return AXUIElementGetPid(node, &pid) == .success ? pid : nil
-}
-
-func isPathEdit(_ node: AXUIElement) -> Bool {
-    text(node, [kAXRoleAttribute]).contains { $0 == kAXTextFieldRole || $0 == kAXComboBoxRole }
-}
-
-func inNativePicker(_ node: AXUIElement, _ originalPanel: AXUIElement) -> Bool {
-    var parent = elementAttribute(node, kAXParentAttribute)
-    for _ in 0..<12 {
-        guard let current = parent else { return false }
-        let role = text(current, [kAXRoleAttribute]).first
-        if role == "AXWebArea" { return false }
-        if CFEqual(current, originalPanel) || role == kAXSheetRole { return true }
-        if role == kAXWindowRole &&
-            text(current, [kAXTitleAttribute]).contains("Go to Folder") { return true }
-        parent = elementAttribute(current, kAXParentAttribute)
-    }
-    return false
 }
 
 func text(_ node: AXUIElement, _ keys: [String]) -> [String] {
@@ -102,20 +83,6 @@ func press(_ node: AXUIElement, _ stage: String) throws {
     guard result == .success else { throw Failure("\(stage): accessibility press \(result.rawValue)") }
 }
 
-func key(_ pid: pid_t, _ key: CGKeyCode, flags: CGEventFlags = []) throws {
-    // Used only for native NSOpenPanel's Go to Folder shortcut. Never post
-    // to the session or other processes, and never use the system clipboard.
-    guard kill(pid, 0) == 0,
-          let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
-          let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else {
-        throw Failure("could not construct key input for enbu")
-    }
-    down.flags = flags
-    up.flags = flags
-    down.postToPid(pid)
-    up.postToPid(pid)
-}
-
 func panel(_ ax: AXUIElement) -> AXUIElement? {
     find(ax) { node in
         let roles = text(node, [kAXRoleAttribute])
@@ -135,68 +102,126 @@ func heading(_ ax: AXUIElement, _ name: String) -> Bool {
     find(ax) { matches($0, ["AXHeading"], [name]) } != nil
 }
 
-func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) throws {
-    try press(element(ax, [kAXButtonRole], labels), "open native folder picker")
-    let openPanel = try wait("native folder picker") { panel(ax) }
-    if let path {
-        var alreadyPresent = [AXUIElement]()
-        _ = find(openPanel) { node in
-            if isPathEdit(node) { alreadyPresent.append(node) }
+func actions(_ node: AXUIElement) -> [String] {
+    var names: CFArray?
+    guard AXUIElementCopyActionNames(node, &names) == .success else { return [] }
+    return (names as? [String]) ?? []
+}
+
+func row(_ dialog: AXUIElement, _ pid: pid_t, _ label: String, sidebar: Bool = false) -> AXUIElement? {
+    // NSOpenPanel uses outline/table rows or icon/list items depending on its
+    // view. Find the exact fixture, never a substring of an unrelated entry.
+    let roles = [kAXRowRole, kAXCellRole, "AXIcon", "AXListItem"]
+    let nameAttributes = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+    return find(dialog) { node in
+        guard ownerPID(node) == pid,
+              text(node, [kAXRoleAttribute]).contains(where: { roles.contains($0) }) else {
             return false
         }
-        if let originalFocus = elementAttribute(ax, kAXFocusedUIElementAttribute) {
-            alreadyPresent.append(originalFocus)
+        if sidebar && !selectionContainers(node, pid).contains(where: {
+            text($0, [kAXRoleAttribute]).contains(kAXOutlineRole)
+        }) { return false }
+        if text(node, nameAttributes).contains(label) { return true }
+        return find(node) { child in
+            ownerPID(child) == pid &&
+                matches(child, [kAXStaticTextRole, kAXTextFieldRole], [label])
+        } != nil
+    }
+}
+
+func selectionContainers(_ node: AXUIElement, _ pid: pid_t) -> [AXUIElement] {
+    var parents = [AXUIElement]()
+    var candidate = elementAttribute(node, kAXParentAttribute)
+    for _ in 0..<6 {
+        guard let parent = candidate, ownerPID(parent) == pid else { break }
+        let role = text(parent, [kAXRoleAttribute]).first
+        if [kAXOutlineRole, kAXTableRole, kAXListRole].contains(where: { $0 == role }) {
+            parents.append(parent)
         }
-        try key(pid, 5, flags: [.maskCommand, .maskShift]) // ANSI G
-        let field: AXUIElement
-        do {
-            field = try wait("Go to Folder path input") {
-                // The new native sheet may be part of the app’s focus tree but
-                // not of the original NSOpenPanel subtree. Refuse an existing
-                // field (including the picker search box), a WebKit input, or
-                // a focused element from another process.
-                let focused = [
-                    elementAttribute(ax, kAXFocusedUIElementAttribute),
-                    elementAttribute(openPanel, kAXFocusedUIElementAttribute),
-                    find(openPanel) { node in
-                        isPathEdit(node) && (attr(node, kAXFocusedAttribute) as? Bool == true)
-                    }
-                ].compactMap { $0 }
-                for node in focused {
-                    guard isPathEdit(node), ownerPID(node) == pid,
-                          !alreadyPresent.contains(where: { CFEqual(node, $0) }),
-                          inNativePicker(node, openPanel), panel(ax) != nil else { continue }
-                    var editable = DarwinBoolean(false)
-                    if AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &editable) == .success,
-                       editable.boolValue { return node }
-                }
-                return nil
+        candidate = elementAttribute(parent, kAXParentAttribute)
+    }
+    return parents
+}
+
+func selected(_ node: AXUIElement, _ pid: pid_t) -> Bool {
+    if attr(node, kAXSelectedAttribute) as? Bool == true { return true }
+    return selectionContainers(node, pid).contains { parent in
+        [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].contains { key in
+            let values = attr(parent, key) as? [AXUIElement] ?? []
+            return values.contains { CFEqual($0, node) }
+        }
+    }
+}
+
+func settable(_ node: AXUIElement, _ key: String) -> Bool {
+    var allowed = DarwinBoolean(false)
+    return AXUIElementIsAttributeSettable(node, key as CFString, &allowed) == .success && allowed.boolValue
+}
+
+func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool = false) throws {
+    guard ownerPID(node) == pid else { throw Failure("\(stage): wrong selection owner") }
+    if selected(node, pid) { return }
+    if settable(node, kAXSelectedAttribute),
+       AXUIElementSetAttributeValue(node, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success {
+        return
+    }
+    for parent in selectionContainers(node, pid) {
+        for key in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] where settable(parent, key) {
+            if AXUIElementSetAttributeValue(parent, key as CFString, [node] as NSArray) == .success {
+                return
             }
+        }
+    }
+    let offered = actions(node)
+    if offered.contains(kAXPickAction),
+       AXUIElementPerformAction(node, kAXPickAction as CFString) == .success { return }
+    // Press is accepted only for the sidebar navigation item. A file-row
+    // default action can enter the directory instead of selecting it.
+    if sidebar && offered.contains(kAXPressAction) {
+        try press(node, stage)
+        return
+    }
+    throw Failure("\(stage): no writable native selection; AX actions \(offered.joined(separator: ","))")
+}
+
+func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) throws {
+    try press(element(ax, [kAXButtonRole], labels), "open native folder picker")
+    var openPanel = try wait("native folder picker") { panel(ax) }
+    if let path {
+        let fixture = path.lastPathComponent
+        do {
+            if row(openPanel, pid, fixture) == nil {
+                let downloads = try wait("owned Downloads sidebar row") { row(openPanel, pid, "Downloads", sidebar: true) }
+                try selectRow(downloads, pid, "navigate to Downloads", sidebar: true)
+            }
+            let target = try wait("owned test folder row in Downloads") {
+                guard let dialog = panel(ax) else { return nil }
+                return row(dialog, pid, fixture)
+            }
+            try selectRow(target, pid, "select test folder")
+            _ = try wait("native selected folder acknowledged") {
+                selected(target, pid) ? true : nil
+            }
+            openPanel = try wait("native picker still open after selection") { panel(ax) }
+            let confirm = try element(openPanel, [kAXButtonRole], ["Open", "Choose"])
+            guard ownerPID(confirm) == pid,
+                  attr(confirm, kAXEnabledAttribute) as? Bool == true else {
+                throw Failure("selected picker has no enabled app-owned confirm action")
+            }
+            try press(confirm, "confirm directory")
         } catch {
-            // Log app-scoped roles and ownership, not field text or paths.
-            let focus = elementAttribute(ax, kAXFocusedUIElementAttribute)
-            let role = focus.flatMap { text($0, [kAXRoleAttribute]).first } ?? "none"
-            let owner = focus.flatMap(ownerPID).map(String.init) ?? "none"
-            let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
-            output("Go to Folder diagnostic: app frontmost=\(isFrontmost), app PID=\(pid), focused role=\(role), focused PID=\(owner), original editor count=\(alreadyPresent.count), native picker present=\(panel(ax) != nil)")
+            var roles = Set<String>()
+            _ = find(openPanel) { node in
+                if ownerPID(node) == pid { roles.formUnion(text(node, [kAXRoleAttribute])) }
+                return false
+            }
+            output("Native Downloads diagnostic: app-owned roles \(roles.sorted().prefix(20).joined(separator: ","))")
             throw error
         }
-        let value = path.path as CFString
-        let result = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, value)
-        guard result == .success else { throw Failure("set native Go to Folder path: \(result.rawValue)") }
-        try key(pid, 36) // Return accepts the Go to Folder path
-        _ = try wait("Go to Folder path confirmed") {
-            (attr(field, kAXFocusedAttribute) as? Bool == true) ? nil : true
-        }
-        let confirm = try wait("enabled native folder confirmation") {
-            find(openPanel) {
-                matches($0, [kAXButtonRole], ["Open", "Choose"]) &&
-                    attr($0, kAXEnabledAttribute) as? Bool == true
-            }
-        }
-        try press(confirm, "confirm directory")
     } else {
-        try press(element(openPanel, [kAXButtonRole], ["Cancel"]), "cancel native folder picker")
+        let cancel = try element(openPanel, [kAXButtonRole], ["Cancel"])
+        guard ownerPID(cancel) == pid else { throw Failure("cancel control belongs to another app") }
+        try press(cancel, "cancel native folder picker")
     }
     _ = try wait("native folder picker dismissed") { panel(ax) == nil ? true : nil }
 }
@@ -226,16 +251,31 @@ func checkedConfig(_ path: URL, _ folder: URL) throws -> Data {
 
 func run(_ bundle: URL) throws {
     let fm = FileManager.default
+    let environment = ProcessInfo.processInfo.environment
+    guard environment["GITHUB_ACTIONS"] == "true", environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+          let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
+        throw Failure("native smoke needs a disposable GitHub-hosted user Downloads folder")
+    }
+    var isDirectory: ObjCBool = false
+    guard fm.fileExists(atPath: downloads.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+        throw Failure("runner Downloads folder is unavailable")
+    }
     let root = fm.temporaryDirectory.appendingPathComponent("enbu-ui-\(UUID().uuidString)", isDirectory: true)
     try fm.createDirectory(at: root, withIntermediateDirectories: false,
                            attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: root) }
     let profile = root.appendingPathComponent("profile", isDirectory: true)
-    let folders = ["A workspace", "B workspace", "Bad workspace"].map {
-        root.appendingPathComponent($0, isDirectory: true)
+    let prefix = "Enbu smoke " + UUID().uuidString
+    let folders = [" A", " B", " Bad"].map {
+        downloads.appendingPathComponent(prefix + $0, isDirectory: true)
     }
-    for directory in [profile] + folders {
-        try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+    try fm.createDirectory(at: profile, withIntermediateDirectories: false)
+    var createdFolders = [URL]()
+    defer { for folder in createdFolders { try? fm.removeItem(at: folder) } }
+    for folder in folders {
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false,
+                               attributes: [.posixPermissions: 0o700])
+        createdFolders.append(folder)
     }
     let descriptor = folders[2].appendingPathComponent("enbu.artifact.json")
     let malformed = Data("not valid JSON\n".utf8)

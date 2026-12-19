@@ -19,11 +19,13 @@ failure diagnostics, not assertions.
   zip; it does not test release download or an installer.
 - **macOS arm64:** run
   `xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o /tmp/enbu-macos-smoke`,
-  then `/tmp/enbu-macos-smoke --preflight` and
-  `/tmp/enbu-macos-smoke /path/to/enbu-desktop.app`.
-  The driver tests real WKWebView and NSOpenPanel controls, including compact
-  window switching and restart. CI reuses its ad-hoc signed app bundle; it
-  does not mount a DMG or test a downloaded bundle's Gatekeeper checks.
+  then `/tmp/enbu-macos-smoke --preflight` to verify the GUI/Accessibility
+  session. The actual scenario runs only on a disposable GitHub-hosted
+  runner. It creates and removes uniquely named fixtures in that runner's
+  Downloads, then uses NSOpenPanel's own sidebar, selection and Open control.
+  This exercises the real WKWebView, compact window switching and restart
+  without posting keyboard events. CI reuses its ad-hoc signed app bundle;
+  it does not mount a DMG or test a downloaded bundle's Gatekeeper checks.
 
 A probe exit code of 77 means no suitable session or permissions. The CI
 summary records **NOT RUN**, never **PASS**, in that case. After availability

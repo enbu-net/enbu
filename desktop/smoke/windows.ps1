@@ -95,9 +95,15 @@ public static class EnbuDesktopSmoke {
             thread.SetApartmentState(ApartmentState.MTA);
             thread.Start();
         }
+        public bool Completed { get { return thread.Join(0); } }
+        public void Check() {
+            if (Completed && failure != null) {
+                throw new InvalidOperationException("UI Automation invocation failed", failure);
+            }
+        }
         public void Finish() {
             if (!thread.Join(4000)) throw new TimeoutException("UI Automation invocation did not complete");
-            if (failure != null) throw new InvalidOperationException("UI Automation invocation failed", failure);
+            Check();
         }
     }
 }
@@ -197,6 +203,24 @@ function Text-Visible($name) {
     $null -ne $window -and $null -ne (Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Text))
 }
 
+function Welcome-PathField {
+    $window = Window 'enbu'
+    if ($null -ne $window) {
+        Find-Control $window $uia::NameProperty $messages.repo_pathLabel ([System.Windows.Automation.ControlType]::Edit)
+    }
+}
+
+function Check-Welcome-Activation {
+    # This is another real button in the same WebView. Toggle its labelled
+    # form rather than submitting a path; it is not a native-picker fallback.
+    $label = $messages.welcome_enterPath
+    Click (Wait-For $label { Button $label })
+    Wait-For 'visible welcome path field' { Welcome-PathField } | Out-Null
+    Click (Wait-For $label { Button $label })
+    Wait-For 'welcome path field dismissed' { $null -eq (Welcome-PathField) } | Out-Null
+    Write-Output 'Windows UIA activated and dismissed the welcome path form'
+}
+
 function Edit-Settings {
     Click (Wait-For 'Settings JSON action' { Button $messages.settings_openJson })
     Wait-For 'Settings JSON editor' {
@@ -219,7 +243,17 @@ function Click($button) {
 function Pick($label, $path) {
     $button = Wait-For $label { Button $label }
     $press = [EnbuDesktopSmoke+Press]::new($button)
-    $dialog = Wait-For 'owned Select folder dialog' { Window 'Select folder' }
+    try {
+        $dialog = Wait-For 'owned Select folder dialog' {
+            $press.Check()
+            Window 'Select folder'
+        }
+    } catch {
+        $current = Button $label
+        $enabled = if ($null -eq $current) { 'not present' } else { $current.Current.IsEnabled }
+        Write-Warning "Picker activation returned=$($press.Completed); originating button enabled=$enabled"
+        throw
+    }
     if ($path) {
         # The Windows common-file dialog exposes an editable path with ID 1148;
         # the default confirm button has ID 1 (Cancel has ID 2).
@@ -319,6 +353,8 @@ function Save-Diagnostics {
 
 try {
     Launch
+    $script:step = 'welcome path form diagnostic'
+    Check-Welcome-Activation
     $script:step = 'first folder'
     Pick $messages.welcome_openFolder $a
     Assert-Selection $a @($a)
