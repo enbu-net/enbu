@@ -44,7 +44,7 @@ backend's listing, n new Commits):
 | Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + max(1, ⌈I / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈I / P⌉) (S = 20, I ≤ P: 42) | O(S + I) | O(S + I) |
 | Sync with n new Commits | the above + n Commit fetches (a Commit root and its Changes pack each); no cross-Commit packing in the protocol | O(new data) | O(n) |
 | Push of one edit | 1 Commit root (manifest + its layers) | O(edit) | O(edit) |
-| Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then its seats and tree path in one batch and its roster page in another (keys.md, Catching up) | O(log k) records + O(log N) tree nodes; no intermediate roster or keyset | O(log k + log N) |
+| Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then the seat and path indexes, its seat and path pages, its tree path in one batch, and the roster index and its roster page (keys.md, Catching up) | O(log k) records + O(log N) tree nodes + 3 indexes of ⌈N / 64⌉ entries; no intermediate roster or keyset | O(log k + log N) |
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
 | Removing readers | 1 Snapshot root with every current value's chunks encrypted again, 1 Anchor; removals in one Anchor share it | O(live bytes of the scope) written once per removal Anchor | O(live bytes) |
@@ -68,12 +68,22 @@ all of them. keys.md replaces them with roster pages and a 4-ary key tree.
 Targets per membership change and per scope, with three devices per person
 (roster page ≈ 15 KB, seat page ≈ 13 KB, seal ≈ 1.1 KB, device wrap ≈ 1.9 KB):
 
-| People N | Tree depth | Authority writes per add or remove | A member's download per change | Device back after k changes |
-| ---: | ---: | --- | --- | --- |
-| 10 | 2 | 1 roster page + 1 seat page + 2 indexes + ≤ 2 nodes (≈ 40 KB) | 1 index + its path (2 nodes); seats only when its own seat moved | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 2 nodes, roster index + page |
-| 100 | 4 | 1 roster page + 1 seat page + 2 indexes + ≤ 4 nodes (≈ 50 KB) | 1 index + 4 nodes | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 4 nodes, roster index + page |
-| 1,000 | 5 | 1 roster page + 1 seat page + 2 indexes + ≤ 5 nodes (≈ 55 KB) | 1 index + 5 nodes | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 5 nodes, roster index + page |
-| 10,000 | 7 | 1 roster page + 1 seat page + 2 indexes (≈ 20 KB) + ≤ 7 nodes (≈ 80 KB) | 1 index + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 7 nodes, roster index + page |
+| People N | Tree depth | Authority writes per add or remove | The 3 indexes in it | A member's download per change | Device back after k changes |
+| ---: | ---: | --- | ---: | --- | --- |
+| 10 | 2 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 2 nodes (≈ 40 KB) | ≈ 0.2 KB | path index (≈ 0.05 KB) + path page + 2 nodes; seats only when its own seat moved | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 2 nodes, roster index + page |
+| 100 | 4 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 4 nodes (≈ 50 KB) | ≈ 0.4 KB | path index (≈ 0.1 KB) + path page + 4 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 4 nodes, roster index + page |
+| 1,000 | 5 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 5 nodes (≈ 60 KB) | ≈ 3.4 KB | path index (≈ 0.8 KB) + path page + 5 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 5 nodes, roster index + page |
+| 10,000 | 7 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 7 nodes (≈ 115 KB) | ≈ 33 KB | path index (≈ 7.5 KB) + path page + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 7 nodes, roster index + page |
+
+The three indexes (seat, path and roster) are the only records that grow
+with N: one entry per 64 people, about 50 B each (110 B in the roster
+index, which carries the sealed page key), rewritten whole at every
+change. That is 210 B per 64 people per change, the "indexes" column
+above, against 4.7 KiB per device for the full roster of the current
+protocol. Should a workspace grow past about 50,000 people (≈ 165 KB of
+indexes per change), the indexes gain a second level (an index of index
+pages), which makes them O(log N) like the tree; until then one level is
+simpler and cheaper in round trips.
 
 Every row is a fixed number of round trips: the Anchor; the seat index
 and path index; its own seat page and path page; its tree path in one

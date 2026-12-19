@@ -138,6 +138,9 @@ reference per subtree of 64 leaves (about 0.8 KB at 1,000 people, 7.5 KB
 at 10,000), each to a page listing that subtree's node references (about
 1 KB). A device reads the index and its page, then asks for its whole
 path in one parallel batch; a change rewrites the index and one page.
+The seat, path and roster indexes are the only records that grow with N
+(one entry per 64 people, rewritten whole): performance.md counts them
+and says when they gain a second level.
 
 **Arity.** Removing a person refreshes the depth-many nodes on its path,
 each sealed once per child, so a removal costs about
