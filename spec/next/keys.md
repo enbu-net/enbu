@@ -60,8 +60,11 @@ A **person** groups the devices of one human. Rights, names and leases are
 stated per person and device in the scope's roster.
 
 A **device card** is the immutable, content-addressed public part of a
-device: its signing key and its age recipient (the enrollment request,
-about 4.7 KB). Cards are fetched by digest and cached forever. A device
+device: its signing key and its age recipient, nothing else (about
+4.7 KB). It carries no name: the self-declared name travels in the
+enrollment request to the admins, and the final name lives only in the
+encrypted roster, so a storage reader who follows a seat to a card learns
+keys, not who holds them. Cards are fetched by digest and cached forever. A device
 needs another device's card only to verify that device's signature (the
 first Commit it reads from it) or, for the Authority, to wrap to it.
 
@@ -104,7 +107,9 @@ that scope (arity below).
 - **Node.** Every interior node has a fresh 32-byte secret, the key pair
   derived from it, and per present child one HPKE `Seal` of the secret to
   the child's public key. The `info` of every seal binds
-  `"enbu.tree.v1" || workspace || scope || generation || level || index || child slot`.
+  `"enbu.tree.v1" || workspace || scope || generation || level || index || child slot`,
+  where generation is the one the record was sealed in (stored in it):
+  a subtree that did not change keeps its records and their generation.
 - **Root.** The root has a secret and no key pair. The scope data key is
   `HKDF-SHA-384(root secret, info = "enbu.data-key.v1" || workspace || scope || generation)`.
   The root secret and the data key never encrypt another tree secret
@@ -128,9 +133,11 @@ nothing older than the current tree, however long it was away. The leaf
 names the person; with the data key the device then reads its own roster
 page through the fences (its rights and names).
 
-To spare round trips, the Anchor also carries a **path index**: per leaf
-position, nothing; per tree level, the list of node references, so a
-device asks for its whole path in one parallel batch.
+To spare round trips, the Anchor also carries a **path index**: one
+reference per subtree of 64 leaves (about 0.8 KB at 1,000 people, 7.5 KB
+at 10,000), each to a page listing that subtree's node references (about
+1 KB). A device reads the index and its page, then asks for its whole
+path in one parallel batch; a change rewrites the index and one page.
 
 **Arity.** Removing a person refreshes the depth-many nodes on its path,
 each sealed once per child, so a removal costs about
@@ -245,15 +252,20 @@ A device that missed k Anchors:
 2. Verifies the newest Anchor and follows its **skip links** back to its
    pin: an Anchor at seq n carries the statement IDs of the Anchors at
    n - 1, n - 2, n - 4, ... within the term, so the pin is reached in at
-   most ⌈log₂ k⌉ + 1 signed records. Across terms the Grant chain is
-   followed the same way (Grants are rare).
+   most ⌈log₂ k⌉ + 1 signed records. Across terms it follows the Grant
+   chain one Grant per term, since each Recovery-only Grant needs its own
+   review: O(t) records for t terms crossed (terms are rare; a returning
+   device usually crosses none).
 3. Reads the current seat index and its own seat page, its tree path
    (one batch through the path index), climbs to the data key, then reads
    the roster index and its own roster page.
 4. Does not re-verify the roster or keyset of intermediate Anchors. It
    keeps every revocation it saw before sleeping (its pinned roster) and
    refuses any of those devices, like a new device's starting point
-   (README, Discovery and cache). The intermediate Anchors were signed by
+   (README, Discovery and cache), unless the current roster shows the
+   device with a different `approval` value than the one it pinned: each
+   (re)approval draws a new one, so an explicit re-approval is visible
+   without replaying the Anchors in between. The intermediate Anchors were signed by
    the same Authority chain it verifies.
 
 If its lease ended meanwhile, its seat in step 3 has no leaf, and it goes

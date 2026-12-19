@@ -71,6 +71,10 @@ module next_keys_core {
     SLOTS.fold(NONE, (acc, sl) => if (st.slots.get(sl) == p) sl else acc)
   pure def inTree(st: State, p: int): bool = slotOf(st, p) != NONE
   pure def active(st: State, d: int): bool = st.status.get(d) == 1
+  pure def expired(st: State, d: int): bool = active(st, d) and st.lastSeen.get(d) + LEASE < st.day
+  // The Authority suspends every device whose lease ended before it makes
+  // any other change (expire, one Anchor per device here).
+  pure def noPendingExpiry(st: State): bool = not(DEVICES.exists(d => expired(st, d)))
 
   // The wraps of the current tree alone: person keys to active devices,
   // nodes to their present children, the root to both nodes.
@@ -131,7 +135,7 @@ module next_keys_core {
   pure def withRoots(st: State, k: int): bool = generation(st) < k
 
   action addPerson(p: int, slot: int): bool = all {
-    withRoots(s, MAX_GEN),
+    withRoots(s, MAX_GEN), noPendingExpiry(s),
     s.joined.get(p) == NONE,
     s.slots.get(slot) == NONE,
     val st1 = s.with("slots", s.slots.put(slot, p))
@@ -157,12 +161,12 @@ module next_keys_core {
       refresh(st1.with("slots", st1.slots.put(slot, NONE)).with("leaf", st1.leaf.put(slot, NONE)), slot)
 
   action removeDevice(d: int): bool = all {
-    withRoots(s, MAX_GEN), active(s, d), inTree(s, personOf(d)),
+    withRoots(s, MAX_GEN), noPendingExpiry(s), active(s, d), inTree(s, personOf(d)),
     s' = dropDevice(s, d, 3),
   }
 
   action removePerson(p: int): bool = all {
-    withRoots(s, MAX_GEN), inTree(s, p),
+    withRoots(s, MAX_GEN), noPendingExpiry(s), inTree(s, p),
     val slot = slotOf(s, p)
     val st1 = s.with("status", devicesOf(p).fold(s.status, (m, d) => m.put(d, 3)))
                .with("slots", s.slots.put(slot, NONE)).with("leaf", s.leaf.put(slot, NONE))
@@ -171,27 +175,32 @@ module next_keys_core {
 
   // At an Anchor, a device whose lease ended is suspended.
   action expire(d: int): bool = all {
-    withRoots(s, MAX_GEN), active(s, d), inTree(s, personOf(d)),
-    s.lastSeen.get(d) + LEASE < s.day,
+    withRoots(s, MAX_GEN), expired(s, d), inTree(s, personOf(d)),
     s' = dropDevice(s, d, 2),
   }
 
-  // An admin approves a suspended device's resume request: its person key
-  // is wrapped to it again (a person no longer in the tree is not resumed
-  // here; that is a new join).
-  action resume(d: int): bool = all {
-    s.status.get(d) == 2, inTree(s, personOf(d)),
-    val slot = slotOf(s, personOf(d))
-    s' = s.with("status", s.status.put(d, 1))
-          .with("lastSeen", s.lastSeen.put(d, s.day))
-          .with("wraps", s.wraps.union(Set((s.leaf.get(slot), -d))))
-          .with("resumed", true),
+  // An admin approves a suspended device's resume request. If its person
+  // still has a leaf, the person key is wrapped to it again. If the person
+  // left the tree with its last device, it gets a leaf in a free slot and a
+  // fresh person key, and the path is refreshed: the device opens only the
+  // current root, nothing from while it was paused.
+  action resume(d: int, free: int): bool = all {
+    withRoots(s, MAX_GEN), noPendingExpiry(s), s.status.get(d) == 2,
+    val p = personOf(d)
+    val st1 = s.with("status", s.status.put(d, 1)).with("lastSeen", s.lastSeen.put(d, s.day)).with("resumed", true)
+    if (inTree(s, p))
+      s' = st1.with("wraps", st1.wraps.union(Set((s.leaf.get(slotOf(s, p)), -d))))
+    else all {
+      s.slots.get(free) == NONE,
+      s' = refresh(newLeaf(st1.with("slots", st1.slots.put(free, p)), free), free),
+    },
   }
 
   // An active device syncs: it renews its lease and derives the current
-  // data key from the current tree alone.
+  // data key from the current tree alone. A device whose lease ended cannot
+  // renew; only an admin's resume brings it back.
   action sync(d: int): bool = all {
-    active(s, d), inTree(s, personOf(d)),
+    active(s, d), inTree(s, personOf(d)), not(expired(s, d)),
     s' = s.with("lastSeen", s.lastSeen.put(d, s.day)).with("synced", s.synced.put(d, generation(s))),
   }
 
@@ -200,7 +209,7 @@ module next_keys_core {
   // The Authority device is replaced because it is no longer trusted: the
   // new one makes again every secret the old one made.
   action distrust: bool = all {
-    withRoots(s, MAX_GEN), s.distrusted.size() == 0,
+    withRoots(s, MAX_GEN), noPendingExpiry(s), s.distrusted.size() == 0,
     val b = if (s.auth == 91) 92 else 91
     val st1 = s.with("distrusted", s.distrusted.union(Set(s.auth))).with("auth", b)
     s' = if (MUTANT == 1) st1 else refreshAll(st1),
@@ -224,7 +233,8 @@ module next_keys_core {
     nondet sl = SLOTS.oneOf()
     addPerson(p, sl),
     nondet d = DEVICES.oneOf()
-    any { removeDevice(d), expire(d), resume(d), sync(d) },
+    nondet free = SLOTS.oneOf()
+    any { removeDevice(d), expire(d), resume(d, free), sync(d) },
     nondet p = PERSONS.oneOf()
     removePerson(p),
     tick, tick, tick,
@@ -296,10 +306,21 @@ module next_keys_test {
 
   // A lease ends, the device is suspended, an admin resumes it.
   run leaseTest =
-    init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(sync(12)).then(tick).then(tick).then(tick)
-      .then(sync(12)).then(expire(11))
+    init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(tick).then(tick)
+      .then(sync(12)).then(sync(21)).then(sync(22)).then(tick).then(expire(11))
+      .expect(not(DEVICES.exists(d => expired(s, d))))
       .expect(safety and s.status.get(11) == 2 and not(knowsDevice(s, 11).contains(root(s))))
-      .then(resume(11)).expect(safety and knowsDevice(s, 11).contains(root(s)))
+      .then(resume(11, 0)).expect(safety and knowsDevice(s, 11).contains(root(s)))
+
+  // Both of a person's devices are paused, so it leaves the tree; an
+  // admin resumes one, which gets a fresh leaf and only the current root.
+  run dormantPersonTest =
+    init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(tick).then(tick).then(tick)
+      .then(expire(11)).then(expire(12)).then(expire(21)).then(expire(22))
+      .expect(safety and not(inTree(s, 1)) and not(DEVICES.exists(d => expired(s, d))))
+      .then(resume(11, 1))
+      .expect(safety and inTree(s, 1) and knowsDevice(s, 11).contains(root(s))
+        and not(knowsDevice(s, 11).contains(s.roots[generation(s) - 1])))
 
   // A distrusted Authority device knows nothing current after the new one
   // made everything again.

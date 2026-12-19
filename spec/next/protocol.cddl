@@ -3,7 +3,7 @@
 ; which state transitions are allowed. Every record uses deterministic CBOR
 ; (RFC 8949 section 4.2.1).
 
-object = signed-record / pack
+object = signed-record / pack / device-card
 
 digest = bstr .size 48              ; SHA-384
 id = bstr .size 16                  ; random
@@ -29,7 +29,7 @@ signature = [
   value: bstr,
 ]
 
-statement = root / grant / anchor / commit
+statement = root / grant / anchor / commit / renewal / resume-request
 
 ; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
 public-key = [
@@ -123,8 +123,8 @@ anchor = [
                                     ; (any term) whose coverage pack is kept; null
                                     ; means this Anchor itself (when nothing before
                                     ; is known), which no record-ref can name
-  keyset: pack-ref,                 ; plaintext: writers and key wraps; in the Anchor's root
-  policy: pack-ref,                 ; encrypted; in the Anchor's root
+  keyset: pack-ref / null,          ; plaintext: writers and key wraps; in the Anchor's root
+  policy: pack-ref / null,          ; encrypted; in the Anchor's root
   snapshot: pack-ref,               ; encrypted; in its own Snapshot root
   coverage: pack-ref,               ; encrypted; in its own root c-{scope}-{term}-{seq},
                                     ; never referenced by the Anchor's root, deleted
@@ -132,6 +132,10 @@ anchor = [
   deletions: pack-ref / null,       ; encrypted; in its own root d-{scope}-{term}-{seq};
                                     ; unfinished deletion plan; run as
                                     ; soon as this Anchor is published
+  keys: keys-head / null,           ; keys.md: when present, keyset and policy are
+                                    ; null and the roster (rights) and key tree
+                                    ; replace them, Commit authors included;
+                                    ; when null, both flat packs are present
 ]
 
 ; The edit itself, its observed versions and its origin live in the
@@ -167,7 +171,7 @@ pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
 ; keys.md: the roster is encrypted, the tree and the seats are not.
 roster-kind = "roster-index" / "roster-page"
 key-tree-kind = "seat-index" / "seat-page" / "tree-root" / "tree-node" /
-                "tree-leaf" / "path-index"
+                "tree-leaf" / "path-index" / "path-page"
 
 ; ---- Pack payloads (after decryption) ----
 
@@ -391,7 +395,6 @@ device-card = [
   workspace: id,
   key: public-key,
   recipient: recipient,
-  name: tstr,                       ; self-declared; the roster holds the final name
 ]
 
 roster-index = [* roster-ref]       ; ordered by first person, ascending
@@ -417,20 +420,27 @@ person = [
 roster-device = [
   card: digest,                     ; device-card object ID
   lease: uint,                      ; last day (days since 1970-01-01) it counts as active
+  approval: bstr .size 16,          ; drawn at random at each (re)approval, so a
+                                    ; device that pinned a revocation sees an
+                                    ; explicit re-approval as a new value
   state: "active" / "suspended",
 ]
 
 ; Plaintext tree records. Seals are HPKE (RFC 9180) base mode, KEM
 ; MLKEM768X25519 (X-Wing), HKDF-SHA384, AES-256-GCM, with
 ; info = "enbu.tree.v1" || workspace || scope || generation || level ||
-; index || slot (each integer as 8 bytes big-endian).
+; index || slot (each integer as 8 bytes big-endian), where generation is
+; the record's own: unchanged subtrees are shared across Anchors and keep
+; the generation they were sealed in.
 tree-root = [
+  generation: uint,                 ; equals the keys-head generation
   level: uint,                      ; tree depth
   seals: [* child-seal],            ; the root secret to each present child
   made-by: digest,                  ; device that drew the root secret
 ]
 
 tree-node = [
+  generation: uint,                 ; the generation it was sealed in
   level: uint,
   index: uint,
   public: bstr,                     ; HPKE public key derived from the node secret
@@ -476,9 +486,12 @@ seat = [
                                     ; once resumed (only with leaf = null)
 ]
 
-; Per tree level, the node pack references in index order, so a device
-; fetches its whole path in one parallel batch.
-path-index = [* [* pack-ref / null]]
+; The tree's node references, split by subtrees of 64 leaves (the nodes
+; three levels above the leaves, in index order), so a device reads the
+; index and one page, then fetches its whole path in one parallel batch;
+; a change rewrites the index and one page.
+path-index = [* pack-ref]           ; path-page packs, one per 64-leaf subtree
+path-page = [* [* pack-ref / null]] ; per level of that subtree, node refs in index order
 
 ; Inbox records, signed by the device (statement kinds of their own, never
 ; valid as another kind). A renewal comes from an active device and is

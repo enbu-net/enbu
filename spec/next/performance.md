@@ -76,10 +76,11 @@ Targets per membership change and per scope, with three devices per person
 | 10,000 | 7 | 1 roster page + 1 seat page + 2 indexes (≈ 20 KB) + ≤ 7 nodes (≈ 80 KB) | 1 index + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, seat index + page, 7 nodes, roster index + page |
 
 Every row is a fixed number of round trips: the Anchor; the seat index
-and path index; its own seat page and tree path in one parallel batch;
+and path index; its own seat page and path page; its tree path in one
+parallel batch;
 then, holding the data key, the roster index and its own roster page.
 Unchanged records are cached by digest and skipped. The test that
-checks this is `task perf/growth` on main (test/perf/README.md), which
+checks this is `task perf/growth` (test/perf/README.md, added in #988), which
 admits devices one at a time over a modeled network and fails when
 requests or round trips grow with history. Its 2026-12-19 measurements of
 the current protocol are the baseline: after the local frame cache,
