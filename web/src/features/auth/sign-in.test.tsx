@@ -4,6 +4,7 @@ import { backend } from "../../lib/backend";
 import { OAuthState } from "../../lib/types";
 import type { Session } from "../../lib/session";
 import { container, queryButton, root, setupDom, withSession } from "../../test/dom";
+import { defined } from "../../test/must";
 import { SignIn } from "./sign-in";
 import { setLocale } from "../../paraglide/runtime";
 
@@ -95,6 +96,26 @@ describe("SignIn", () => {
     expect(container.textContent).toContain("An unexpected error occurred");
     expect(container.textContent).not.toContain("poll failed");
     expect(queryButton("Try again")).toBeTruthy();
+  });
+
+  it("starts a fresh OAuth session when retrying an expired login", async () => {
+    mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: OAuthState.OAuthExpired });
+    renderSignIn();
+
+    await connect();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    mocked.StartOAuthLogin.mockResolvedValueOnce({
+      session_id: "retry-session",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      user_code: "EFGH-5678",
+      verification_uri: "https://github.com/login/device",
+    });
+    mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: OAuthState.OAuthPending });
+
+    await act(async () => defined(queryButton("Try again")).click());
+    expect(mocked.StartOAuthLogin).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(mocked.GetOAuthLoginStatus).toHaveBeenLastCalledWith("retry-session");
   });
 
   it("cancels and resets a pending OAuth login", async () => {
