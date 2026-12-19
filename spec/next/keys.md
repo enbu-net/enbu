@@ -56,7 +56,7 @@ structure and two operations), so it is implemented in enbu on top of
 
 ### Person, device card and roster
 
-A **person** groups the devices of one human. Rights, names and leases are
+A **person** groups the devices of one human. Rights, names and suspensions are
 stated per person and device in the scope's roster.
 
 A **device card** is the immutable, content-addressed public part of a
@@ -70,8 +70,7 @@ first Commit it reads from it) or, for the Authority, to wrap to it.
 
 The **roster** of a scope is split into pages of at most 64 persons,
 sorted by person ID. A page lists, per person: name, rights, leaf position
-in the scope's tree, and per device the card digest, the lease end (day
-number) and the state (`active` or `suspended`). A page is about 15 KB for
+in the scope's tree, and per device the card digest and the state (`active` or `suspended`). A page is about 15 KB for
 64 people with three devices each. The Anchor names a **roster index**:
 the ordered list of pages, each with the lowest person ID on it as a fence
 (about 130 bytes each with its page key, about 2 KB for 1,000 people), so a device picks
@@ -119,7 +118,7 @@ that scope (arity below).
 - **Suite.** Every seal is HPKE base mode with KEM `MLKEM768X25519`, KDF
   HKDF-SHA384 and AEAD AES-256-GCM, all from `crypto/hpke`. The wire
   shapes (`keys-head`, `roster-page`, `tree-node`, `tree-leaf`,
-  `path-index`, `seat-index`, `renewal`, `resume-request`) are in
+  `path-index`, `seat-index`, `resume-request`) are in
   protocol.cddl.
 - Node records are packs, content-addressed and referenced from their
   parent and from the Anchor (`tree`), so an unchanged subtree is shared by
@@ -140,7 +139,7 @@ at 10,000), each to a page listing that subtree's node references (about
 path in one parallel batch; a change rewrites the index and one page.
 The seat, path and roster indexes are the only records that grow with N
 (one entry per 64 people, rewritten whole): performance.md counts them
-and says when they gain a second level.
+and why they stay one level.
 
 **Arity.** Removing a person refreshes the depth-many nodes on its path,
 each sealed once per child, so a removal costs about
@@ -197,24 +196,19 @@ Rules that the model checks (next_keys.qnt):
 6. **Present state suffices.** Every active device can derive the current
    data key from the current tree alone.
 
-## Leases and dormant devices
+## Suspending idle devices
 
-Each device has a **lease** in the roster: the last day the device is
-counted as active (default 180 days after the device was last seen; the
-scope's Authority may set it per scope).
+Suspension is an admin's decision, made by hand (decided 2026-12-19):
+nothing expires by itself, and there is no lease or renewal record.
 
-- A device renews when it syncs and less than three quarters of its lease
-  remain: it publishes a small signed **renewal** (device, new day),
-  encrypted to the scope's data key, in the Inbox. So a daily user renews
-  about every 45 days and an idle team of 1,000 adds a few dozen tiny
-  records per week.
-- The Authority applies renewals at its next Anchor (batched, the page of
-  each renewed person rewritten once) and deletes them with the Inbox.
-- At an Anchor, every device whose lease ended becomes `suspended`: the
-  roster says so and the tree treats it as removed (new person seed;
-  a person with no active device leaves the tree).
-- A suspended device that comes back sees "this device was idle and is
-  paused; an administrator has been asked to resume it", and publishes a
+- An admin picks devices to suspend (several in one Anchor). The roster
+  marks them `suspended` and the tree treats them as removed (new person
+  seed; a person with no active device leaves the tree).
+- To help pick, the admin screen shows per device the date of its last
+  Commit the admin's device has seen. A device that only reads shows none;
+  enbu learns nothing more about use, on purpose.
+- A suspended device that comes back sees "this device is paused; an
+  administrator has been asked to resume it", and publishes a
   signed **resume request** (like an enrollment, with the same comparison
   code shown on both sides). It holds no current data key, so the request
   is signed but not encrypted; it carries no secret, only the device, its
@@ -222,18 +216,15 @@ scope's Authority may set it per scope).
   the device, kept in the seat until it is resumed, however many Anchors
   follow) and the code's nonce. An admin approves it in the same banner as a
   join. The device keeps its keys and its local state.
-- People suspended for longer than a second period (default two years)
-  are listed to admins as removal candidates. Removal stays a person's
-  decision.
+- Removal stays a separate, explicit decision.
 
 Threat model: an abandoned laptop, a discarded disk or an old backup of a
-device cannot read anything written after the device's suspension. A thief
-holding an unlocked device can still renew while the lease runs; that is
-what removal is for. Resuming always needs an admin's approval, matching
-the invariant "revoked rights never return without explicit re-approval".
-Renewals reveal to storage readers when a device was used, at a
-granularity of weeks. The plaintext tree and seat index reveal to them
-which device cards hold `read` in the scope, how they group into persons,
+device cannot read anything written after an admin suspends the device.
+Until then it reads like any member: suspension needs an admin to notice,
+and a lost or stolen device is removed, not suspended. Resuming always
+needs an admin's approval, matching the invariant "revoked rights never
+return without explicit re-approval". The plaintext tree and seat index
+reveal to storage readers which device cards hold `read` in the scope, how they group into persons,
 and which cards are suspended; names and rights stay in the encrypted
 roster. A resume request reveals that a suspended device asked; an
 approval needs the matching code; the request names the seat's pause
@@ -242,9 +233,10 @@ so a request from an earlier suspension is
 stale and dropped after a resume and a new suspension; an admin who did
 not expect it declines.
 
-Beginner UX: nothing to do while devices are used. The two screens are
-the existing join banner (now also for resumes) and an admin list of
-paused people and removal candidates.
+Beginner UX: nothing to do while devices are used, and nothing happens
+behind anyone's back. The two screens are the existing join banner (now
+also for resumes) and the admin's device list, which shows each device's
+last Commit date and a "pause" action beside "remove".
 
 ## Catching up after a long sleep
 
@@ -271,7 +263,7 @@ A device that missed k Anchors:
    without replaying the Anchors in between. The intermediate Anchors were signed by
    the same Authority chain it verifies.
 
-If its lease ended meanwhile, its seat in step 3 has no leaf, and it goes
+If it was suspended meanwhile, its seat in step 3 has no leaf, and it goes
 to the resume request without downloading anything else.
 
 ## Round trips
@@ -294,7 +286,7 @@ in round trips (RTT) as well as requests and bytes:
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Tree secrecy, taint, leases, catching up | Quint `next_keys.qnt` (simulation and, for small bounds, Apalache) | Symbolic knowledge closure: who can open which secret from every wrap ever published; the six rules above as invariants; mutants that drop a rule must be caught |
+| Tree secrecy, taint, suspension, catching up | Quint `next_keys.qnt` (simulation and, for small bounds, Apalache) | Symbolic knowledge closure: who can open which secret from every wrap ever published; the six rules above as invariants; mutants that drop a rule must be caught |
 | Wrapping and removal | Tamarin (extend `spec/join.spthy`) | Secrecy of the new root secret against a removed person who keeps every old secret, unbounded sessions |
 | Implementation against the model | Go model-based test | Replays Quint traces (ITF) through the real tree code and compares who can open what |
 | Primitive | Go standard library | `crypto/hpke` (RFC 9180, X-Wing hybrid), `crypto/hkdf`, `crypto/rand`; age as today. No custom cryptography |
@@ -305,7 +297,6 @@ in round trips (RTT) as well as requests and bytes:
 - Whether the roster is per scope (as here) or per workspace with
   per-scope rights. Per workspace would share pages across scopes but
   needs one Authority for the whole workspace roster.
-- The default lease (180 days) and removal-candidate period (two years).
 - Whether a new Authority refreshes the whole tree at every normal
   handover (simpler rule, O(N) once per handover) or only when the old
   Authority is distrusted (cheaper).

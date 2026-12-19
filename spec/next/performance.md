@@ -80,10 +80,10 @@ with N: one entry per 64 people, about 50 B each (110 B in the roster
 index, which carries the sealed page key), rewritten whole at every
 change. That is 210 B per 64 people per change, the "indexes" column
 above, against 4.7 KiB per device for the full roster of the current
-protocol. Should a workspace grow past about 50,000 people (≈ 165 KB of
-indexes per change), the indexes gain a second level (an index of index
-pages), which makes them O(log N) like the tree; until then one level is
-simpler and cheaper in round trips.
+protocol. The indexes stay one level (decided 2026-12-19): a second
+level would make them O(log N) at the price of one more round trip and
+one more record kind, which pays off only around 50,000 people
+(≈ 165 KB of indexes per change), far beyond the expected size.
 
 Every row is a fixed number of round trips: the Anchor; the seat index
 and path index; its own seat page and path page; its tree path in one

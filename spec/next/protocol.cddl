@@ -29,7 +29,7 @@ signature = [
   value: bstr,
 ]
 
-statement = root / grant / anchor / commit / renewal / resume-request
+statement = root / grant / anchor / commit / resume-request
 
 ; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
 public-key = [
@@ -419,7 +419,6 @@ person = [
 
 roster-device = [
   card: digest,                     ; device-card object ID
-  lease: uint,                      ; last day (days since 1970-01-01) it counts as active
   approval: bstr .size 16,          ; drawn at random at each (re)approval, so a
                                     ; device that pinned a revocation sees an
                                     ; explicit re-approval as a new value
@@ -493,20 +492,10 @@ seat = [
 path-index = [* pack-ref]           ; path-page packs, one per 64-leaf subtree
 path-page = [* [* pack-ref / null]] ; per level of that subtree, node refs in index order
 
-; Inbox records, signed by the device (statement kinds of their own, never
-; valid as another kind). A renewal comes from an active device and is
-; encrypted under the scope's current data key. A resume request comes
-; from a suspended device, which holds no current key, so it is only
-; signed, like an enrollment request: it carries no secret.
-renewal = [
-  kind: "enbu.renewal",
-  version: 1,
-  workspace: id,
-  scope: id,
-  device: digest,                   ; device-card object ID
-  day: uint,                        ; the lease end it asks for
-]
-
+; Inbox record, signed by the device (a statement kind of its own, never
+; valid as another kind). A resume request comes from a suspended device,
+; which holds no current key, so it is only signed, like an enrollment
+; request: it carries no secret.
 resume-request = [
   kind: "enbu.resume",
   version: 1,
