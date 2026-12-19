@@ -19,9 +19,9 @@ failure diagnostics, not assertions.
   pointer click only after the foreground window, UIA hit, and native hit
   agree on the staged enbu control. The owned native dialog's focused
   Folder field must be labelled, writable, and report the exact fixture path
-  before the test uses its Select Folder control. CI stages the production
-  executable like an extracted portable zip; it does not test release download
-  or an installer.
+  before the test uses its Select Folder control. CI runs the production
+  executable extracted from a fresh ZIP made with the release codec. Windows
+  ships a portable ZIP, not an installer.
 - **macOS arm64:** run
   `xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o /tmp/enbu-macos-smoke`,
   then `/tmp/enbu-macos-smoke --preflight` to verify the GUI/Accessibility
@@ -29,8 +29,14 @@ failure diagnostics, not assertions.
   runner. It creates and removes uniquely named fixtures in that runner's
   Downloads, then uses NSOpenPanel's own sidebar, selection and Open control.
   This exercises the real WKWebView, compact window switching and restart
-  without posting keyboard events. CI reuses its ad-hoc signed app bundle;
-  it does not mount a DMG or test a downloaded bundle's Gatekeeper checks.
+  without posting keyboard events. CI mounts a fresh read-only DMG made with
+  the release recipe, copies just its ad-hoc signed bundle, detaches the image,
+  and runs the isolated copy.
+
+These packages wrap the existing CI builds. This tests package preparation and
+first folder open, not byte parity with published downloads, SmartScreen,
+Gatekeeper, or OS installer behavior. The helpers verify and log package and
+unpacked executable hashes and do not relax host security settings.
 
 A probe exit code of 77 means no suitable session or permissions. The CI
 summary records **NOT RUN**, never **PASS**, in that case. After availability
