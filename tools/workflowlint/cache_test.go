@@ -304,8 +304,20 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 			prepared = true
 		}
 		if parallel := field(step, "parallel"); parallel != nil && field(parallel.Content[0], "name") != nil {
-			if !prepared || len(parallel.Content) != 4 {
+			if !prepared || len(parallel.Content) != 5 {
 				t.Fatal("parallel tests may race dependency installation or omit a suite")
+			}
+			replay := false
+			for _, suite := range parallel.Content {
+				run := field(suite, "run")
+				if run == nil || !strings.Contains(run.Value, "./test/desktopflow/run.sh") {
+					continue
+				}
+				limit := field(suite, "timeout-minutes")
+				replay = limit != nil && limit.Value == "5"
+			}
+			if !replay {
+				t.Fatal("the shared frontend test group must include a bounded real-RPC Desktop replay")
 			}
 		}
 	}

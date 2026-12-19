@@ -392,6 +392,12 @@ jobs:
             run: task cli/test/unit/packages
           - name: React tests
             run: task gui/test
+          - name: Replay Desktop renderer flows against real Go RPC
+            timeout-minutes: 5
+            run: |
+              task gui/a11y/browser
+              TIMEFORMAT='Desktop flow replay (fixture build and browser): %3R seconds'
+              time ./test/desktopflow/run.sh
           - name: Extension tests and package
             run: |
               task vscode/test
