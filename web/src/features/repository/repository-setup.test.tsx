@@ -1,6 +1,7 @@
 import { act } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
+import { OAuthState } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import {
   container,
@@ -42,6 +43,35 @@ it("requires sign-in for a GHCR suggestion and permits an alternate registry", a
   expect(defined(queryButton(m.artifact_init())).disabled).toBe(false);
   expect(backend.InitArtifact).not.toHaveBeenCalled();
 });
+it("returns to the same storage address when cancelling a denied GitHub login", async () => {
+  vi.useFakeTimers();
+  const mocked = vi.mocked(backend);
+  mocked.InitArtifact.mockClear();
+  mocked.StartOAuthLogin.mockClear().mockResolvedValueOnce({
+    session_id: "denied-session",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    user_code: "ABCD-1234",
+    verification_uri: "https://github.com/login/device",
+  });
+  mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: OAuthState.OAuthDenied });
+  await renderAndSettle(
+    withSession(<RepositorySetup path="/repo" />, {
+      status: { authenticated: false, workspace_configured: false },
+    }),
+  );
+  const storage = "oci://ghcr.io/org/custom";
+  typeInto(container.querySelector("#init-storage"), storage);
+  await act(async () => defined(queryButton(m.auth_connect())).click());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(container.textContent).toContain(m.error_access_denied());
+
+  await act(async () => defined(queryButton(m.auth_cancel())).click());
+  expect(defined(container.querySelector<HTMLInputElement>("#init-storage")).value).toBe(storage);
+  expect(mocked.StartOAuthLogin).toHaveBeenCalledTimes(1);
+  expect(mocked.CancelOAuthLogin).toHaveBeenCalledWith("denied-session");
+  expect(mocked.InitArtifact).not.toHaveBeenCalled();
+});
+
 it.each([
   ["storage_url_invalid", "oci://", m.error_storage_url_invalid()],
   ["network_unreachable", "oci://registry.test/repo", m.error_network_unreachable()],
