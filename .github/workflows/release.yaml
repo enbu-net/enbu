@@ -122,6 +122,7 @@ jobs:
       - build
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -203,12 +204,14 @@ jobs:
         run: |
           gh release edit "$VERSION" --draft=false
 
+      # No private key: the enbu-homebrew App trusts this workflow's OIDC token
+      # through a workload federation policy (enbu-net/enbu, this file, main,
+      # workflow_dispatch), so only a release run on main can get a token.
       - name: Generate GitHub App token for homebrew-tap
         id: app-token
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
-          app-id: ${{ secrets.HOMEBREW_TAP_APP_ID }}
-          private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.HOMEBREW_TAP_APP_CLIENT_ID }}
           repositories: homebrew-tap
           permission-contents: write
 
