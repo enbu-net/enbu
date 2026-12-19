@@ -663,16 +663,33 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
         }
     }
 
+    // WebKit controls use the ordinary AXChildren tree like the baseline
+    // smoke. Do not apply the NSOpenPanel row walk to the renderer.
+    func content(_ matches: (AXUIElement) -> Bool) -> AXUIElement? {
+        if let node = find(window, { ownerPID($0) == pid && matches($0) }) { return node }
+        return find(ax) { node in
+            guard ownerPID(node) == pid, matches(node) else { return false }
+            if let owner = elementAttribute(node, kAXWindowAttribute),
+               ownerPID(owner) == pid, CFEqual(owner, window) { return true }
+            var ancestor = elementAttribute(node, kAXParentAttribute)
+            for _ in 0..<12 {
+                guard let parent = ancestor else { break }
+                if CFEqual(parent, window) { return true }
+                ancestor = elementAttribute(parent, kAXParentAttribute)
+            }
+            return false
+        }
+    }
     func button(_ name: String) throws -> AXUIElement {
         try wait("enabled owned \(name) action") { () -> AXUIElement? in
             guard app.isRunning && registryProcess.isRunning else { return nil }
-            return find(window, owner: pid) {
+            return content {
                 matches($0, [kAXButtonRole], [name]) && attr($0, kAXEnabledAttribute) as? Bool == true
             }
         }
     }
     func field(_ label: String) -> AXUIElement? {
-        find(window, owner: pid) { node in
+        content { node in
             guard text(node, [kAXRoleAttribute]).contains(kAXTextFieldRole) else { return false }
             if text(node, [kAXTitleAttribute, kAXDescriptionAttribute]).contains(label) { return true }
             guard let title = elementAttribute(node, kAXTitleUIElementAttribute), ownerPID(title) == pid else {
@@ -704,7 +721,7 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
         }
     }
     func present(_ words: String) -> Bool {
-        find(window, owner: pid) { matches($0, [kAXStaticTextRole], [words]) } != nil
+        content { matches($0, [kAXStaticTextRole], [words]) } != nil
     }
     func requireUntouched(_ paths: [String]) throws {
         guard try Data(contentsOf: tracked) == original,
@@ -714,8 +731,36 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
     }
 
     _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
-    try press(button("Enter a path…"), "open the normal path form")
-    try fill("Folder", workspace.path)
+    do {
+        _ = try wait("the staged app is frontmost before welcome input") { () -> Bool? in
+            app.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid ? true : nil
+        }
+        try press(button("Enter a path…"), "open the normal path form")
+        try fill("Folder", workspace.path)
+    } catch {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        output("Native admission diagnostic: app=\(app.isRunning) OCI=\(registryProcess.isRunning) frontmost=\(front)")
+        // Read only fixed startup labels and control state; never log field values,
+        // URLs, arbitrary labels, or anything from an unrelated application.
+        let known = ["Enter a path…", "Open folder…", "Start", "Loading...", "Set up enbu"]
+        for (scope, root) in [("window", window), ("app", ax)] {
+            var hits = [String]()
+            let cutoff = ProcessInfo.processInfo.systemUptime + 1
+            _ = find(root) { node in
+                if ProcessInfo.processInfo.systemUptime >= cutoff || hits.count >= 10 { return true }
+                guard let role = text(node, [kAXRoleAttribute]).first,
+                      [kAXButtonRole, kAXStaticTextRole, "AXHeading", NSAccessibility.Role.link.rawValue].contains(role),
+                      let label = text(node, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute])
+                          .first(where: { known.contains($0) }) else { return false }
+                let enabled = (attr(node, kAXEnabledAttribute) as? Bool).map { $0 ? "true" : "false" } ?? "missing"
+                let pressable = actions(node).contains(kAXPressAction)
+                hits.append("\(label):\(role)/own=\(ownerPID(node) == pid)/enabled=\(enabled)/press=\(pressable)")
+                return false
+            }
+            output("Native admission \(scope): \(hits.joined(separator: ", "))")
+        }
+        throw error
+    }
     try press(button("Continue"), "select isolated workspace")
     try fill("Storage", storage)
     try press(button("Create workspace"), "initialize workspace with normal keyring identity")

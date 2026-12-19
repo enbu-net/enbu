@@ -817,7 +817,7 @@ function Assert-CloseProofFiles($file, $expected, $expectedNames) {
     }
 }
 
-function Start-CloseProofProcess($binary, $directory, [switch]$ReadEndpoint) {
+function Start-CloseProofProcess($binary, $directory, [hashtable]$fixtureEnvironment, [switch]$ReadEndpoint) {
     # A hosted task can have a real checkout/tool token in its ambient env.
     # Allow only ordinary OS/runtime values and production fixture settings.
     $child = [Diagnostics.ProcessStartInfo]::new($binary)
@@ -831,11 +831,13 @@ function Start-CloseProofProcess($binary, $directory, [switch]$ReadEndpoint) {
         'SystemRoot', 'WINDIR', 'SystemDrive', 'ComSpec', 'PATH', 'PATHEXT',
         'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData',
         'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',
-        'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TMP', 'TEMP',
-        'DOCKER_CONFIG', 'XDG_DATA_HOME', 'ENBU_IDENTITY_BACKEND'
+        'APPDATA', 'LOCALAPPDATA', 'XDG_DATA_HOME'
     )) {
         $value = [Environment]::GetEnvironmentVariable($name, 'Process')
         if (-not [string]::IsNullOrEmpty($value)) { $child.EnvironmentVariables[$name] = $value }
+    }
+    foreach ($entry in $fixtureEnvironment.GetEnumerator()) {
+        $child.EnvironmentVariables[$entry.Key] = $entry.Value
     }
     return [Diagnostics.Process]::Start($child)
 }
@@ -869,25 +871,27 @@ function Invoke-UnsavedCloseProof {
     $script:step = 'prepare isolated OCI and native keyring profile'
     $store = (Resolve-Path -LiteralPath $UnsavedCloseFixture).Path
     $workspace = (New-Item -ItemType Directory -Path (Join-Path $root close-workspace)).FullName
-    $home = (New-Item -ItemType Directory -Path (Join-Path $root home)).FullName
+    $fixtureHome = (New-Item -ItemType Directory -Path (Join-Path $root home)).FullName
     $scratch = (New-Item -ItemType Directory -Path (Join-Path $root scratch)).FullName
-    $env:HOME = $home
-    $env:USERPROFILE = $home
-    $env:TMP = $scratch
-    $env:TEMP = $scratch
-    $env:DOCKER_CONFIG = (New-Item -ItemType Directory -Path (Join-Path $root empty-docker)).FullName
-    $env:ENBU_IDENTITY_BACKEND = 'keyring'
+    $fixtureEnvironment = @{
+        HOME = $fixtureHome
+        USERPROFILE = $fixtureHome
+        TMP = $scratch
+        TEMP = $scratch
+        DOCKER_CONFIG = (New-Item -ItemType Directory -Path (Join-Path $root empty-docker)).FullName
+        ENBU_IDENTITY_BACKEND = 'keyring'
+    }
     $path = Join-Path $workspace '.env'
     $source = [Text.Encoding]::UTF8.GetBytes("NATIVE_CLOSE_ORIGINAL=1`r`n")
     $expected = [Convert]::ToBase64String($source)
     [IO.File]::WriteAllBytes($path, $source)
 
-    $registry = Start-CloseProofProcess $store $scratch -ReadEndpoint
+    $registry = Start-CloseProofProcess $store $scratch $fixtureEnvironment -ReadEndpoint
     try {
         $url = Read-CloseProofEndpoint $registry
 
         $script:step = 'ordinary packaged application workspace admission'
-        $script:process = Start-CloseProofProcess $exe $scratch
+        $script:process = Start-CloseProofProcess $exe $scratch $fixtureEnvironment
         Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
         Submit-CloseProof $messages.welcome_enterPath
         Set-CloseProofField $messages.repo_pathLabel $workspace
