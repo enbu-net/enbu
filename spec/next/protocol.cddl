@@ -153,13 +153,20 @@ pack = [
   workspace: id,
   scope: id,
   content: pack-kind,
-  payload: bstr,                    ; keyset: plaintext; material: one chunk
-                                    ; encrypted under its version's DEK; every
-                                    ; other kind: age under the scope data key
+  payload: bstr,                    ; keyset and key-tree kinds: plaintext;
+                                    ; material: one chunk encrypted under its
+                                    ; version's DEK; every other kind (roster
+                                    ; ones included): age under the scope
+                                    ; data key
 ]
 
 pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
-            "changes" / "material"
+            "changes" / "material" / roster-kind / key-tree-kind
+
+; keys.md: the roster is encrypted, the tree and the seats are not.
+roster-kind = "roster-index" / "roster-page"
+key-tree-kind = "seat-index" / "seat-page" / "tree-root" / "tree-node" /
+                "tree-leaf" / "path-index"
 
 ; ---- Pack payloads (after decryption) ----
 
