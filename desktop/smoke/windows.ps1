@@ -1079,6 +1079,53 @@ function Invoke-UnsavedCloseProof {
         }
         Wait-For 'both exact original variables in the owned editor' $cleanRows | Out-Null
         Write-Output 'PASS Windows staged Desktop opened the CLI-seeded dotenv in the real editor'
+
+        $script:step = 'native Save a local copy writes the edited proposal without changing the original'
+        $saveTime = [Diagnostics.Stopwatch]::StartNew()
+        $descriptor = Join-Path $workspace 'enbu.artifact.json'
+        $descriptorHash = (Get-FileHash -LiteralPath $descriptor -Algorithm SHA256).Hash
+        Submit-CloseProof ($messages.dotenv_remove.Replace('{number}', '2'))
+        Wait-For 'the second variable is absent before saving' $removedDraft | Out-Null
+        Submit-CloseProof $messages.dotenv_save
+        Wait-For 'the saved-state Done button' {
+            $button = Button $messages.dotenv_done
+            if ($null -ne $button -and $button.Current.IsEnabled) { $button }
+        } | Out-Null
+        $copies = @(Get-ChildItem -LiteralPath $workspace -Force -Filter '.enbu-dotenv-*')
+        if ($copies.Count -ne 1 -or $copies[0] -isnot [IO.FileInfo] -or
+            $copies[0].Name -cnotmatch '^\.enbu-dotenv-[0-9a-f]{16}$' -or
+            ($copies[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Native Save did not create exactly one regular proposal in the owned fixture'
+        }
+        $copy = $copies[0]
+        $receipt = $messages.dotenv_copyWritten.Replace('{path}', $copy.Name)
+        Wait-For 'the saved receipt names that exact proposal' { Text-Visible $receipt } | Out-Null
+        $expectedAfterSave = (($expectedNames -split '\n') + @($copy.Name) | Sort-Object) -join [char]10
+        if ((Close-ProofDirectoryNames $workspace) -cne $expectedAfterSave -or
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -cne $expected) {
+            throw 'Native Save touched the source or left extra workspace files'
+        }
+        $proposalBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy.FullName))
+        $wantedBytes = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$keepName=1`r`n"))
+        if ($proposalBytes -cne $wantedBytes) {
+            throw 'Saved proposal did not preserve the first variable and omit the second'
+        }
+        Submit-CloseProof $messages.dotenv_done
+        Wait-For 'Done returns to the file view' {
+            $button = Button $messages.dotenv_edit
+            $null -ne $button -and $button.Current.IsEnabled -and
+                $null -eq (Close-ProofEdit $keepLabel) -and $null -eq (Button $messages.dotenv_done)
+        } | Out-Null
+        if ((Close-ProofDirectoryNames $workspace) -cne $expectedAfterSave -or
+            (Get-FileHash -LiteralPath $descriptor -Algorithm SHA256).Hash -cne $descriptorHash -or
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy.FullName)) -cne $wantedBytes) {
+            throw 'Done did not leave exactly the one expected local proposal'
+        }
+        [IO.File]::Delete($copy.FullName)
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Submit-CloseProof $messages.dotenv_edit
+        Wait-For 'reopening the tracked file still shows both original variables' $cleanRows | Out-Null
+        Write-Output "PASS Windows native dotenv save: saved receipt names exact copy, original untouched, Done closes, reopen restores original ($($saveTime.ElapsedMilliseconds) ms)"
         $script:step = 'real editor pointer removes exactly the second variable'
         Submit-CloseProof ($messages.dotenv_remove.Replace('{number}', '2'))
         Wait-For 'exact removed-row draft and unsaved status' $removedDraft | Out-Null
