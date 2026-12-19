@@ -24,7 +24,7 @@
     "check": "vp check && vp test"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/vscode": "1.95.0",
     "@vscode/vsce": "4.1.1",
     "knip": "6.50.0",

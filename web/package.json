@@ -37,7 +37,7 @@
     "@pandacss/dev": "2.5.0",
     "@pandacss/preset-base": "2.5.0",
     "@tanstack/router-plugin": "1.169.0",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
