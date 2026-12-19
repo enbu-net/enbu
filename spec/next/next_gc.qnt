@@ -15,10 +15,20 @@
 // Snapshot root holds every blob of its Snapshot (OCI: manifest
 // references; S3: its own copies). A blob is readable while some live
 // root holds it. Only the Authority's Snapshot root shares blobs.
+//
+// Coverage and deletion plans sit in roots of their own (c-… and d-…
+// tags), not in the Anchor's root, which is kept forever. Anchor x's
+// Coverage pack is blob COVERAGE + x, held by its Coverage root
+// COVERAGE_ROOTS + x; its plan pack is blob PLAN + x, held by its plan root
+// PLAN_ROOTS + x. A term's first Anchor writes a carry root
+// (CARRY_ROOTS + x) that references the old term's Coverage packs back to
+// its horizon, so the old Authority can delete its own Coverage roots.
 module next_gc {
   type Anchor = {
     term: int, seq: int, prev: int, snapshot: Set[int], root: int,
     coverage: Set[int], plan: Set[int],
+    // The oldest Anchor of this chain whose Coverage is still kept.
+    horizon: int,
   }
   type Commit = { anchor: int, replaces: Set[int] }
   type Authority = { cur: int, term: int, done: Set[int] }
@@ -49,15 +59,21 @@ module next_gc {
   pure val MAX_TERM = 4
   // Snapshot roots are numbered from 100 so they never collide with blobs.
   pure val SNAPSHOT_ROOTS = 100
+  pure val COVERAGE_ROOTS = 200
+  pure val PLAN_ROOTS = 300
+  pure val CARRY_ROOTS = 400
+  pure val COVERAGE = 500
+  pure val PLAN = 600
 
   var s: State
 
   action init = s' = {
     anchors: Map(0 -> { term: 1, seq: 0, prev: -1, snapshot: Set(0), root: SNAPSHOT_ROOTS,
-                        coverage: Set(), plan: Set() }),
+                        coverage: Set(), plan: Set(), horizon: 0 }),
     commits: Map(0 -> { anchor: 0, replaces: Set() }),
-    holds: Map(0 -> Set(0), SNAPSHOT_ROOTS -> Set(0)),
-    live: Set(0, SNAPSHOT_ROOTS),
+    holds: Map(0 -> Set(0), SNAPSHOT_ROOTS -> Set(0),
+               COVERAGE_ROOTS -> Set(COVERAGE), PLAN_ROOTS -> Set(PLAN)),
+    live: Set(0, SNAPSHOT_ROOTS, COVERAGE_ROOTS, PLAN_ROOTS),
     auth: Map(1 -> { cur: 0, term: 1, done: Set() }, 2 -> { cur: -1, term: 0, done: Set() }),
     backup: Map(1 -> 0, 2 -> -1),
     halted: Set(),
@@ -78,6 +94,17 @@ module next_gc {
   pure def newestBelow(st: State, t: int): int =
     1.to(MAX_TERM).fold(-1, (m, u) =>
       if (u < t and newestOf(st, u) >= 0 and (m < 0 or u > anchor(st, m).term)) newestOf(st, u) else m)
+  // The Anchors from h to x on x's chain (h inclusive): the ones whose
+  // Coverage x still keeps when its horizon is h.
+  pure def kept(st: State, h: int, x: int): Set[int] =
+    ancestors(st, x).filter(y => ancestors(st, y).contains(h))
+  // The first Anchor of x's term on x's chain.
+  pure def firstOfTerm(st: State, x: int): int =
+    ancestors(st, x).fold(x, (f, y) => if (anchor(st, y).term == anchor(st, x).term and anchor(st, y).seq == 0) y else f)
+  // Anchor id's own Coverage and plan roots, published with it.
+  pure def withOwnRoots(st: State, id: int): State =
+    st.with("holds", st.holds.put(COVERAGE_ROOTS + id, Set(COVERAGE + id)).put(PLAN_ROOTS + id, Set(PLAN + id)))
+      .with("live", st.live.union(Set(COVERAGE_ROOTS + id, PLAN_ROOTS + id)))
   pure def newestOf(st: State, t: int): int =
     st.anchors.keys().filter(x => anchor(st, x).term == t).fold(-1, (m, x) =>
       if (m < 0 or anchor(st, x).seq > anchor(st, m).seq) x else m)
@@ -101,21 +128,40 @@ module next_gc {
   // yet and adds the previous Snapshot root and every Commit root the
   // previous Snapshot or this Coverage held that the new Snapshot does
   // not. The Anchor is published before any of its plan runs.
-  action cut(a: int): bool = all {
+  //
+  // The cut may move the horizon up to the Anchor it continues from. The
+  // plan then adds the Coverage roots of this term's Anchors the horizon
+  // passed, the carry root once the horizon leaves the old term, and the
+  // plan root of the Anchor it continues from (this plan repeats what is
+  // left of it).
+  action cut(a: int): bool = cutMoving(a, false)
+  action cutMoving(a: int, advance: bool): bool = all {
     s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT,
     val me = s.auth.get(a)
     val x = anchor(s, me.cur)
     val cov = s.commits.keys().filter(c => s.commits.get(c).anchor == me.cur and s.live.contains(c))
     val snap = x.snapshot.union(cov).exclude(cov.map(c => s.commits.get(c).replaces).flatten())
     val root = SNAPSHOT_ROOTS + s.nextRoot
+    val h = if (advance) me.cur else x.horizon
+    val passed = kept(s, x.horizon, me.cur).exclude(kept(s, h, me.cur))
+    val first = firstOfTerm(s, me.cur)
+    val leaves = anchor(s, x.horizon).term < x.term and anchor(s, h).term == x.term
+    // Leaving the old term also plans the old term's own Coverage roots of
+    // the Anchors the carry root kept (an old Authority that stopped never
+    // plans them itself).
+    val carry = if (leaves) Set(CARRY_ROOTS + first).union(
+                  (if (s.holds.keys().contains(CARRY_ROOTS + first)) s.holds.get(CARRY_ROOTS + first) else Set())
+                    .map(b => COVERAGE_ROOTS + b - COVERAGE)) else Set()
     val plan = x.plan.exclude(me.done).union(Set(x.root)).union(x.snapshot.union(cov).exclude(snap))
+                .union(passed.filter(y => anchor(s, y).term == x.term).map(y => COVERAGE_ROOTS + y))
+                .union(carry).union(Set(PLAN_ROOTS + me.cur))
     all {
       me.cur >= 0, me.term == s.term or me.term == x.term,
       snap.forall(b => present(s, b)),
       val id = s.nextAnchor
-      s' = s.with("anchors", s.anchors.put(id, { term: x.term, seq: x.seq + 1, prev: me.cur, snapshot: snap,
-                    root: root, coverage: cov, plan: plan }))
-            .with("holds", s.holds.put(root, snap)).with("live", s.live.union(Set(root)))
+      s' = withOwnRoots(s, id).with("anchors", s.anchors.put(id, { term: x.term, seq: x.seq + 1, prev: me.cur, snapshot: snap,
+                    root: root, coverage: cov, plan: plan, horizon: h }))
+            .with("holds", withOwnRoots(s, id).holds.put(root, snap)).with("live", withOwnRoots(s, id).live.union(Set(root)))
             .with("auth", s.auth.set(a, { ...me, cur: id }))
             .with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
     }
@@ -160,12 +206,24 @@ module next_gc {
     base >= 0, newestBelow(s, s.term) >= 0, anchor(s, base).term == anchor(s, newestBelow(s, s.term)).term,
     val x = anchor(s, base)
     val root = SNAPSHOT_ROOTS + s.nextRoot
+    val id = s.nextAnchor
+    // A plan root already gone means the old Authority moved on to a later
+    // plan that repeats it; that work stays with the old Authority.
+    // Inheriting it also plans its root: this plan repeats it.
+    val inherited = if (present(s, PLAN + base)) x.plan.union(Set(PLAN_ROOTS + base)) else Set()
+    // The new carry root holds what the base term's carry root kept back
+    // to the horizon, so that one is planned too.
+    val oldCarry = CARRY_ROOTS + firstOfTerm(s, base)
+    val superseded = if (s.holds.keys().contains(oldCarry)) Set(oldCarry) else Set()
+    val st = withOwnRoots(s, id)
     all {
       x.snapshot.forall(b2 => present(s, b2)),
-      val id = s.nextAnchor
-      s' = s.with("anchors", s.anchors.put(id, { term: s.term, seq: 0, prev: base, snapshot: x.snapshot,
-                    root: root, coverage: Set(), plan: x.plan.union(Set(x.root)) }))
-            .with("holds", s.holds.put(root, x.snapshot)).with("live", s.live.union(Set(root)))
+      kept(s, x.horizon, base).forall(y => present(s, COVERAGE + y)),
+      s' = st.with("anchors", s.anchors.put(id, { term: s.term, seq: 0, prev: base, snapshot: x.snapshot,
+                    root: root, coverage: Set(), plan: inherited.union(Set(x.root)).union(superseded), horizon: x.horizon }))
+            .with("holds", st.holds.put(root, x.snapshot)
+                    .put(CARRY_ROOTS + id, kept(s, x.horizon, base).map(y => COVERAGE + y)))
+            .with("live", st.live.union(Set(root, CARRY_ROOTS + id)))
             .with("auth", s.auth.setBy(b, m => { ...m, cur: id }))
             .with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
     }
@@ -181,9 +239,10 @@ module next_gc {
     all {
       x.snapshot.forall(b2 => present(s, b2)),
       val id = s.nextAnchor
-      s' = s.with("anchors", s.anchors.put(id, { term: s.term, seq: 0, prev: -1, snapshot: x.snapshot,
-                    root: root, coverage: Set(), plan: Set() }))
-            .with("holds", s.holds.put(root, x.snapshot)).with("live", s.live.union(Set(root)))
+      s' = withOwnRoots(s, id).with("anchors", s.anchors.put(id, { term: s.term, seq: 0, prev: -1, snapshot: x.snapshot,
+                    root: root, coverage: Set(), plan: Set(), horizon: id }))
+            .with("holds", withOwnRoots(s, id).holds.put(root, x.snapshot))
+            .with("live", withOwnRoots(s, id).live.union(Set(root)))
             .with("auth", s.auth.setBy(b, m => { ...m, cur: id }))
             .with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
     }
@@ -217,8 +276,9 @@ module next_gc {
     nondet k = s.anchors.keys().oneOf()
     nondet r = s.live.oneOf()
     nondet replaces = Set(Set(), anchor(s, k).snapshot, visible(s, k)).oneOf()
+    nondet advance = Bool.oneOf()
     any {
-      idle, write(k, replaces), cut(a), execute(a, r), appoint(a), handover(a), handoverFrom(a, k), emergency(a), learn(a),
+      idle, write(k, replaces), cutMoving(a, advance), execute(a, r), appoint(a), handover(a), handoverFrom(a, k), emergency(a), learn(a),
       saveBackup(a), restoreBackup(a), detect(a),
     }
   }
@@ -261,7 +321,18 @@ module next_gc {
   // (`detect`), and the probe `noDoubleIssue` makes sure the simulation
   // reaches such states, so they are checked rather than exempted.
   val retained = keptAll
-  val safety = retained
+  // Every Coverage pack the current Anchor keeps (its chain back to its
+  // horizon) is readable, from the Anchor's own Coverage root or, for the
+  // old term's Anchors, from the carry root of the term's first Anchor.
+  // Unlike `retained`, this holds only without an equivocation: a restored
+  // backup that cuts again and moves its horizon deletes Coverage roots
+  // the other branch still keeps (coverageForkTest). That costs Coverage
+  // only, never a value, and a device that reads such a branch finds a
+  // Coverage root missing at or after its horizon, a storage fault, while
+  // the Authority's scan halts the term (README, Discovery).
+  val coverageKept = current(s) < 0 or doubleIssued(s) or
+    kept(s, anchor(s, current(s)).horizon, current(s)).forall(y => present(s, COVERAGE + y))
+  val safety = retained and coverageKept
 
   // Probes (each must be violated): an old Authority deleting after a
   // handover, a deletion plan crossing terms, an emergency term, a skipped
@@ -272,6 +343,13 @@ module next_gc {
     anchor(s, anchor(s, x).prev).term < anchor(s, x).term - 1))
   val noEmergency = not(s.anchors.keys().exists(x => anchor(s, x).prev == -1 and anchor(s, x).term > 1))
   val noDoubleIssue = not(doubleIssued(s))
+  // Coverage is reclaimed: some Coverage pack is gone from storage (the
+  // horizon passed it), and a carry root is deleted once the new term's
+  // horizon left the old term. A handover finds the base's plan root gone.
+  val noCoverageReclaimed = s.anchors.keys().forall(x => present(s, COVERAGE + x))
+  val noCarryReclaimed = s.anchors.keys().forall(x => not(s.holds.keys().contains(CARRY_ROOTS + x)) or s.live.contains(CARRY_ROOTS + x))
+  val noPlanRootGoneAtHandover = not(s.anchors.keys().exists(x => anchor(s, x).seq == 0 and anchor(s, x).prev >= 0 and
+    anchor(s, x).term > 1 and anchor(s, x).plan == Set(anchor(s, anchor(s, x).prev).root) and anchor(s, anchor(s, x).prev).plan != Set()))
   // A handover continues from an Anchor older than the old term's newest
   // (discovery showed the new Authority an older one, or the old
   // Authority kept cutting after it).
@@ -285,7 +363,7 @@ module next_gc {
   // deleting both keeps the head readable.
   run cutAndDeleteTest =
     init.then(write(0, Set(0))).then(cut(1))
-      .expect(anchor(s, 1).plan == Set(SNAPSHOT_ROOTS, 0) and anchor(s, 1).snapshot == Set(1))
+      .expect(anchor(s, 1).plan == Set(SNAPSHOT_ROOTS, 0, PLAN_ROOTS) and anchor(s, 1).snapshot == Set(1))
       .then(execute(1, SNAPSHOT_ROOTS)).then(execute(1, 0)).expect(retained)
 
   // A Commit root the Snapshot held is planned once a later cut replaces
@@ -370,4 +448,75 @@ module next_gc {
     init.then(write(0, Set(0))).then(cut(1)).then(write(1, Set(1))).then(cut(1)).then(appoint(2))
       .then(handoverFrom(2, 1)).expect(anchor(s, 3).prev == 1)
       .then(execute(1, 1)).then(execute(1, anchor(s, 1).root)).expect(retained)
+
+  // Moving the horizon plans the Coverage roots it passed; deleting them
+  // leaves no Coverage the current Anchor keeps missing, and the Anchor
+  // roots (forever) never held them.
+  run coverageReclaimedTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(cutMoving(1, true)).then(cutMoving(1, true))
+      .expect(anchor(s, 3).horizon == 2 and anchor(s, 3).plan.contains(COVERAGE_ROOTS + 1)
+              and anchor(s, 2).plan.contains(COVERAGE_ROOTS))
+      .then(execute(1, COVERAGE_ROOTS + 1)).then(execute(1, COVERAGE_ROOTS))
+      .expect(safety and not(noCoverageReclaimed))
+
+  // The old Authority, not aware of the handover, moves its horizon and
+  // deletes its Coverage roots; the new term still reads the Coverage it
+  // keeps through its carry root.
+  run carryKeepsOldCoverageTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(appoint(2)).then(handover(2))
+      .expect(anchor(s, 2).horizon == 0 and s.holds.get(CARRY_ROOTS + 2) == Set(COVERAGE, COVERAGE + 1))
+      .then(cutMoving(1, true)).then(cutMoving(1, true))
+      .then(execute(1, COVERAGE_ROOTS)).then(execute(1, COVERAGE_ROOTS + 1))
+      .expect(safety and not(present(s, COVERAGE + 0) and s.live.contains(COVERAGE_ROOTS)))
+
+  // Once the new term's horizon leaves the old term, the carry root is
+  // planned and deleted.
+  run carryDeletedTest =
+    init.then(cut(1)).then(appoint(2)).then(handover(2)).then(cutMoving(2, true))
+      .expect(anchor(s, 3).horizon == 2 and anchor(s, 3).plan.contains(CARRY_ROOTS + 2))
+      .then(execute(2, CARRY_ROOTS + 2)).expect(safety and not(noCarryReclaimed))
+
+  // The base's plan root is gone (the old Authority moved on to a plan
+  // that repeats it): the new term does not inherit it, and the old
+  // Authority's later plan still runs.
+  run planRootGoneTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(cut(1)).then(appoint(2))
+      .then(execute(1, PLAN_ROOTS + 1)).then(handoverFrom(2, 1))
+      .expect(anchor(s, 3).plan == Set(anchor(s, 1).root) and not(noPlanRootGoneAtHandover))
+      .then(execute(1, 0)).expect(safety)
+
+  // A restored backup cuts again at the same position and moves its
+  // horizon; its plan deletes Coverage the first branch keeps. Values stay.
+  run coverageForkTest =
+    init.then(saveBackup(1)).then(cut(1)).then(restoreBackup(1)).then(cutMoving(1, true))
+      .then(cutMoving(1, true)).expect(anchor(s, 3).plan.contains(COVERAGE_ROOTS))
+      .then(execute(1, COVERAGE_ROOTS))
+      .expect(retained and doubleIssued(s) and not(present(s, COVERAGE)))
+
+  // The old Authority stops right after the handover. The new term plans
+  // the base's plan root it inherited, and once its horizon leaves the old
+  // term, the old term's own Coverage roots with the carry root: nothing
+  // of the old term's Coverage or plans stays behind.
+  run oldTermRootsReclaimedTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(appoint(2)).then(handover(2)).then(learn(1))
+      .expect(anchor(s, 2).plan.contains(PLAN_ROOTS + 1))
+      .then(cutMoving(2, true))
+      .expect(Set(COVERAGE_ROOTS, COVERAGE_ROOTS + 1, CARRY_ROOTS + 2).subseteq(anchor(s, 3).plan))
+      .then(execute(2, COVERAGE_ROOTS)).then(execute(2, COVERAGE_ROOTS + 1)).then(execute(2, CARRY_ROOTS + 2))
+      .then(execute(2, PLAN_ROOTS + 1)).then(execute(2, PLAN_ROOTS))
+      .expect(safety and not(present(s, COVERAGE)) and not(present(s, COVERAGE + 1)) and not(present(s, PLAN + 1)))
+
+  // Two handovers before the horizon moves: the second carry root holds
+  // what the first kept, so the first is planned at the second handover,
+  // and the old Coverage roots go once the horizon leaves the old terms.
+  run repeatedHandoverCarryTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(appoint(2)).then(handover(2))
+      .then(appoint(1)).then(handover(1)).then(learn(2))
+      .expect(anchor(s, 3).plan.contains(CARRY_ROOTS + 2)
+              and s.holds.get(CARRY_ROOTS + 3) == Set(COVERAGE, COVERAGE + 1, COVERAGE + 2))
+      .then(cutMoving(1, true))
+      .expect(Set(COVERAGE_ROOTS, COVERAGE_ROOTS + 1, COVERAGE_ROOTS + 2, CARRY_ROOTS + 3).subseteq(anchor(s, 4).plan))
+      .then(execute(1, CARRY_ROOTS + 2)).then(execute(1, CARRY_ROOTS + 3))
+      .then(execute(1, COVERAGE_ROOTS)).then(execute(1, COVERAGE_ROOTS + 1)).then(execute(1, COVERAGE_ROOTS + 2))
+      .expect(safety and not(present(s, COVERAGE)) and not(present(s, COVERAGE + 1)) and not(present(s, COVERAGE + 2)))
 }
