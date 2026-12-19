@@ -10,7 +10,7 @@
 // secret. What a party can know is the closure of its own secrets over all
 // published wraps. A device's identity secret is -device.
 //
-// The tree is binary with four leaf slots (the 16-ary tree of keys.md has
+// The tree is binary with four leaf slots (the 4-ary tree of keys.md has
 // the same rules per level): slots 0..3, node 4 over slots 0 and 1, node 5
 // over slots 2 and 3, root 6 over nodes 4 and 5. Persons 1..3 have devices
 // 10p + 1 and 10p + 2. Authority devices are 91 and 92. A person joins at

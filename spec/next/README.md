@@ -13,7 +13,7 @@ Compatibility with it is out of scope.
 | [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes, three times in a row: interruption at any step, scopes created meanwhile or missed, the old kit's destruction gate |
 | [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, Coverage and plan roots apart from the Anchor, carry roots, an old Authority still deleting, a stale handover base, emergency terms |
 | [next_history.qnt](next_history.qnt) | `previous` across reader additions: a new reader never decrypts a value replaced before it joined, late Commits included |
-| [keys.md](keys.md) | Membership and key distribution at scale: person keys, roster pages, a 16-ary key tree (rLKH over `crypto/hpke`), taint, leases and dormant devices, skip links; replaces the flat `policy` and `keyset` packs where they disagree |
+| [keys.md](keys.md) | Membership and key distribution at scale: person keys, roster pages, a 4-ary key tree (rLKH over `crypto/hpke`), taint, leases and dormant devices, skip links; replaces the flat `policy` and `keyset` packs where they disagree |
 | [next_keys.qnt](next_keys.qnt) | The key tree symbolically: who can open which secret from every wrap ever published; removal, suspension, resume, a distrusted Authority device, a device asleep for many generations; five broken variants that `safety` must catch |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 

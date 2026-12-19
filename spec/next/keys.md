@@ -76,8 +76,8 @@ are shared by digest across Anchors and stay cached.
 
 ### Key tree
 
-Each scope has a 16-ary tree whose leaves are the persons with `read` in
-that scope.
+Each scope has a 4-ary tree whose leaves are the persons with `read` in
+that scope (arity below).
 
 - **Person key.** The Authority draws a 32-byte seed and derives an HPKE
   key pair (`MLKEM768X25519`, X-Wing) with `DeriveKeyPair`. The leaf
@@ -100,12 +100,31 @@ that scope.
 A device reads its leaf position from the roster, fetches the root and
 the depth-many nodes down to its leaf (one round trip per level, or one in
 all through the path index below), opens its seed with its own identity
-and climbs: about 1 age open and 3 HPKE opens at 1,000 people. It needs
+and climbs: about 1 age open and 5 HPKE opens at 1,000 people. It needs
 nothing older than the current tree, however long it was away.
 
 To spare round trips, the Anchor also carries a **path index**: per leaf
 position, nothing; per tree level, the list of node references, so a
 device asks for its whole path in one parallel batch.
+
+**Arity.** Removing a person refreshes the depth-many nodes on its path,
+each sealed once per child, so a removal costs about
+`arity × ⌈log_arity N⌉` seals (one X-Wing seal is about 1.1 KB):
+
+| Arity | Depth at 1,000 | Seals per removal at 1,000 | Depth at 10,000 | Seals at 10,000 |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 10 | 20 (≈ 22 KB) | 14 | 28 |
+| 4 | 5 | 20 (≈ 22 KB) | 7 | 28 |
+| 8 | 4 | 32 (≈ 35 KB) | 5 | 40 |
+| 16 | 3 | 48 (≈ 53 KB) | 4 | 64 |
+
+The product is smallest at 3 to 4. A larger arity makes the tree
+shallower, but the path index fetches the whole path in one round trip at
+any depth, so depth costs only HPKE opens (well under a millisecond each).
+A blank (vacated) node is replaced by its children in its parent's seals,
+which grows with the arity. rLKH's bound improves with arity but stays
+polynomial at depth 5. Hence 4. The end-to-end benchmark measures 2, 4, 8
+and 16 before this is fixed.
 
 ## Operations
 
