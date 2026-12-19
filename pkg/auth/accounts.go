@@ -201,8 +201,9 @@ func (a Accounts) setActive(userID int64) error {
 	return nil
 }
 
-// storeDeviceToken saves the account a Device Flow sign-in authorized.
-func (c *deviceFlowClient) storeDeviceToken(ctx context.Context, accessToken string) (*StoredToken, error) {
+// finishDeviceLogin saves ordinary sign-ins only. A prune must use the
+// same GitHub account, and must never replace its everyday credential.
+func (c *deviceFlowClient) finishDeviceLogin(ctx context.Context, accessToken string) (*StoredToken, error) {
 	login, userID, err := c.user(ctx, accessToken)
 	if err != nil {
 		return nil, fmt.Errorf("getting GitHub user: %w", err)
@@ -212,6 +213,12 @@ func (c *deviceFlowClient) storeDeviceToken(ctx context.Context, accessToken str
 	}
 
 	token := &StoredToken{AccessToken: accessToken, Username: login, UserID: userID}
+	if c.pruneUserID != 0 {
+		if userID != c.pruneUserID {
+			return nil, apperr.New(apperr.CodeAuthPruneAccount, "authorize pruning with the active GitHub account", apperr.Params{"account": login})
+		}
+		return token, nil
+	}
 	if err := c.accounts.Save(token); err != nil {
 		return nil, fmt.Errorf("saving token: %w", err)
 	}

@@ -1,9 +1,12 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 func TestParseStorageURLOptions(t *testing.T) {
@@ -64,6 +67,33 @@ func TestParseStorageURLLowercasesTheHost(t *testing.T) {
 	}
 	if loc.Host != "ghcr.io" || loc.Path != "/Team/App" {
 		t.Fatalf("location = %+v", loc)
+	}
+}
+
+func TestGHCRPruneCredentialIsSeparateAndLazy(t *testing.T) {
+	t.Parallel()
+	prompts := 0
+	a := &App{
+		Runtime: Runtime{GHCRDeleteToken: func() (string, error) {
+			prompts++
+			// Stop here: no Packages API request.
+			return "", context.Canceled
+		}},
+		TokenProvider: func() (string, string, error) { return "", "", errSignedOut },
+	}
+	store, err := a.openStorage("oci://ghcr.io/team/app-enbu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ociCredential("ghcr.io")(t.Context(), "ghcr.io"); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+		t.Fatalf("registry: %v", err)
+	}
+	if prompts != 0 {
+		t.Fatal("opening the store or requesting a registry credential prompted for deletion")
+	}
+	err = store.Delete(t.Context(), storage.ArtifactCommit, storage.Sum([]byte("fixture")))
+	if !errors.Is(err, context.Canceled) || prompts != 1 {
+		t.Fatalf("Packages prompts = %d, err = %v", prompts, err)
 	}
 }
 

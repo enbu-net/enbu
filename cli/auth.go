@@ -75,7 +75,7 @@ switch back with 'enbu auth switch'.`,
 			}
 			var err error
 			if token == nil {
-				token, err = signInWithDeviceFlow(cmd, deps)
+				token, err = deps.login(cmd.Context(), devicePrompt(cmd, deps.openBrowser))
 			}
 			if err != nil {
 				return err
@@ -93,17 +93,16 @@ switch back with 'enbu auth switch'.`,
 	}
 }
 
-// signInWithDeviceFlow signs in through the Device Flow. The code goes to stderr, so
-// --json output stays clean.
-func signInWithDeviceFlow(cmd *cobra.Command, deps authLoginDeps) (*auth.StoredToken, error) {
-	return deps.login(cmd.Context(), func(device auth.DeviceAuthorization) error {
+// devicePrompt writes the code to stderr so --json output stays clean.
+func devicePrompt(cmd *cobra.Command, openBrowser func(string) error) auth.DevicePrompter {
+	return func(device auth.DeviceAuthorization) error {
 		cmd.PrintErrf("Enter the code %s at %s\n", device.UserCode, device.VerificationURI)
-		if err := deps.openBrowser(device.VerificationURI); err != nil {
+		if err := openBrowser(device.VerificationURI); err != nil {
 			cmd.PrintErrln("Could not open the browser automatically; open the URL above manually.")
 		}
 		cmd.PrintErrln("Waiting for authorization...")
 		return nil
-	})
+	}
 }
 
 func newAuthLogoutCommand(a *app.App) *cobra.Command {

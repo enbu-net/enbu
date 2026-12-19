@@ -81,7 +81,9 @@ enbu run -- my-command
 
 `run` reads the verified dotenv view. Use `--file PATH` to select another
 dotenv file. Approvals belong to the device and file. Loader variables
-require `--allow` each time.
+(including Git commands and Lua startup settings), `ENBU_*` and `GITHUB_TOKEN`
+require `--allow NAME` each time, even if approved previously. This filters
+the shared file; it does not clear values inherited from the shell.
 
 ### Edit .env variables in Desktop or VS Code
 
@@ -243,6 +245,10 @@ This uses a production CLI build, temporary repository data and the host TPM,
 covering init/add/pull/edit/push/history and Identity reload between CLI processes.
 
 ### GitHub credentials
+
+Sign-in requests `write:packages`. Only [pruning GHCR history](docs/storage.md#retention)
+requests deletion separately. Existing grants and externally supplied
+`GITHUB_TOKEN` permissions are not changed by upgrading.
 
 | Environment | Default storage | Fallback |
 | --- | --- | --- |

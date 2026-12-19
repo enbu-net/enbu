@@ -43,8 +43,8 @@ Pull checks portable paths and protected names (see
 components and checks the local base before replacing a file. These checks
 cannot prevent every race with another local process changing directories.
 `enbu run` requires approval for variable names and explicit permission
-each time for loader variables. A program receiving a secret can disclose
-it. Output masking cannot prevent that program from transforming data.
+each time for loader variables, `ENBU_*` and `GITHUB_TOKEN` from the shared file.
+A program receiving a secret can disclose it. Output masking cannot prevent that program from transforming data.
 
 See [device storage](identity.md), [the repository protocol](../spec/artifact.md)
 and [formal model scope](../spec/README.md).
