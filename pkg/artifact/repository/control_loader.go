@@ -191,9 +191,10 @@ func (l *controlLoader) finish(ctx context.Context, step *controlStep) error {
 	draft := step.draft
 	if draft == nil {
 		// Deep paths with large rosters retain just the parent links. At
-		// most one additional read, checked against the same address.
+		// most one additional read, checked against the same address, and
+		// counted like every other read.
 		var err error
-		draft, err = l.read(ctx, step.id)
+		draft, err = l.fetch(ctx, step.id)
 		if err != nil {
 			return err
 		}

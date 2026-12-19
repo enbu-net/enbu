@@ -130,3 +130,57 @@ func TestPruneGraphResumesByRootAfterLostReply(t *testing.T) {
 		t.Fatal("lost baseline after deleting roots")
 	}
 }
+
+// A listing that lacks a target proves nothing: only a direct read that
+// reports the object absent may end a prune, and an unknown state is an error.
+func TestPrunePendingDoesNotTrustListing(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	memory := storagetest.NewMemory()
+	transient := errors.New("registry unavailable")
+	var stale, failRead bool
+	store := storagetest.Wrap(memory, storagetest.Hooks{
+		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind) ([]digest.Digest, error) {
+			if stale && kind != storage.ArtifactControl {
+				return nil, nil
+			}
+			return next.Discover(ctx, kind)
+		},
+		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, id digest.Digest) ([]byte, error) {
+			if failRead && (RetiredObject{Kind: kind, ID: artifact.Digest{1}}).valid() {
+				return nil, transient
+			}
+			return next.FetchHead(ctx, kind, id)
+		},
+	})
+	owner, key, signer := cutDevice(t, 0)
+	repo, err := Initialize(ctx, store, artifact.ID{1}, artifact.ID{2}, signer, owner.Recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
+	if _, err := w.StageEdit(ctx, store, signer, []artifact.Change{edit(1, inline([]byte("old")))}); err != nil {
+		t.Fatal(err)
+	}
+	w = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
+	confirmed, err := w.PreparePrune(ctx, signer, key.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
+	stale = true
+	if pending, err := w.PrunePending(ctx, signer.Public(), key.Identity, confirmed); err != nil || !pending {
+		t.Fatalf("stale listing hid a retired Commit: pending=%v, %v", pending, err)
+	}
+	failRead = true
+	if pending, err := w.PrunePending(ctx, signer.Public(), key.Identity, confirmed); !errors.Is(err, transient) || pending {
+		t.Fatalf("unknown state read as complete: pending=%v, %v", pending, err)
+	}
+	failRead = false
+	if n, err := w.PruneAt(ctx, signer.Public(), key.Identity, confirmed); err != nil || n == 0 {
+		t.Fatal(n, err)
+	}
+	if pending, err := w.PrunePending(ctx, signer.Public(), key.Identity, confirmed); err != nil || pending {
+		t.Fatalf("after deletion: pending=%v, %v", pending, err)
+	}
+}

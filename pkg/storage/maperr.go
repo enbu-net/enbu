@@ -57,3 +57,8 @@ func (m errorMapper) IndexArtifactManifest(manifest, commit digest.Digest) {
 		index.IndexArtifactManifest(manifest, commit)
 	}
 }
+
+func (m errorMapper) Present(ctx context.Context, kind Kind, rev digest.Digest) (bool, error) {
+	ok, err := Present(ctx, m.Store, kind, rev)
+	return ok, m.wrap(err)
+}

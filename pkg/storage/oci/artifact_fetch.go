@@ -3,11 +3,13 @@ package oci
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2/errdef"
 )
 
 // IndexArtifactManifest records a locator from a restored replica. FetchHead
@@ -139,4 +141,27 @@ func (g *artifactGraph) page(ctx context.Context, desc *ocispec.Descriptor) ([]o
 		}
 	}
 	return m.Layers, nil
+}
+
+// Present answers for a root from its tag alone: a root whose tag resolves
+// is still there, even when a layer under it is not.
+func (g *artifactGraph) Present(ctx context.Context, kind storage.Kind, rev digest.Digest) (bool, error) {
+	if !kind.ArtifactRoot() {
+		_, err := g.FetchHead(ctx, kind, rev)
+		if errors.Is(err, storage.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	name, err := storage.Name(kind, rev)
+	if err != nil {
+		return false, err
+	}
+	if _, err := g.repo.Resolve(ctx, name); err != nil {
+		if errors.Is(err, errdef.ErrNotFound) {
+			return false, nil
+		}
+		return false, remoteError(err)
+	}
+	return true, nil
 }
