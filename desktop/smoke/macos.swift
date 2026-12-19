@@ -266,8 +266,8 @@ func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool
     throw Failure("\(stage): no writable native selection; AX actions \(offered.joined(separator: ","))")
 }
 
-func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) throws {
-    try press(element(ax, [kAXButtonRole], labels), "open native folder picker")
+func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, trigger: AXUIElement? = nil) throws {
+    try press(trigger ?? element(ax, [kAXButtonRole], labels), "open native folder picker")
     var openPanel = try wait("native folder picker") { panel(ax) }
     if let path {
         let fixture = path.lastPathComponent
@@ -573,25 +573,41 @@ func run(_ bundle: URL) throws {
 }
 
 // Opt-in only: production bundle, real NSWindow, test-owned workspace and OCI.
-func runUnsavedClose(_ bundle: URL, registry: URL) throws {
+func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
     let started = ProcessInfo.processInfo.systemUptime
     let fm = FileManager.default
     let host = ProcessInfo.processInfo.environment
-    guard host["GITHUB_ACTIONS"] == "true", host["RUNNER_ENVIRONMENT"] == "github-hosted" else {
-        throw Failure("unsaved close requires a disposable GitHub-hosted macOS runner")
+    guard host["GITHUB_ACTIONS"] == "true", host["RUNNER_ENVIRONMENT"] == "github-hosted",
+          let runnerTemp = host["RUNNER_TEMP"],
+          let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
+        throw Failure("unsaved close requires a disposable GitHub-hosted macOS temporary and Downloads directory")
+    }
+    let bin = registry.deletingLastPathComponent().resolvingSymlinksInPath()
+    guard registry.lastPathComponent == "loopbackoci", cli.lastPathComponent == "enbu",
+          cli.deletingLastPathComponent().resolvingSymlinksInPath() == bin,
+          bin.deletingLastPathComponent().path == URL(fileURLWithPath: runnerTemp).resolvingSymlinksInPath().path else {
+        throw Failure("expected both fixture executables in the same runner-temporary build directory")
+    }
+    var isDirectory: ObjCBool = false
+    guard fm.fileExists(atPath: downloads.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+        throw Failure("the hosted runner Downloads directory does not exist")
     }
 
     let root = fm.temporaryDirectory.appendingPathComponent("enbu-close-\(UUID().uuidString)", isDirectory: true)
     try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: root) }
     let appExecutable = bundle.appendingPathComponent("Contents/MacOS/enbu-desktop")
-    guard fm.isExecutableFile(atPath: appExecutable.path), fm.isExecutableFile(atPath: registry.path) else {
-        throw Failure("the staged enbu app or test registry executable is missing")
+    guard [appExecutable, registry, cli].allSatisfy({ fm.isExecutableFile(atPath: $0.path) }) else {
+        throw Failure("the staged enbu app or CLI/registry fixture executable is missing")
     }
-    let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+    // The real NSOpenPanel can select this exact unique row from Downloads,
+    // like the baseline smoke. Only these synthetic workspace files live there.
+    let workspace = downloads.appendingPathComponent("Enbu close \(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: workspace, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: workspace) }
     let profile = root.appendingPathComponent("data", isDirectory: true)
     let docker = root.appendingPathComponent("docker", isDirectory: true)
-    for folder in [workspace, profile, docker] {
+    for folder in [profile, docker] {
         try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     }
     let tracked = workspace.appendingPathComponent(".env")
@@ -644,6 +660,38 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
               value == "oci://127.0.0.1:\(port)/native-smoke/close?plain_http=true" else { return nil }
         return value
     }
+
+    func seed(_ phase: String, _ arguments: [String], seconds: Double) throws {
+        let child = Process()
+        child.executableURL = cli
+        child.currentDirectoryURL = workspace
+        child.environment = environment
+        child.arguments = arguments
+        child.standardOutput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        try child.run()
+        defer { stopChild(child) }
+        let deadline = ProcessInfo.processInfo.systemUptime + seconds
+        while child.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        guard !child.isRunning else { throw Failure("timed out during stock CLI fixture \(phase)") }
+        guard child.terminationReason == .exit, child.terminationStatus == 0 else {
+            throw Failure("stock CLI fixture \(phase) did not exit normally with status 0 (status \(child.terminationStatus))")
+        }
+    }
+    let seeded = ProcessInfo.processInfo.systemUptime
+    try seed("init", ["init", storage], seconds: 8)
+    try seed("add", ["add", ".env", "--merge-mode", "dotenv"], seconds: 5)
+    let descriptor = workspace.appendingPathComponent("enbu.artifact.json")
+    let location = try JSONSerialization.jsonObject(with: Data(contentsOf: descriptor)) as? [String: Any]
+    let paths = [".env", "enbu.artifact.json"]
+    guard let actual = location?["storage"] as? String, actual.utf8.elementsEqual(storage.utf8),
+          try Data(contentsOf: tracked) == original,
+          try fm.contentsOfDirectory(atPath: workspace.path).sorted() == paths else {
+        throw Failure("CLI-seeded fixture does not match the exact workspace, loopback descriptor or original file")
+    }
+    print("macOS stock CLI fixture seeded without push (\(Int((ProcessInfo.processInfo.systemUptime - seeded) * 1_000)) ms)")
 
     let app = Process()
     app.executableURL = appExecutable
@@ -720,38 +768,6 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
             text(input, [kAXValueAttribute]).contains(value) ? true : nil
         }
     }
-    func fillStorage(_ url: String) throws {
-        let input = try wait("Storage field in the owned setup window") { field("Storage") }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              AXUIElementSetAttributeValue(input, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
-            throw Failure("could not focus Storage in the frontmost owned setup window")
-        }
-        _ = try wait("native focus on the exact owned Storage field") { () -> Bool? in
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                  let fresh = field("Storage"), CFEqual(fresh, input),
-                  let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
-                  ownerPID(focused) == pid, CFEqual(focused, fresh) else { return nil }
-            return true
-        }
-        var writable = DarwinBoolean(false)
-        guard AXUIElementIsAttributeSettable(input, kAXValueAttribute as CFString, &writable) == .success,
-              writable.boolValue,
-              AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, url as CFString) == .success else {
-            throw Failure("the exact focused Storage field did not accept the edit")
-        }
-        // A fresh read of the owned control and the renderer's enabled Create
-        // action distinguish a committed edit from a setter acknowledgement.
-        _ = try wait("renderer-acknowledged exact Storage and enabled Create workspace") { () -> Bool? in
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                  let fresh = field("Storage"),
-                  let current = text(fresh, [kAXValueAttribute]).first, current.utf8.elementsEqual(url.utf8),
-                  content({
-                      matches($0, [kAXButtonRole], ["Create workspace"]) &&
-                          attr($0, kAXEnabledAttribute) as? Bool == true
-                  }) != nil else { return nil }
-            return true
-        }
-    }
     func present(_ words: String) -> Bool {
         content { matches($0, [kAXStaticTextRole], [words]) } != nil
     }
@@ -763,61 +779,22 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
     }
 
     _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
-    do {
-        _ = try wait("the staged app is frontmost before welcome input") { () -> Bool? in
-            app.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid ? true : nil
-        }
-        try press(button("Enter a path…"), "open the normal path form")
-        try fill("Folder", workspace.path)
-    } catch {
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
-        output("Native admission diagnostic: app=\(app.isRunning) OCI=\(registryProcess.isRunning) frontmost=\(front)")
-        // Read only fixed startup labels and control state; never log field values,
-        // URLs, arbitrary labels, or anything from an unrelated application.
-        let known = ["Enter a path…", "Open folder…", "Start", "Loading...", "Set up enbu"]
-        for (scope, root) in [("window", window), ("app", ax)] {
-            var hits = [String]()
-            let cutoff = ProcessInfo.processInfo.systemUptime + 1
-            _ = find(root) { node in
-                if ProcessInfo.processInfo.systemUptime >= cutoff || hits.count >= 10 { return true }
-                guard let role = text(node, [kAXRoleAttribute]).first,
-                      [kAXButtonRole, kAXStaticTextRole, "AXHeading", NSAccessibility.Role.link.rawValue].contains(role),
-                      let label = text(node, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute])
-                          .first(where: { known.contains($0) }) else { return false }
-                let enabled = (attr(node, kAXEnabledAttribute) as? Bool).map { $0 ? "true" : "false" } ?? "missing"
-                let pressable = actions(node).contains(kAXPressAction)
-                hits.append("\(label):\(role)/own=\(ownerPID(node) == pid)/enabled=\(enabled)/press=\(pressable)")
-                return false
-            }
-            output("Native admission \(scope): \(hits.joined(separator: ", "))")
-        }
-        throw error
+    _ = try wait("the staged app is frontmost before opening the seeded workspace") { () -> Bool? in
+        app.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid ? true : nil
     }
-    try press(button("Continue"), "select isolated workspace")
-    try fillStorage(storage)
-    try press(button("Create workspace"), "initialize workspace with normal keyring identity")
-    _ = try wait("normal local workspace track form") { field("Path in the repository") }
-    let descriptor = workspace.appendingPathComponent("enbu.artifact.json")
-    let location = try JSONSerialization.jsonObject(with: Data(contentsOf: descriptor)) as? [String: Any]
-    guard location?["storage"] as? String == storage else {
-        throw Failure("the packaged app did not create the exact anonymous local workspace")
-    }
-    print("PASS macOS packaged fixture admission: ordinary anonymous OCI / generated runner keyring identity")
-    try fill("Path in the repository", ".env")
-    try press(button("Track file"), "track the existing synthetic dotenv file")
-    try press(button("Edit .env variables"), "open the normal dotenv editor")
-    let paths = try fm.contentsOfDirectory(atPath: workspace.path).sorted()
-    guard paths.contains("enbu.artifact.json"), paths.contains(".env"),
-          paths.filter({ $0.hasPrefix(".env") }) == [".env"],
-          !paths.contains(where: { $0.hasPrefix(".enbu-dotenv-") }) else {
-        throw Failure("workspace did not contain exactly the expected tracked dotenv and no proposal")
-    }
+    let open = try button("Open folder…")
+    try choose(ax, pid, ["Open folder…"], workspace, trigger: open)
+    _ = try checkedConfig(profile.appendingPathComponent("enbu/gui.toml"), workspace)
+    try requireUntouched(paths)
+
+    try press(button("Edit .env variables"), "open the CLI-seeded tracked dotenv")
     let name = "Variable name 1"
     let changed = "NATIVE_EDITED"
     let before = try wait("original variable name in owned editor") { field(name) }
     guard text(before, [kAXValueAttribute]).contains("NATIVE_ORIGINAL") else {
         throw Failure("editor did not load the original fixture")
     }
+    print("PASS macOS staged Desktop opened the CLI-seeded dotenv in the real editor")
     try fill(name, changed, focus: true)
     _ = try wait("visible unsaved state and exact edited variable") { () -> Bool? in
         guard let input = field(name), text(input, [kAXValueAttribute]).contains(changed),
@@ -869,7 +846,7 @@ func runUnsavedClose(_ bundle: URL, registry: URL) throws {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if args.count == 3 && args[1] == "--unsaved-close-fixture" {
+if args.count == 4 && args[1] == "--unsaved-close-fixture" {
     if let reason = preflight() {
         output("NOT RUN: macOS native unsaved close: \(reason)")
         exit(77)
@@ -877,7 +854,8 @@ if args.count == 3 && args[1] == "--unsaved-close-fixture" {
     do {
         try runUnsavedClose(
             URL(fileURLWithPath: args[0], isDirectory: true),
-            registry: URL(fileURLWithPath: args[2])
+            registry: URL(fileURLWithPath: args[2]),
+            cli: URL(fileURLWithPath: args[3])
         )
         exit(0)
     } catch {

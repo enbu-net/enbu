@@ -259,19 +259,26 @@ jobs:
           trap 'rm -rf -- "$scratch" "$details"' EXIT
           if [ "$RUNNER_OS" = Windows ]; then
             fixture=$(cygpath -w "$scratch/loopbackoci.exe")
+            cli=$(cygpath -w "$scratch/enbu.exe")
             app=$(cygpath -w "$temp/enbu-gui-stage/enbu-desktop.exe")
             diagnostics=$(cygpath -w "$details")
             go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
+            helper_built=$SECONDS
+            go build -mod=readonly -o "$cli" .
             built=$SECONDS
             MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
-              -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture"
+              -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture" -UnsavedCloseCLI "$cli"
           else
             fixture="$scratch/loopbackoci"
+            cli="$scratch/enbu"
             go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
+            helper_built=$SECONDS
+            go build -mod=readonly -o "$cli" .
             built=$SECONDS
-            TMPDIR="$temp" "$temp/enbu-gui-smoke" "$temp/enbu-gui-stage/enbu-desktop.app" --unsaved-close-fixture "$fixture"
+            TMPDIR="$temp" "$temp/enbu-gui-smoke" "$temp/enbu-gui-stage/enbu-desktop.app" --unsaved-close-fixture "$fixture" "$cli"
           fi
-          printf 'Native unsaved close: **PASS** (%s s total; fixture build %s s).\n' "$SECONDS" "$built" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Native unsaved close: **PASS** (%s s total; helper build %s s, CLI build %s s).\n' \
+            "$SECONDS" "$helper_built" "$((built - helper_built))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep a native UI failure screenshot
         if: failure() && steps.windows-smoke.outcome == 'failure'

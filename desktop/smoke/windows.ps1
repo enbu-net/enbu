@@ -6,7 +6,8 @@ param(
     [switch]$Probe,
     [string]$App,
     [string]$Diagnostics,
-    [string]$UnsavedCloseFixture
+    [string]$UnsavedCloseFixture,
+    [string]$UnsavedCloseCLI
 )
 
 Set-StrictMode -Version Latest
@@ -481,6 +482,9 @@ if (-not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
 if (-not $App -or -not $Diagnostics) {
     throw 'Specify -App and a fresh runner-local -Diagnostics directory'
 }
+if ([bool]$UnsavedCloseFixture -ne [bool]$UnsavedCloseCLI) {
+    throw 'Specify both native close fixture binaries or neither'
+}
 if ($UnsavedCloseFixture) {
     # Keep storage, per-user state, WebView2 and child temp files in a fresh
     # direct child of the hosted runner's temporary root.
@@ -795,39 +799,6 @@ function Set-CloseProofField($name, $value, [switch]$Focus) {
     } | Out-Null
 }
 
-function Set-CloseProofStorage([string]$url) {
-    $label = $messages.init_storage
-    $creation = $messages.artifact_init
-    $window = Wait-For 'owned setup window' { Window 'enbu' }
-    $hwnd = [IntPtr]$window.Current.NativeWindowHandle
-    $field = Wait-For 'Storage field in the owned setup window' {
-        Find-Control $window $uia::NameProperty $label ([System.Windows.Automation.ControlType]::Edit)
-    } 5
-    if (-not [EnbuDesktopSmoke]::IsForegroundWindow($hwnd)) {
-        throw 'The owned setup window is not foreground before focusing Storage'
-    }
-    $field.SetFocus()
-    $input = Wait-For 'native focus on the exact owned Storage field' {
-        $fresh = Find-Control $window $uia::NameProperty $label ([System.Windows.Automation.ControlType]::Edit)
-        $focused = $uia::FocusedElement
-        if ($null -ne $fresh -and $null -ne $focused -and [EnbuDesktopSmoke]::IsForegroundWindow($hwnd) -and
-            [System.Windows.Automation.Automation]::Compare($fresh, $field) -and
-            [System.Windows.Automation.Automation]::Compare($focused, $fresh)) { $fresh }
-    } 5
-    $values = Settings-Values $input
-    if ($values.Current.IsReadOnly) { throw 'Owned Storage field is read-only' }
-    $values.SetValue($url)
-    # The renderer must accept the value, not just the original UIA wrapper.
-    # Create is disabled while the controlled React value is empty.
-    Wait-For 'renderer-acknowledged exact Storage and enabled Create workspace' {
-        $fresh = Find-Control $window $uia::NameProperty $label ([System.Windows.Automation.ControlType]::Edit)
-        $submit = Find-Control $window $uia::NameProperty $creation ([System.Windows.Automation.ControlType]::Button)
-        $null -ne $fresh -and $null -ne $submit -and $submit.Current.IsEnabled -and
-            [EnbuDesktopSmoke]::IsForegroundWindow($hwnd) -and
-            [string]::Equals((Settings-Values $fresh).Current.Value, $url, [StringComparison]::Ordinal)
-    } 5 | Out-Null
-}
-
 function Submit-CloseProof($label, $seconds = 10) {
     Click-WebView (Wait-For "enabled application action $label" {
         $button = Button $label
@@ -850,15 +821,17 @@ function Assert-CloseProofFiles($file, $expected, $expectedNames) {
     }
 }
 
-function Start-CloseProofProcess($binary, $directory, [hashtable]$fixtureEnvironment, [switch]$ReadEndpoint) {
+function Start-CloseProofProcess($binary, $directory, [hashtable]$fixtureEnvironment,
+    [string]$Arguments = '', [switch]$ReadEndpoint, [switch]$Quiet) {
     # A hosted task can have a real checkout/tool token in its ambient env.
     # Allow only ordinary OS/runtime values and production fixture settings.
     $child = [Diagnostics.ProcessStartInfo]::new($binary)
     $child.UseShellExecute = $false
     $child.WorkingDirectory = $directory
-    $child.CreateNoWindow = [bool]$ReadEndpoint
-    $child.RedirectStandardOutput = [bool]$ReadEndpoint
-    $child.RedirectStandardError = [bool]$ReadEndpoint
+    $child.Arguments = $Arguments
+    $child.CreateNoWindow = $ReadEndpoint -or $Quiet
+    $child.RedirectStandardOutput = $ReadEndpoint -or $Quiet
+    $child.RedirectStandardError = $ReadEndpoint -or $Quiet
     $child.EnvironmentVariables.Clear()
     foreach ($name in @(
         'SystemRoot', 'WINDIR', 'SystemDrive', 'ComSpec', 'PATH', 'PATHEXT',
@@ -899,10 +872,47 @@ function Read-CloseProofEndpoint($registry) {
     return $url
 }
 
+function Invoke-CloseSeedCommand($binary, $directory, [hashtable]$fixtureEnvironment,
+    [ValidateSet('init', 'add')][string]$stage, [string]$url) {
+    if ($stage -ceq 'init') {
+        # ProcessStartInfo launches the binary directly; only pass the exact
+        # bounded lease already accepted from the test-owned loopback helper.
+        $address = [regex]::Match($url, '^oci://127\.0\.0\.1:([1-9][0-9]{0,4})/native-smoke/close\?plain_http=true$')
+        if (-not $address.Success -or [int]$address.Groups[1].Value -gt 65535) {
+            throw 'Refusing to seed outside the exact loopback registry'
+        }
+        $arguments = "init $url"
+        $limit = 8000
+    } else {
+        $arguments = 'add .env --merge-mode dotenv'
+        $limit = 5000
+    }
+    $child = Start-CloseProofProcess $binary $directory $fixtureEnvironment -Arguments $arguments -Quiet
+    try {
+        $handle = $child.SafeHandle
+        $childId = $child.Id
+        $null = $child.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $null = $child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        if (-not $child.WaitForExit($limit)) { throw "Timed out during stock CLI fixture $stage" }
+        $status = [EnbuDesktopSmoke]::StagedProcessExitCode($handle, $childId)
+        if ($status -ne 0) { throw "Stock CLI fixture ${stage} exited with explicit status $status" }
+    } finally {
+        if (-not $child.HasExited) { $child.Kill(); $null = $child.WaitForExit(2000) }
+        $child.Dispose()
+    }
+}
+
 function Invoke-UnsavedCloseProof {
     $start = [Diagnostics.Stopwatch]::StartNew()
     $script:step = 'prepare isolated OCI and native keyring profile'
-    $store = (Resolve-Path -LiteralPath $UnsavedCloseFixture).Path
+    $store = Get-Item -LiteralPath $UnsavedCloseFixture
+    $cli = Get-Item -LiteralPath $UnsavedCloseCLI
+    if ($store -isnot [IO.FileInfo] -or $cli -isnot [IO.FileInfo] -or
+        $store.Name -cne 'loopbackoci.exe' -or $cli.Name -cne 'enbu.exe' -or
+        -not [string]::Equals($store.DirectoryName, $cli.DirectoryName, [StringComparison]::OrdinalIgnoreCase) -or
+        -not [string]::Equals($store.Directory.Parent.FullName, $runnerTemp, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Expected both fixture executables in the same runner-temporary build directory'
+    }
     $workspace = (New-Item -ItemType Directory -Path (Join-Path $root close-workspace)).FullName
     $fixtureHome = (New-Item -ItemType Directory -Path (Join-Path $root home)).FullName
     $scratch = (New-Item -ItemType Directory -Path (Join-Path $root scratch)).FullName
@@ -919,33 +929,36 @@ function Invoke-UnsavedCloseProof {
     $expected = [Convert]::ToBase64String($source)
     [IO.File]::WriteAllBytes($path, $source)
 
-    $registry = Start-CloseProofProcess $store $scratch $fixtureEnvironment -ReadEndpoint
+    $registry = Start-CloseProofProcess $store.FullName $scratch $fixtureEnvironment -ReadEndpoint
     try {
         $url = Read-CloseProofEndpoint $registry
+        $seedTime = [Diagnostics.Stopwatch]::StartNew()
+        $script:step = 'stock CLI seeds disposable workspace (init, add only)'
+        Invoke-CloseSeedCommand $cli.FullName $workspace $fixtureEnvironment init $url
+        Invoke-CloseSeedCommand $cli.FullName $workspace $fixtureEnvironment add
+        $location = Get-Content -LiteralPath (Join-Path $workspace enbu.artifact.json) -Encoding UTF8 -Raw | ConvertFrom-Json
+        if (-not [string]::Equals($location.storage, $url, [StringComparison]::Ordinal)) {
+            throw 'CLI-seeded workspace does not name the exact anonymous loopback registry'
+        }
+        $expectedNames = ".env`nenbu.artifact.json"
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Write-Output "Windows stock CLI fixture seeded without push ($($seedTime.ElapsedMilliseconds) ms)"
 
-        $script:step = 'ordinary packaged application workspace admission'
+        $script:step = 'staged Desktop opens the CLI-seeded workspace with the native picker'
         $script:process = Start-CloseProofProcess $exe $scratch $fixtureEnvironment
         Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
-        Submit-CloseProof $messages.welcome_enterPath
-        Set-CloseProofField $messages.repo_pathLabel $workspace
-        Submit-CloseProof $messages.repo_continue
-        Set-CloseProofStorage $url
-        Submit-CloseProof $messages.artifact_init
-        Wait-For 'admitted local workspace track form' { Close-ProofEdit $messages.artifact_path } 12 | Out-Null
-        $location = Get-Content -LiteralPath (Join-Path $workspace enbu.artifact.json) -Encoding UTF8 -Raw | ConvertFrom-Json
-        if ($location.storage -cne $url) { throw 'The packaged app did not create the exact anonymous local workspace' }
-        Write-Output 'PASS Windows packaged fixture admission: ordinary anonymous OCI / generated runner keyring identity'
+        Pick $messages.welcome_openFolder $workspace
+        Assert-Selection $workspace @($workspace)
+        Assert-CloseProofFiles $path $expected $expectedNames
 
-        $script:step = 'ordinary .env track and dirty editor'
-        Set-CloseProofField $messages.artifact_path '.env'
-        Submit-CloseProof $messages.artifact_add
+        $script:step = 'ordinary .env editor uses the CLI-seeded tracked file'
         Submit-CloseProof $messages.dotenv_edit
-        $expectedNames = Close-ProofDirectoryNames $workspace
         $variable = $messages.dotenv_key.Replace('{number}', '1')
         Wait-For 'original fixture name in the owned editor' {
             $originalField = Close-ProofEdit $variable
             $null -ne $originalField -and (Settings-Values $originalField).Current.Value -ceq 'NATIVE_CLOSE_ORIGINAL'
         } | Out-Null
+        Write-Output 'PASS Windows staged Desktop opened the CLI-seeded dotenv in the real editor'
         $draft = 'NATIVE_CLOSE_DRAFT_ONLY'
         Set-CloseProofField $variable $draft -Focus
         Wait-For 'packaged application recognizes the unsaved draft' {
