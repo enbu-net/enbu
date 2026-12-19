@@ -53,6 +53,9 @@ func (w *Workspace) stageChange(ctx context.Context, staging storage.Store, sign
 	if err := w.register.CheckParents(edits); err != nil {
 		return artifact.Digest{}, err
 	}
+	if err := checkWriteRoom(w.register.ReceiptCount(), len(edits)); err != nil {
+		return artifact.Digest{}, err
+	}
 	edits = slices.Clone(edits)
 	if err := w.fitChanges(ctx, staging, edits, len(origins)); err != nil {
 		return artifact.Digest{}, err

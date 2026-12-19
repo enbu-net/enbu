@@ -14,6 +14,7 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
@@ -24,7 +25,8 @@ func TestNormalizeError(t *testing.T) {
 		artifact.ErrConflict: apperr.CodeConflict, artifact.ErrControlFork: apperr.CodeControlForked,
 		artifact.ErrAuthority: apperr.CodeAccessDenied, artifact.ErrIncompleteCut: apperr.CodeUntrusted,
 		storage.ErrCorrupt: apperr.CodeUntrusted, storage.ErrNotFound: apperr.CodeUnavailable,
-		artifact.ErrDependency: apperr.CodeUnavailable, apperr.Wrap(apperr.CodeConflict, "", artifact.ErrAuthority, nil): apperr.CodeConflict,
+		artifact.ErrDependency: apperr.CodeUnavailable, repository.ErrHistoryFull: apperr.CodeHistoryFull,
+		apperr.Wrap(apperr.CodeConflict, "", artifact.ErrAuthority, nil): apperr.CodeConflict,
 	} {
 		err := fmt.Errorf("reading object: %w", cause)
 		normalizeError(&err)

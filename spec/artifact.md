@@ -267,6 +267,16 @@ explicit coverage for retained versions. Intake of older edits would then
 require manual recovery when a causal base can no longer be authenticated.
 The current cut preserves causal receipts across successive epochs.
 
+Every receipt ever accepted in a scope, superseded ones included, goes into
+the receipt tree of each later cut, so the count only grows. When it passes
+65,536 no cut fits, and the scope can no longer admit or remove a device,
+rotate keys or prune. A device refuses its own writes from 4,096 below that
+limit, so the receipts other devices publish concurrently still leave room
+for an administrator's cut. `enbu status` reports the count and warns from
+80 % of the limit, and the desktop app shows the same warning. A scope near
+the limit is moved to a new workspace; the next protocol drops cumulative
+receipts.
+
 ## Command-line entry points
 
 A device shares accepted proofs, the replica and the publication queue across

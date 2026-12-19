@@ -404,6 +404,12 @@ export class ArtifactScreen {
     "pending": number;
     "recovery": string[];
     "management"?: ArtifactManagement | null;
+
+    /**
+     * HistoryNearLimit is set once the workspace has used ReceiptWarning
+     * percent of the file updates a key change can carry.
+     */
+    "historyNearLimit"?: boolean;
     "branches"?: ArtifactBranch[];
 
     /** Creates a new ArtifactScreen instance. */

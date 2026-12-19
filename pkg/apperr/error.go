@@ -50,6 +50,7 @@ const (
 	CodeDotenvTooLarge      Code = "dotenv_too_large"   // the document exceeds the interactive editor limit
 
 	CodeArtifactTrackingUnsaved Code = "artifact_tracking_unsaved" // the file was installed but its tracking state was not saved
+	CodeHistoryFull             Code = "history_full"              // the scope's accepted updates leave no room for another key change
 
 	// Command line mistakes. Their parameters are command names, flag names
 	// and usage lines enbu itself defines, never what was typed as a value,

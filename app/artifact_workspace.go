@@ -226,16 +226,31 @@ const artifactPinName = "pin.cbor"
 const artifactOutboxDir = "outbox"
 
 type ArtifactQuery struct {
-	Management   string            `json:"management,omitempty"`
-	Files        []ArtifactFile    `json:"files"`
-	MetadataOnly bool              `json:"metadataOnly"`
-	Control      string            `json:"control"`
-	Outbox       []string          `json:"outbox"`
-	Recovery     []string          `json:"recovery"`
-	Keys         string            `json:"keys"`
-	Artifacts    []ArtifactSummary `json:"artifacts"`
-	Pending      []artifact.Digest `json:"pending"`
+	Management   string               `json:"management,omitempty"`
+	Files        []ArtifactFile       `json:"files"`
+	MetadataOnly bool                 `json:"metadataOnly"`
+	Control      string               `json:"control"`
+	Outbox       []string             `json:"outbox"`
+	Recovery     []string             `json:"recovery"`
+	Keys         string               `json:"keys"`
+	Artifacts    []ArtifactSummary    `json:"artifacts"`
+	Pending      []artifact.Digest    `json:"pending"`
+	History      ArtifactHistoryUsage `json:"history"`
 	management   *ArtifactManagement
+}
+
+// ArtifactHistoryUsage is how many accepted file updates the next key change
+// has to carry, against the most it can. Writes stop a little below Limit so
+// that an admin can still add or remove a device.
+type ArtifactHistoryUsage struct {
+	Updates int  `json:"updates"`
+	Limit   int  `json:"limit"`
+	Warning bool `json:"warning"`
+}
+
+func historyUsage(updates int) ArtifactHistoryUsage {
+	limit := repository.MaxReceipts
+	return ArtifactHistoryUsage{Updates: updates, Limit: limit, Warning: updates*100 >= limit*repository.ReceiptWarning}
 }
 
 func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result ArtifactQuery, err error) {
@@ -259,6 +274,7 @@ func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result
 		Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]),
 		Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]),
 		Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending),
+		History:    historyUsage(s.Receipts()),
 		management: artifactManagementStatus(s.pin.Management, where.Selection(), []artifact.Digest{control}),
 	}
 	if result.management != nil {

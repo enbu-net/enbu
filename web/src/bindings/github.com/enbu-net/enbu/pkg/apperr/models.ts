@@ -120,6 +120,11 @@ export enum Code {
     CodeArtifactTrackingUnsaved = "artifact_tracking_unsaved",
 
     /**
+     * the scope's accepted updates leave no room for another key change
+     */
+    CodeHistoryFull = "history_full",
+
+    /**
      * Command line mistakes. Their parameters are command names, flag names
      * and usage lines enbu itself defines, never what was typed as a value,
      * so a secret given in the wrong place does not reach a terminal log.
