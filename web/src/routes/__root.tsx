@@ -1,9 +1,11 @@
 import { createRootRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Settings, X } from "lucide-react";
+import { FolderOpen, Settings, X } from "lucide-react";
 import { Flex, styled } from "styled-system/jsx";
-import { Text } from "../components/ui";
+import { ErrorAlert } from "../components/error-alert";
+import { Button, Text } from "../components/ui";
 import { UserErrorGate } from "../components/user-error-gate";
 import { Sidebar } from "../features/repository/sidebar";
+import { useOpenRepository } from "../features/repository/use-repositories";
 import { SessionProvider, useSession } from "../lib/session";
 import { m } from "../paraglide/messages";
 
@@ -22,10 +24,13 @@ function RootWithProviders() {
 }
 
 function RootLayout() {
-  const { loading, repo } = useSession();
+  const { loading, repo, repoError } = useSession();
   const navigate = useNavigate();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const settingsOpen = path === "/settings" || path === "/add-account";
+  const openFolder = useOpenRepository(() => {
+    if (settingsOpen) void navigate({ to: "/" });
+  });
   return (
     <>
       {/* Past the header and the sidebar to the screen itself. */}
@@ -73,9 +78,20 @@ function RootLayout() {
             enbu
           </Text>
         </Flex>
-        {/* The sidebar, which holds the settings button, is hidden on narrow windows. */}
-        <styled.span display={{ base: "inline-flex", md: "none" }} color="fg.muted">
-          {/* It also leads back, since the sidebar is not there to do it. */}
+        {/* Welcome and workspace read errors already offer a folder picker. */}
+        <Flex display={{ base: "inline-flex", md: "none" }} align="center" gap="3" color="fg.muted">
+          {repo?.path && !repoError && (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={openFolder.busy}
+              onClick={() => void openFolder.browse()}
+            >
+              <FolderOpen size={16} aria-hidden="true" />
+              {m.welcome_openFolder()}
+            </Button>
+          )}
+          {/* The settings link also leads back while the sidebar is hidden. */}
           <Link
             to={settingsOpen ? "/" : "/settings"}
             style={{ display: "inline-flex", color: "inherit" }}
@@ -88,7 +104,7 @@ function RootLayout() {
               <Settings size={20} aria-hidden="true" />
             )}
           </Link>
-        </styled.span>
+        </Flex>
       </styled.header>
       <Flex minH="calc(100vh - 72px)">
         {/* Folder navigation is independent of a selected folder's sign-in refresh. */}
@@ -100,6 +116,11 @@ function RootLayout() {
           />
         )}
         <styled.main id="main" tabIndex={-1} flex="1" minW="0" outline="none">
+          {openFolder.error && (
+            <styled.div p="4" role="alert">
+              <ErrorAlert error={openFolder.error} onDismiss={() => openFolder.setError(null)} />
+            </styled.div>
+          )}
           <Outlet />
         </styled.main>
       </Flex>
