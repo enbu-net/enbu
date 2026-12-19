@@ -266,8 +266,8 @@ func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool
     throw Failure("\(stage): no writable native selection; AX actions \(offered.joined(separator: ","))")
 }
 
-func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, trigger: AXUIElement? = nil) throws {
-    try press(trigger ?? element(ax, [kAXButtonRole], labels), "open native folder picker")
+func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) throws {
+    try press(element(ax, [kAXButtonRole], labels), "open native folder picker")
     var openPanel = try wait("native folder picker") { panel(ax) }
     if let path {
         let fixture = path.lastPathComponent
@@ -578,9 +578,8 @@ func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
     let fm = FileManager.default
     let host = ProcessInfo.processInfo.environment
     guard host["GITHUB_ACTIONS"] == "true", host["RUNNER_ENVIRONMENT"] == "github-hosted",
-          let runnerTemp = host["RUNNER_TEMP"],
-          let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
-        throw Failure("unsaved close requires a disposable GitHub-hosted macOS temporary and Downloads directory")
+          let runnerTemp = host["RUNNER_TEMP"] else {
+        throw Failure("unsaved close requires a disposable GitHub-hosted macOS temporary directory")
     }
     let bin = registry.deletingLastPathComponent().resolvingSymlinksInPath()
     guard registry.lastPathComponent == "loopbackoci", cli.lastPathComponent == "enbu",
@@ -588,30 +587,23 @@ func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
           bin.deletingLastPathComponent().path == URL(fileURLWithPath: runnerTemp).resolvingSymlinksInPath().path else {
         throw Failure("expected both fixture executables in the same runner-temporary build directory")
     }
-    var isDirectory: ObjCBool = false
-    guard fm.fileExists(atPath: downloads.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-        throw Failure("the hosted runner Downloads directory does not exist")
-    }
-
-    let root = fm.temporaryDirectory.appendingPathComponent("enbu-close-\(UUID().uuidString)", isDirectory: true)
+    let root = URL(fileURLWithPath: runnerTemp, isDirectory: true)
+        .appendingPathComponent("enbu-close-\(UUID().uuidString)", isDirectory: true)
     try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: root) }
     let appExecutable = bundle.appendingPathComponent("Contents/MacOS/enbu-desktop")
     guard [appExecutable, registry, cli].allSatisfy({ fm.isExecutableFile(atPath: $0.path) }) else {
         throw Failure("the staged enbu app or CLI/registry fixture executable is missing")
     }
-    // The real NSOpenPanel can select this exact unique row from Downloads,
-    // like the baseline smoke. Only these synthetic workspace files live there.
-    let workspace = downloads.appendingPathComponent("Enbu close \(UUID().uuidString)", isDirectory: true)
-    try fm.createDirectory(at: workspace, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-    defer { try? fm.removeItem(at: workspace) }
-    let profile = root.appendingPathComponent("data", isDirectory: true)
+    let workspace = root.appendingPathComponent("close-workspace", isDirectory: true)
+    let profile = root.appendingPathComponent("profile", isDirectory: true)
     let docker = root.appendingPathComponent("docker", isDirectory: true)
-    for folder in [profile, docker] {
+    for folder in [workspace, profile, docker] {
         try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     }
     let tracked = workspace.appendingPathComponent(".env")
-    let original = Data("NATIVE_ORIGINAL=fixture-value\n".utf8)
+    let fixtureName = "NATIVE_ORIGINAL_" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    let original = Data("\(fixtureName)=fixture-value\n".utf8)
     try original.write(to: tracked)
 
     let environment = [
@@ -661,9 +653,20 @@ func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
         return value
     }
 
-    func seed(_ phase: String, _ arguments: [String], seconds: Double) throws {
+    let descriptor = workspace.appendingPathComponent("enbu.artifact.json")
+    func noteInitProgress() {
+        // Report only existence/shape milestones, never descriptor values,
+        // keychain output, identity metadata contents or child stderr.
+        let attrs = try? fm.attributesOfItem(atPath: descriptor.path)
+        let size = attrs?[.size] as? NSNumber
+        let descriptorPhase = size.map { $0.intValue == 0 ? "empty" : "written" } ?? "absent"
+        let identities = profile.appendingPathComponent("enbu/identities", isDirectory: true)
+        let hasMetadata = (try? fm.contentsOfDirectory(atPath: identities.path).contains { $0.hasSuffix(".json") }) ?? false
+        output("Native stock CLI init progress: descriptor=\(descriptorPhase) identityMetadata=\(hasMetadata) registryAlive=\(registryProcess.isRunning)")
+    }
+    func fixtureCommand(_ binary: URL, _ phase: String, _ arguments: [String], seconds: Double) throws {
         let child = Process()
-        child.executableURL = cli
+        child.executableURL = binary
         child.currentDirectoryURL = workspace
         child.environment = environment
         child.arguments = arguments
@@ -675,15 +678,18 @@ func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
         while child.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
             Thread.sleep(forTimeInterval: 0.05)
         }
-        guard !child.isRunning else { throw Failure("timed out during stock CLI fixture \(phase)") }
+        guard !child.isRunning else {
+            if phase == "stock CLI init" { noteInitProgress() }
+            throw Failure("timed out during native fixture \(phase)")
+        }
         guard child.terminationReason == .exit, child.terminationStatus == 0 else {
-            throw Failure("stock CLI fixture \(phase) did not exit normally with status 0 (status \(child.terminationStatus))")
+            if phase == "stock CLI init" { noteInitProgress() }
+            throw Failure("native fixture \(phase) did not exit normally with status 0 (status \(child.terminationStatus))")
         }
     }
     let seeded = ProcessInfo.processInfo.systemUptime
-    try seed("init", ["init", storage], seconds: 8)
-    try seed("add", ["add", ".env", "--merge-mode", "dotenv"], seconds: 5)
-    let descriptor = workspace.appendingPathComponent("enbu.artifact.json")
+    try fixtureCommand(cli, "stock CLI init", ["init", storage], seconds: 8)
+    try fixtureCommand(cli, "stock CLI add", ["add", ".env", "--merge-mode", "dotenv"], seconds: 5)
     let location = try JSONSerialization.jsonObject(with: Data(contentsOf: descriptor)) as? [String: Any]
     let paths = [".env", "enbu.artifact.json"]
     guard let actual = location?["storage"] as? String, actual.utf8.elementsEqual(storage.utf8),
@@ -692,6 +698,7 @@ func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
         throw Failure("CLI-seeded fixture does not match the exact workspace, loopback descriptor or original file")
     }
     print("macOS stock CLI fixture seeded without push (\(Int((ProcessInfo.processInfo.systemUptime - seeded) * 1_000)) ms)")
+    try fixtureCommand(registry, "preselect", ["preselect"], seconds: 3)
 
     let app = Process()
     app.executableURL = appExecutable
@@ -782,8 +789,6 @@ func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
     _ = try wait("the staged app is frontmost before opening the seeded workspace") { () -> Bool? in
         app.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid ? true : nil
     }
-    let open = try button("Open folder…")
-    try choose(ax, pid, ["Open folder…"], workspace, trigger: open)
     _ = try checkedConfig(profile.appendingPathComponent("enbu/gui.toml"), workspace)
     try requireUntouched(paths)
 
@@ -791,7 +796,7 @@ func runUnsavedClose(_ bundle: URL, registry: URL, cli: URL) throws {
     let name = "Variable name 1"
     let changed = "NATIVE_EDITED"
     let before = try wait("original variable name in owned editor") { field(name) }
-    guard text(before, [kAXValueAttribute]).contains("NATIVE_ORIGINAL") else {
+    guard let exact = text(before, [kAXValueAttribute]).first, exact.utf8.elementsEqual(fixtureName.utf8) else {
         throw Failure("editor did not load the original fixture")
     }
     print("PASS macOS staged Desktop opened the CLI-seeded dotenv in the real editor")

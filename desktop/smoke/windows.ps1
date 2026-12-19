@@ -887,15 +887,20 @@ function Invoke-CloseSeedCommand($binary, $directory, [hashtable]$fixtureEnviron
         $arguments = 'add .env --merge-mode dotenv'
         $limit = 5000
     }
+    Invoke-CloseFixtureChild $binary $directory $fixtureEnvironment $arguments "stock CLI $stage" $limit
+}
+
+function Invoke-CloseFixtureChild($binary, $directory, [hashtable]$fixtureEnvironment,
+    [string]$arguments, [string]$stage, [int]$limit) {
     $child = Start-CloseProofProcess $binary $directory $fixtureEnvironment -Arguments $arguments -Quiet
     try {
         $handle = $child.SafeHandle
         $childId = $child.Id
         $null = $child.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
         $null = $child.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
-        if (-not $child.WaitForExit($limit)) { throw "Timed out during stock CLI fixture $stage" }
+        if (-not $child.WaitForExit($limit)) { throw "Timed out during native fixture $stage" }
         $status = [EnbuDesktopSmoke]::StagedProcessExitCode($handle, $childId)
-        if ($status -ne 0) { throw "Stock CLI fixture ${stage} exited with explicit status $status" }
+        if ($status -ne 0) { throw "Native fixture ${stage} exited with explicit status $status" }
     } finally {
         if (-not $child.HasExited) { $child.Kill(); $null = $child.WaitForExit(2000) }
         $child.Dispose()
@@ -925,7 +930,8 @@ function Invoke-UnsavedCloseProof {
         ENBU_IDENTITY_BACKEND = 'keyring'
     }
     $path = Join-Path $workspace '.env'
-    $source = [Text.Encoding]::UTF8.GetBytes("NATIVE_CLOSE_ORIGINAL=1`r`n")
+    $fixtureName = 'NATIVE_CLOSE_ORIGINAL_' + [Guid]::NewGuid().ToString('N')
+    $source = [Text.Encoding]::UTF8.GetBytes("$fixtureName=1`r`n")
     $expected = [Convert]::ToBase64String($source)
     [IO.File]::WriteAllBytes($path, $source)
 
@@ -944,10 +950,11 @@ function Invoke-UnsavedCloseProof {
         Assert-CloseProofFiles $path $expected $expectedNames
         Write-Output "Windows stock CLI fixture seeded without push ($($seedTime.ElapsedMilliseconds) ms)"
 
-        $script:step = 'staged Desktop opens the CLI-seeded workspace with the native picker'
+        $script:step = 'preselect the seeded workspace in the fresh Desktop profile'
+        Invoke-CloseFixtureChild $store.FullName $workspace $fixtureEnvironment 'preselect' 'preselect' 3000
+        $script:step = 'staged Desktop restores the exact CLI-seeded workspace'
         $script:process = Start-CloseProofProcess $exe $scratch $fixtureEnvironment
         Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
-        Pick $messages.welcome_openFolder $workspace
         Assert-Selection $workspace @($workspace)
         Assert-CloseProofFiles $path $expected $expectedNames
 
@@ -956,7 +963,7 @@ function Invoke-UnsavedCloseProof {
         $variable = $messages.dotenv_key.Replace('{number}', '1')
         Wait-For 'original fixture name in the owned editor' {
             $originalField = Close-ProofEdit $variable
-            $null -ne $originalField -and (Settings-Values $originalField).Current.Value -ceq 'NATIVE_CLOSE_ORIGINAL'
+            $null -ne $originalField -and [string]::Equals((Settings-Values $originalField).Current.Value, $fixtureName, [StringComparison]::Ordinal)
         } | Out-Null
         Write-Output 'PASS Windows staged Desktop opened the CLI-seeded dotenv in the real editor'
         $draft = 'NATIVE_CLOSE_DRAFT_ONLY'
