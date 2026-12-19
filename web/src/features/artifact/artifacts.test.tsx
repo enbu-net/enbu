@@ -325,6 +325,7 @@ it("requires independent device confirmation and keeps the request on failed app
   await click(confirm);
   expect(backend.AdmitArtifact).toHaveBeenCalledWith("/repo", "shown", json, "other");
   expect(request.value).toBe(json);
+  expect(container.textContent).not.toContain(m.artifact_approved({ device: "other" }));
   typeInto(input, " claimed ");
   await click(confirm);
   expect(backend.AdmitArtifact).toHaveBeenLastCalledWith("/repo", "shown", json, "claimed");
