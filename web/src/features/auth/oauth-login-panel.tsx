@@ -32,7 +32,10 @@ export function LoginInProgress({
         status={login.status}
         expiresIn={login.expiresIn}
         onCancel={onCancel}
-        onRetry={login.reset}
+        onRetry={() => {
+          login.reset();
+          void login.begin();
+        }}
       />
     </PageCenter>
   );
@@ -129,8 +132,8 @@ function OAuthLoginPanel({
         <ErrorAlert error={status.error ?? displayError("internal")} />
       )}
 
-      <HStack justifyContent="center" flexWrap="wrap">
-        {terminal ? (
+      <HStack justifyContent="center" flexWrap="wrap" gap="2">
+        {terminal && (
           <Button
             bg="accent.default"
             color="accent.fg"
@@ -141,11 +144,10 @@ function OAuthLoginPanel({
           >
             {m.auth_tryAgain()}
           </Button>
-        ) : (
-          <Button variant="ghost" h="auto" minH="38px" color="fg.muted" onClick={onCancel}>
-            {m.auth_cancel()}
-          </Button>
         )}
+        <Button variant="ghost" h="auto" minH="38px" color="fg.muted" onClick={onCancel}>
+          {m.auth_cancel()}
+        </Button>
       </HStack>
     </VStack>
   );
