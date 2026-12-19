@@ -17,9 +17,11 @@ failure diagnostics, not assertions.
   a Settings edit that persists through restart. It requires the WebView2
   runtime and a disposable GitHub-hosted session. WebView buttons receive a
   pointer click only after the foreground window, UIA hit, and native hit
-  agree on the staged enbu control. The native dialog uses its own UIA controls.
-  CI stages the production executable like an extracted portable zip; it does
-  not test release download or an installer.
+  agree on the staged enbu control. The test selects uniquely named
+  fixture folders through the owned native dialog's Downloads navigation and
+  requires native selection state before confirming. CI stages the production
+  executable like an extracted portable zip; it does not test release download
+  or an installer.
 - **macOS arm64:** run
   `xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o /tmp/enbu-macos-smoke`,
   then `/tmp/enbu-macos-smoke --preflight` to verify the GUI/Accessibility

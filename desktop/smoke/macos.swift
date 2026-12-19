@@ -55,15 +55,45 @@ func text(_ node: AXUIElement, _ keys: [String]) -> [String] {
     keys.compactMap { attr(node, $0) as? String }
 }
 
+func pickerChildren(_ node: AXUIElement) -> [AXUIElement] {
+    var children = [AXUIElement]()
+    let role = text(node, [kAXRoleAttribute]).first ?? ""
+    let lists = [kAXBrowserRole, kAXColumnRole, kAXListRole, kAXOutlineRole, kAXTableRole]
+    // A column browser may publish its entries through table attributes
+    // rather than AXChildren. Prefer visible rows and cap every AX request.
+    let attributes = lists.contains(role)
+        ? [kAXVisibleRowsAttribute, kAXRowsAttribute, kAXChildrenAttribute]
+        : [kAXChildrenAttribute]
+    for key in attributes {
+        var values: CFArray?
+        if AXUIElementCopyAttributeValues(node, key as CFString, 0, 80, &values) == .success,
+           let items = values as? [AXUIElement] {
+            children.append(contentsOf: items)
+        } else if key == kAXChildrenAttribute, let items = attr(node, key) as? [AXUIElement] {
+            // Keep the proven AXChildren route for providers without paged arrays.
+            children.append(contentsOf: items.prefix(80))
+        }
+    }
+    return children
+}
+
 func find(_ root: AXUIElement, _ matches: (AXUIElement) -> Bool) -> AXUIElement? {
+    find(root, owner: nil, matches)
+}
+
+func find(_ root: AXUIElement, owner: pid_t?, _ matches: (AXUIElement) -> Bool) -> AXUIElement? {
     var nodes = [root]
-    var seen = Set<CFHashCode>()
+    var seen: Set<CFHashCode> = [CFHash(root)]
     for index in 0..<500 {
         guard index < nodes.count else { break }
         let node = nodes[index]
-        guard seen.insert(CFHash(node)).inserted else { continue }
+        guard owner.map({ ownerPID(node) == $0 }) ?? true else { continue }
         if matches(node) { return node }
-        nodes += (attr(node, kAXChildrenAttribute) as? [AXUIElement] ?? []).prefix(500 - min(500, nodes.count))
+        let children = owner == nil ? (attr(node, kAXChildrenAttribute) as? [AXUIElement] ?? [])
+            : pickerChildren(node)
+        for child in children where nodes.count < 500 {
+            if seen.insert(CFHash(child)).inserted { nodes.append(child) }
+        }
     }
     return nil
 }
@@ -113,18 +143,16 @@ func row(_ dialog: AXUIElement, _ pid: pid_t, _ label: String, sidebar: Bool = f
     // view. Find the exact fixture, never a substring of an unrelated entry.
     let roles = [kAXRowRole, kAXCellRole, "AXIcon", "AXListItem"]
     let nameAttributes = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
-    return find(dialog) { node in
-        guard ownerPID(node) == pid,
-              text(node, [kAXRoleAttribute]).contains(where: { roles.contains($0) }) else {
+    return find(dialog, owner: pid) { node in
+        guard text(node, [kAXRoleAttribute]).contains(where: { roles.contains($0) }) else {
             return false
         }
         if sidebar && !selectionContainers(node, pid).contains(where: {
             text($0, [kAXRoleAttribute]).contains(kAXOutlineRole)
         }) { return false }
         if text(node, nameAttributes).contains(label) { return true }
-        return find(node) { child in
-            ownerPID(child) == pid &&
-                matches(child, [kAXStaticTextRole, kAXTextFieldRole], [label])
+        return find(node, owner: pid) { child in
+            matches(child, [kAXStaticTextRole, kAXTextFieldRole], [label])
         } != nil
     }
 }
@@ -160,6 +188,13 @@ func settable(_ node: AXUIElement, _ key: String) -> Bool {
 
 func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool = false) throws {
     guard ownerPID(node) == pid else { throw Failure("\(stage): wrong selection owner") }
+    let offered = actions(node)
+    // Sidebar activation should navigate, not only update its selected flag.
+    // Never press a file row: its default action may enter that directory.
+    if sidebar && offered.contains(kAXPressAction) {
+        try press(node, stage)
+        return
+    }
     if selected(node, pid) { return }
     if settable(node, kAXSelectedAttribute),
        AXUIElementSetAttributeValue(node, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success {
@@ -172,15 +207,8 @@ func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool
             }
         }
     }
-    let offered = actions(node)
     if offered.contains(kAXPickAction),
        AXUIElementPerformAction(node, kAXPickAction as CFString) == .success { return }
-    // Press is accepted only for the sidebar navigation item. A file-row
-    // default action can enter the directory instead of selecting it.
-    if sidebar && offered.contains(kAXPressAction) {
-        try press(node, stage)
-        return
-    }
     throw Failure("\(stage): no writable native selection; AX actions \(offered.joined(separator: ","))")
 }
 
@@ -189,14 +217,40 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
     var openPanel = try wait("native folder picker") { panel(ax) }
     if let path {
         let fixture = path.lastPathComponent
+        var downloadsSelected = false
+        var downloadsLocation = false
         do {
-            if row(openPanel, pid, fixture) == nil {
+            let initialTarget = row(openPanel, pid, fixture)
+            if initialTarget == nil {
                 let downloads = try wait("owned Downloads sidebar row") { row(openPanel, pid, "Downloads", sidebar: true) }
                 try selectRow(downloads, pid, "navigate to Downloads", sidebar: true)
             }
-            let target = try wait("owned test folder row in Downloads") { () -> AXUIElement? in
-                guard let dialog = panel(ax) else { return nil }
-                return row(dialog, pid, fixture)
+            let target: AXUIElement
+            if let initialTarget {
+                target = initialTarget
+            } else {
+                target = try wait("owned test folder row in Downloads") { () -> AXUIElement? in
+                    guard let dialog = panel(ax) else { return nil }
+                    openPanel = dialog
+                    if !downloadsSelected, let downloads = row(dialog, pid, "Downloads", sidebar: true) {
+                        downloadsSelected = selected(downloads, pid)
+                    }
+                    if !downloadsLocation {
+                        // The current-folder popup identifies navigation more
+                        // directly than the sidebar's highlighted row. Some
+                        // views only expose the resulting browser rows.
+                        downloadsLocation = find(dialog, owner: pid) {
+                            matches($0, [kAXPopUpButtonRole, kAXMenuButtonRole], ["Downloads"])
+                        } != nil
+                    }
+                    return row(dialog, pid, fixture)
+                }
+            }
+            // An exact UUID fixture exists only in the runner's Downloads.
+            // A visible matching row therefore also proves navigation when
+            // the file chooser doesn't expose its current-folder popup.
+            if initialTarget == nil {
+                output("Owned Downloads fixture visible: locationPopup=\(downloadsLocation) sidebarSelected=\(downloadsSelected)")
             }
             try selectRow(target, pid, "select test folder")
             _ = try wait("native selected folder acknowledged") {
@@ -211,11 +265,17 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
             try press(confirm, "confirm directory")
         } catch {
             var roles = Set<String>()
-            _ = find(openPanel) { node in
-                if ownerPID(node) == pid { roles.formUnion(text(node, [kAXRoleAttribute])) }
+            var exactFixtureText = false
+            _ = find(openPanel, owner: pid) { node in
+                roles.formUnion(text(node, [kAXRoleAttribute]))
+                if !exactFixtureText {
+                    exactFixtureText = text(node, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]).contains(fixture)
+                }
                 return false
             }
-            output("Native Downloads diagnostic: app-owned roles \(roles.sorted().prefix(20).joined(separator: ","))")
+            output("Native Downloads diagnostic: sidebarSelected=\(downloadsSelected) " +
+                   "locationPopup=\(downloadsLocation) exactFixtureText=\(exactFixtureText) " +
+                   "app-owned roles \(roles.sorted().prefix(20).joined(separator: ","))")
             throw error
         }
     } else {

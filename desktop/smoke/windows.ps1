@@ -110,12 +110,12 @@ public static class EnbuDesktopSmoke {
         return false;
     }
 
-    public static void ClickWebView(AutomationElement button, IntPtr window, int pid) {
+    public static void ClickOwnedControl(AutomationElement button, IntPtr window, int pid) {
         uint owner;
         GetWindowThreadProcessId(window, out owner);
         if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window))
-            throw new InvalidOperationException("The WebView owner is not the staged enbu window");
-        if (!button.Current.IsEnabled) throw new InvalidOperationException("The WebView target is disabled");
+            throw new InvalidOperationException("The target is not an owned enbu window");
+        if (!button.Current.IsEnabled) throw new InvalidOperationException("The enbu control is disabled");
         var previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4)); // Per monitor aware V2
         if (previousDpi == IntPtr.Zero) throw new InvalidOperationException("Cannot align Win32 and UIA screen coordinates");
         try {
@@ -127,7 +127,7 @@ public static class EnbuDesktopSmoke {
 
             Point point;
             if (!button.TryGetClickablePoint(out point))
-                throw new InvalidOperationException("No UIA clickable point for the WebView target");
+                throw new InvalidOperationException("No UIA clickable point for the enbu control");
             var native = new NativePoint { X = checked((int)Math.Round(point.X)), Y = checked((int)Math.Round(point.Y)) };
             var pixel = new Point(native.X, native.Y);
             const uint rootWindow = 2; // GA_ROOT
@@ -159,6 +159,24 @@ public static class EnbuDesktopSmoke {
                 throw new InvalidOperationException("Windows did not deliver the full enbu pointer click");
         } finally {
             SetThreadDpiAwarenessContext(previousDpi);
+        }
+    }
+
+    [DllImport("shell32.dll")]
+    static extern int SHGetKnownFolderPath(ref Guid folder, uint flags, IntPtr token, out IntPtr path);
+
+    public static string DownloadsDirectory() {
+        // Read the logged-in runner's standard Downloads location; never
+        // create or change a Windows known-folder location.
+        var folder = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+        IntPtr path;
+        int result = SHGetKnownFolderPath(ref folder, 0, IntPtr.Zero, out path);
+        try {
+            if (result != 0 || path == IntPtr.Zero)
+                throw new InvalidOperationException("The runner Downloads location is unavailable");
+            return Marshal.PtrToStringUni(path);
+        } finally {
+            if (path != IntPtr.Zero) Marshal.FreeCoTaskMem(path);
         }
     }
 
@@ -233,11 +251,16 @@ $env:XDG_DATA_HOME = Join-Path $root profile
 $env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $root roaming)).FullName
 $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $root local)).FullName
 $settings = Join-Path $env:XDG_DATA_HOME 'enbu\gui.toml'
-$a = (New-Item -ItemType Directory -Path (Join-Path $root 'Enbu smoke A')).FullName
-$b = (New-Item -ItemType Directory -Path (Join-Path $root 'Enbu smoke B')).FullName
-$bad = (New-Item -ItemType Directory -Path (Join-Path $root 'Enbu smoke Bad')).FullName
+$downloads = [EnbuDesktopSmoke]::DownloadsDirectory()
+if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
+    throw 'The hosted runner Downloads folder does not exist'
+}
+$prefix = 'Enbu smoke ' + [Guid]::NewGuid().ToString('N')
+$a = Join-Path $downloads "$prefix A"
+$b = Join-Path $downloads "$prefix B"
+$bad = Join-Path $downloads "$prefix Bad"
 $descriptor = Join-Path $bad 'enbu.artifact.json'
-[IO.File]::WriteAllText($descriptor, '{')
+$createdFolders = @()
 
 $uia = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]
@@ -339,7 +362,39 @@ function Click($button) {
 
 function Click-WebView($button) {
     $window = Wait-For 'staged enbu window' { Window 'enbu' }
-    [EnbuDesktopSmoke]::ClickWebView($button, [IntPtr]$window.Current.NativeWindowHandle, $script:process.Id)
+    [EnbuDesktopSmoke]::ClickOwnedControl($button, [IntPtr]$window.Current.NativeWindowHandle, $script:process.Id)
+}
+
+function Picker-Item($dialog, $name, [switch]$Navigation) {
+    $ct = [System.Windows.Automation.ControlType]
+    $candidates = @()
+    $filter = Condition $uia::NameProperty $name
+    foreach ($item in $dialog.FindAll($scope::Descendants, $filter)) {
+        $current = $item.Current
+        if ($current.IsOffscreen -or $current.ProcessId -ne $script:process.Id) { continue }
+        if ($Navigation) {
+            if ($current.ControlType -ne $ct::TreeItem) { continue }
+        } elseif ($current.ControlType -ne $ct::ListItem -and $current.ControlType -ne $ct::DataItem) {
+            continue
+        }
+        $candidates += $item
+    }
+    if ($candidates.Count -gt 1) { throw 'Native picker item is ambiguous' }
+    if ($candidates.Count -eq 1) { return $candidates[0] }
+}
+
+function Picker-Selected($dialog, $name) {
+    $item = Picker-Item $dialog $name
+    if ($null -eq $item) { return $false }
+    $selection = $null
+    if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+        return $selection.Current.IsSelected
+    }
+    return $false
+}
+
+function Click-PickerItem($item, $dialog) {
+    [EnbuDesktopSmoke]::ClickOwnedControl($item, [IntPtr]$dialog.Current.NativeWindowHandle, $script:process.Id)
 }
 
 function Pick($label, $path) {
@@ -353,19 +408,21 @@ function Pick($label, $path) {
         throw
     }
     if ($path) {
-        # The Windows common-file dialog exposes an editable path with ID 1148;
-        # the default confirm button has ID 1 (Cancel has ID 2).
-        $entry = Wait-For 'native folder path input' {
-            Find-Control $dialog $uia::AutomationIdProperty '1148' ([System.Windows.Automation.ControlType]::Edit)
+        $name = Split-Path -Leaf $path
+        if ($null -eq (Picker-Item $dialog $name)) {
+            $navigation = Wait-For 'owned Downloads tree item' { Picker-Item $dialog 'Downloads' -Navigation }
+            Click-PickerItem $navigation $dialog
         }
-        $value = $entry.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-        $value.SetValue($path)
-        $id = '1'
+        $item = Wait-For 'owned test folder row in Downloads' { Picker-Item $dialog $name }
+        Click-PickerItem $item $dialog
+        Wait-For 'native selected folder acknowledged' { Picker-Selected $dialog $name } | Out-Null
+        $id = '1' # IDOK: confirm after the OS reports the requested row selected.
     } else {
-        $id = '2'
+        $id = '2' # IDCANCEL: leave the real native picker without a selection.
     }
-    $action = Wait-For "native dialog button $id" {
-        Find-Control $dialog $uia::AutomationIdProperty $id ([System.Windows.Automation.ControlType]::Button)
+    $action = Wait-For "enabled native dialog button $id" {
+        $control = Find-Control $dialog $uia::AutomationIdProperty $id ([System.Windows.Automation.ControlType]::Button)
+        if ($null -ne $control -and $control.Current.IsEnabled) { $control }
     }
     Click $action
     Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null
@@ -408,7 +465,7 @@ function Show-StartupDiagnostics {
         if (-not $script:process.HasExited) {
             Write-Warning "enbu session $($script:process.SessionId); driver session $([Diagnostics.Process]::GetCurrentProcess().SessionId); main HWND $($script:process.MainWindowHandle)"
         }
-        foreach ($window in ($windows | Select-Object -First 8)) {
+        foreach ($window in ($windows | Sort-Object Visible -Descending | Select-Object -First 8)) {
             Write-Warning "enbu HWND $($window.Handle): visible=$($window.Visible), class=$($window.ClassName), title=$($window.Title)"
         }
     }
@@ -427,9 +484,11 @@ function Show-StartupDiagnostics {
 }
 
 function Save-Diagnostics {
-    # Screenshots are failure diagnostics, not assertions. Print the enbu
-    # window handle, not a rectangle of the desktop containing other windows.
-    $window = if ($null -ne $script:process -and -not $script:process.HasExited) { Window 'enbu' }
+    # Print the owned native chooser when open, otherwise the enbu window.
+    # Never capture the entire desktop or a window from another process.
+    if ($null -eq $script:process -or $script:process.HasExited) { return }
+    $window = Window 'Select folder'
+    if ($null -eq $window) { $window = Window 'enbu' }
     if ($null -eq $window) { return }
     $r = $window.Current.BoundingRectangle
     if ($r.IsEmpty -or $r.Width -lt 1 -or $r.Height -lt 1) { return }
@@ -449,6 +508,13 @@ function Save-Diagnostics {
 }
 
 try {
+    $script:step = 'create isolated Downloads fixture folders'
+    foreach ($folder in @($a, $b, $bad)) {
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        $createdFolders += $folder
+    }
+    [IO.File]::WriteAllText($descriptor, '{')
+    $script:step = 'launch'
     Launch
     $script:step = 'welcome path form diagnostic'
     Check-Welcome-Activation
@@ -505,5 +571,8 @@ try {
 } finally {
     if ($null -ne $script:process -and -not $script:process.HasExited) {
         Stop-Process -Id $script:process.Id -Force
+    }
+    foreach ($folder in $createdFolders) {
+        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
