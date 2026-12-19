@@ -145,7 +145,13 @@ module next_gc {
     val h = if (advance) me.cur else x.horizon
     val passed = kept(s, x.horizon, me.cur).exclude(kept(s, h, me.cur))
     val first = firstOfTerm(s, me.cur)
-    val carry = if (anchor(s, x.horizon).term < x.term and anchor(s, h).term == x.term) Set(CARRY_ROOTS + first) else Set()
+    val leaves = anchor(s, x.horizon).term < x.term and anchor(s, h).term == x.term
+    // Leaving the old term also plans the old term's own Coverage roots of
+    // the Anchors the carry root kept (an old Authority that stopped never
+    // plans them itself).
+    val carry = if (leaves) Set(CARRY_ROOTS + first).union(
+                  (if (s.holds.keys().contains(CARRY_ROOTS + first)) s.holds.get(CARRY_ROOTS + first) else Set())
+                    .map(b => COVERAGE_ROOTS + b - COVERAGE)) else Set()
     val plan = x.plan.exclude(me.done).union(Set(x.root)).union(x.snapshot.union(cov).exclude(snap))
                 .union(passed.filter(y => anchor(s, y).term == x.term).map(y => COVERAGE_ROOTS + y))
                 .union(carry).union(Set(PLAN_ROOTS + me.cur))
@@ -203,7 +209,8 @@ module next_gc {
     val id = s.nextAnchor
     // A plan root already gone means the old Authority moved on to a later
     // plan that repeats it; that work stays with the old Authority.
-    val inherited = if (present(s, PLAN + base)) x.plan else Set()
+    // Inheriting it also plans its root: this plan repeats it.
+    val inherited = if (present(s, PLAN + base)) x.plan.union(Set(PLAN_ROOTS + base)) else Set()
     val st = withOwnRoots(s, id)
     all {
       x.snapshot.forall(b2 => present(s, b2)),
@@ -481,4 +488,17 @@ module next_gc {
       .then(cutMoving(1, true)).expect(anchor(s, 3).plan.contains(COVERAGE_ROOTS))
       .then(execute(1, COVERAGE_ROOTS))
       .expect(retained and doubleIssued(s) and not(present(s, COVERAGE)))
+
+  // The old Authority stops right after the handover. The new term plans
+  // the base's plan root it inherited, and once its horizon leaves the old
+  // term, the old term's own Coverage roots with the carry root: nothing
+  // of the old term's Coverage or plans stays behind.
+  run oldTermRootsReclaimedTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(appoint(2)).then(handover(2)).then(learn(1))
+      .expect(anchor(s, 2).plan.contains(PLAN_ROOTS + 1))
+      .then(cutMoving(2, true))
+      .expect(Set(COVERAGE_ROOTS, COVERAGE_ROOTS + 1, CARRY_ROOTS + 2).subseteq(anchor(s, 3).plan))
+      .then(execute(2, COVERAGE_ROOTS)).then(execute(2, COVERAGE_ROOTS + 1)).then(execute(2, CARRY_ROOTS + 2))
+      .then(execute(2, PLAN_ROOTS + 1)).then(execute(2, PLAN_ROOTS))
+      .expect(safety and not(present(s, COVERAGE)) and not(present(s, COVERAGE + 1)) and not(present(s, PLAN + 1)))
 }
