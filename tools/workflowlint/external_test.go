@@ -23,7 +23,9 @@ func TestJobsDownloadNothingFromPackageManagers(t *testing.T) {
 		t.Fatal(err)
 	}
 	files = append(files, actions...)
-	forbidden := regexp.MustCompile(`\b(choco|brew|npx|wget|pipx)\s|\b(npm|pip3?|gem|cargo)\s+install\b|playwright install|gh release download|actions/setup-(node|python|java)@|goccy/tobari-action/setup@`)
+	// CI invokes these scripts; scan their commands as well as the callers.
+	files = append(files, "../../desktop/smoke/stage-macos.sh", "../../desktop/smoke/stage-windows.ps1")
+	forbidden := regexp.MustCompile(`\b(choco|brew|npx|wget|pipx)\s|\b(npm|pip3?|gem|cargo)["']?\s+install\b|playwright install|gh release download|actions/setup-(node|python|java)@|goccy/tobari-action/setup@`)
 	download := regexp.MustCompile(`\b(curl|Invoke-WebRequest|Invoke-RestMethod)\b`)
 	allowed := regexp.MustCompile(`ghcr\.io|localhost|ACTIONS_ID_TOKEN_REQUEST_URL`)
 	checked := 0

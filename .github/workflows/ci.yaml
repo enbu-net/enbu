@@ -190,12 +190,7 @@ jobs:
         shell: powershell
         timeout-minutes: 2
         run: |
-          $stage = Join-Path $env:RUNNER_TEMP 'enbu-gui-stage'
-          $null = New-Item -ItemType Directory -Path $stage
-          # Windows distributes a portable zip, not an MSI; launch the staged
-          # production PE from outside the checkout like its extracted asset.
-          Copy-Item desktop/wails/build/bin/enbu-desktop.exe $stage
-          $exe = Join-Path $stage enbu-desktop.exe
+          $exe = & ./desktop/smoke/stage-windows.ps1 -BuiltExe desktop/wails/build/bin/enbu-desktop.exe
           $details = Join-Path $env:RUNNER_TEMP 'enbu-gui-diagnostics'
           $elapsed = Measure-Command {
             & ./desktop/smoke/windows.ps1 -App $exe -Diagnostics $details | Out-Host
@@ -291,12 +286,8 @@ jobs:
             echo 'macOS native GUI: **NOT RUN** (interactive session or Accessibility unavailable).' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          app="$RUNNER_TEMP/enbu-gui-stage/enbu-desktop.app"
-          mkdir -p "$(dirname "$app")"
-          ditto desktop/wails/build/bin/enbu-desktop.app "$app"
-          codesign --verify --deep --strict "$app"
-          "$runner" "$app"
-          printf 'macOS native GUI: **PASS** (%s s, includes Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+          bash desktop/smoke/stage-macos.sh desktop/wails/build/bin/enbu-desktop.app "$runner"
+          printf 'macOS native GUI: **PASS** (%s s, includes DMG preparation and Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep a native UI failure screenshot
         if: failure() && steps.windows-smoke.outcome == 'failure'

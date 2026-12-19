@@ -32,8 +32,8 @@ SHARED = re.compile(
 # run on main runs them all.
 #   desktop: the desktop app on macOS (Linux builds it, and cross-builds the
 #            Windows one, every time; Core compiles desktop/ on every OS)
-#   windows_gui: desktop paths and Windows-only native test fixtures; this
-#            does not select a macOS runner for a fixture-only change
+#   windows_gui: desktop paths, Windows native test fixtures, and its ZIP
+#            codec; this does not add a macOS runner for a Windows-only input
 #   identity: OS keyrings, TPM and the storage race tests on macOS and Windows,
 #            selected by the packages that behave differently per OS (Linux
 #            runs Identity E2E every time, and Core runs app/ and desktop/ on
@@ -46,10 +46,11 @@ SHARED = re.compile(
 #   web: the GUI properties exploration of the browser preview
 #   renovate: the Renovate configuration
 DESKTOP = r"desktop/.*|web/.*|packaging/.*|tools/wails3/.*|pkg/selfupdate/.*"
+WINDOWS_ZIP = r"tools/reproarchive/[^/]+(?<!_test)\.go"
 IDENTITY = r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process|fsutil|clock|config)/.*|test/identitye2e/.*"
 AREAS = {
     "desktop": re.compile(DESKTOP),
-    "windows_gui": re.compile(rf"{DESKTOP}|test/nativegui/.*"),
+    "windows_gui": re.compile(rf"{DESKTOP}|{WINDOWS_ZIP}|test/nativegui/.*"),
     "identity": re.compile(IDENTITY),
     "macos": re.compile(
         rf"{DESKTOP}|{IDENTITY}|.*_(darwin|unix|other|bsd)(_test)?\.go"
