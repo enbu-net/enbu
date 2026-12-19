@@ -12,9 +12,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 $references = [System.Windows.Automation.AutomationElement].Assembly.Location, `
-    [System.Windows.Automation.ControlType].Assembly.Location, [Windows.Rect].Assembly.Location
+    [System.Windows.Automation.ControlType].Assembly.Location, [Windows.Rect].Assembly.Location, `
+    [Microsoft.Win32.SafeHandles.SafeProcessHandle].Assembly.Location
 Add-Type -ReferencedAssemblies $references -TypeDefinition @'
 using System;
+using Microsoft.Win32.SafeHandles;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -190,6 +192,31 @@ public static class EnbuDesktopSmoke {
 
     [DllImport("user32.dll", EntryPoint = "PostMessageW", ExactSpelling = true, SetLastError = true)]
     static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint GetProcessId(SafeProcessHandle process);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetExitCodeProcess(SafeProcessHandle process, out uint exitCode);
+
+    public static uint CloseOwnedWindowAndReadExit(IntPtr window, int pid, SafeProcessHandle process) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window) ||
+            GetAncestor(window, 2) != window || process == null || process.IsInvalid || process.IsClosed ||
+            GetProcessId(process) != (uint)pid) // GA_ROOT, original retained process
+            throw new InvalidOperationException("The close target is no longer the original staged enbu window and process");
+        if (!PostMessage(window, 0x0010, UIntPtr.Zero, IntPtr.Zero)) // WM_CLOSE
+            throw new InvalidOperationException("Windows rejected close on the original staged enbu window");
+        uint wait = WaitForSingleObject(process, 5000);
+        if (wait == 0x102) // WAIT_TIMEOUT
+            throw new TimeoutException("Original enbu process did not exit after native close");
+        uint exit;
+        if (wait != 0 || !GetExitCodeProcess(process, out exit)) // WAIT_OBJECT_0
+            throw new InvalidOperationException("Could not read an explicit exit status from the original process");
+        return exit;
+    }
 
     static string VisibleButtonCaption(string caption) {
         var text = new StringBuilder(caption.Length);
@@ -454,6 +481,8 @@ $createdFolders = @()
 $uia = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]
 $script:process = $null
+$script:launchProcessHandle = $null
+$script:launchWindow = [IntPtr]::Zero
 $script:launchNumber = 0
 $script:step = 'launch'
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -627,7 +656,10 @@ function Launch {
     $script:launchNumber++
     $script:process = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru `
         -RedirectStandardError (Join-Path $root "launch-$script:launchNumber.stderr.txt")
-    Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
+    # Hold the handle from the original process before it can terminate.
+    $script:launchProcessHandle = $script:process.SafeHandle
+    $window = Wait-For 'enbu native window' { Window 'enbu' } 15
+    $script:launchWindow = [IntPtr]$window.Current.NativeWindowHandle
 }
 
 function Settings-Snapshot {
@@ -692,9 +724,14 @@ function Check-NativeRelaunch([IntPtr]$hwnd) {
 }
 
 function Close-App {
-    if (-not $script:process.CloseMainWindow()) { throw 'enbu main window could not close' }
-    if (-not $script:process.WaitForExit(5000)) { throw 'enbu did not exit after closing normally' }
-    if ($script:process.ExitCode -ne 0) { throw "enbu exited with $($script:process.ExitCode)" }
+    $window = Window 'enbu'
+    if ($null -eq $window -or [IntPtr]$window.Current.NativeWindowHandle -ne $script:launchWindow) {
+        throw 'The original staged enbu window is not available for native close'
+    }
+    $exit = [EnbuDesktopSmoke]::CloseOwnedWindowAndReadExit(
+        $script:launchWindow, $script:process.Id, $script:launchProcessHandle)
+    if ($exit -ne 0) { throw "enbu exited with explicit code $exit" }
+    Write-Output 'Native close of the original enbu window observed explicit exit status 0'
 }
 
 function Show-StartupDiagnostics {
