@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { createAppError } from "../../lib/app-error";
+import { createAppError, displayError, formatDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { m } from "../../paraglide/messages";
 import {
@@ -203,6 +203,30 @@ it.each([
     expect(backend.EnrollArtifact).not.toHaveBeenCalled();
   },
 );
+
+it("reports a GitHub package denial without diagnosing its cause or asking readers for write access", async () => {
+  const params = { owner: "team", package: "files" };
+  vi.mocked(backend.GetArtifacts)
+    .mockRejectedValueOnce(createAppError("ghcr_access_denied", params))
+    .mockResolvedValue({ files: [], pending: 0, outbox: 0, recovery: [] });
+
+  await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+  expect(container.textContent).toContain("team/files");
+  expect(container.textContent).toContain("Read to download, Write to upload");
+  expect(container.textContent).toContain("If it belongs to an organization");
+  expect(container.textContent).toContain("Device approval in enbu is separate.");
+  expect(queryButton(m.artifact_request())).toBeNull();
+  expect(backend.EnrollArtifact).not.toHaveBeenCalled();
+
+  const japanese = formatDisplayError(displayError("ghcr_access_denied", params), "ja");
+  expect(japanese).toContain("team/files");
+  expect(japanese).toContain("ダウンロードには読み取り、アップロードには書き込み");
+  expect(japanese).toContain("組織のパッケージで、すでに権限がある場合は");
+  expect(japanese).toContain("enbu の端末承認とは別です。");
+
+  await click(queryButton(m.artifact_refresh()));
+  expect(container.textContent).toContain(m.artifact_membership());
+});
 
 it("lets a new device copy the request while the repository cannot open, then refresh after approval", async () => {
   vi.mocked(backend.GetArtifacts)
