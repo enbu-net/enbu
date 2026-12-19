@@ -221,7 +221,7 @@ func run(_ bundle: URL) throws {
     let initial = try checkedConfig(config, folders[0])
     _ = try wait("setup visible for initial folder") { heading(ax, "Set up enbu") ? true : nil }
     try resize(ax)
-    try press(element(ax, [kAXLinkRole], ["Settings"]), "open compact settings")
+    try press(element(ax, [NSAccessibility.Role.link.rawValue], ["Settings"]), "open compact settings")
     _ = try wait("Settings route") { heading(ax, "Settings") ? true : nil }
 
     try choose(ax, app.processIdentifier, ["Open folder…"], nil)

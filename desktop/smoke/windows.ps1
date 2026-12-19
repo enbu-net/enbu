@@ -14,6 +14,7 @@ $references = [System.Windows.Automation.AutomationElement].Assembly.Location, `
     [System.Windows.Automation.ControlType].Assembly.Location, [Windows.Rect].Assembly.Location
 Add-Type -ReferencedAssemblies $references -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -28,6 +29,44 @@ public static class EnbuDesktopSmoke {
     static extern bool CloseDesktop(IntPtr handle);
     [DllImport("user32.dll")]
     public static extern bool PrintWindow(IntPtr window, IntPtr destination, uint flags);
+    delegate bool EnumWindow(IntPtr hwnd, IntPtr parameter);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr hwnd, StringBuilder value, int length);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd, StringBuilder value, int length);
+
+    public sealed class OwnedWindow {
+        public IntPtr Handle;
+        public bool Visible;
+        public string Title;
+        public string ClassName;
+    }
+
+    public static OwnedWindow[] WindowsFor(int pid) {
+        var owned = new List<OwnedWindow>();
+        EnumWindows((handle, unused) => {
+            uint process;
+            GetWindowThreadProcessId(handle, out process);
+            if (process == (uint)pid) {
+                var title = new StringBuilder(256);
+                var type = new StringBuilder(256);
+                GetWindowText(handle, title, title.Capacity);
+                GetClassName(handle, type, type.Capacity);
+                owned.Add(new OwnedWindow {
+                    Handle = handle, Visible = IsWindowVisible(handle),
+                    Title = title.ToString(), ClassName = type.ToString(),
+                });
+            }
+            return true;
+        }, IntPtr.Zero);
+        return owned.ToArray();
+    }
 
     public static bool HasInteractiveDesktop() {
         IntPtr desktop = OpenInputDesktop(0, false, 1);
@@ -99,6 +138,7 @@ $descriptor = Join-Path $bad 'enbu.artifact.json'
 $uia = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]
 $script:process = $null
+$script:launchNumber = 0
 $script:step = 'launch'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 
@@ -132,10 +172,16 @@ function Find-Control($parent, $property, $value, $kind) {
 }
 
 function Window($name) {
-    $owned = [System.Windows.Automation.AndCondition]::new(
-        (Condition $uia::ProcessIdProperty $script:process.Id), (Condition $uia::NameProperty $name)
-    )
-    $uia::RootElement.FindFirst($scope::Children, $owned)
+    # Resolve the actual window handle first, rather than assuming its provider
+    # exposes the same window title as a direct child of the UIA desktop root.
+    foreach ($window in [EnbuDesktopSmoke]::WindowsFor($script:process.Id)) {
+        if ($window.Visible -and $window.Title -ceq $name) {
+            $element = $uia::FromHandle($window.Handle)
+            if ($null -ne $element -and $element.Current.ProcessId -eq $script:process.Id) {
+                return $element
+            }
+        }
+    }
 }
 
 function Button($name) {
@@ -210,7 +256,9 @@ function Assert-Selection($path, [string[]]$history) {
 }
 
 function Launch {
-    $script:process = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru
+    $script:launchNumber++
+    $script:process = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru `
+        -RedirectStandardError (Join-Path $root "launch-$script:launchNumber.stderr.txt")
     Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
 }
 
@@ -218,6 +266,32 @@ function Close-App {
     if (-not $script:process.CloseMainWindow()) { throw 'enbu main window could not close' }
     if (-not $script:process.WaitForExit(5000)) { throw 'enbu did not exit after closing normally' }
     if ($script:process.ExitCode -ne 0) { throw "enbu exited with $($script:process.ExitCode)" }
+}
+
+function Show-StartupDiagnostics {
+    if ($null -ne $script:process) {
+        $script:process.Refresh()
+        $windows = @([EnbuDesktopSmoke]::WindowsFor($script:process.Id))
+        Write-Warning "enbu process $($script:process.Id): exited=$($script:process.HasExited), owned windows=$($windows.Count)"
+        if (-not $script:process.HasExited) {
+            Write-Warning "enbu session $($script:process.SessionId); driver session $([Diagnostics.Process]::GetCurrentProcess().SessionId); main HWND $($script:process.MainWindowHandle)"
+        }
+        foreach ($window in ($windows | Select-Object -First 8)) {
+            Write-Warning "enbu HWND $($window.Handle): visible=$($window.Visible), class=$($window.ClassName), title=$($window.Title)"
+        }
+    }
+    # The process uses this run's LOCALAPPDATA. Never read another user
+    # profile, and keep the bounded output to the synthetic app's own files.
+    $appLogs = Join-Path $env:LOCALAPPDATA enbu
+    $latest = Get-ChildItem -LiteralPath $appLogs -Filter 'enbu-*.log' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $stderr = Join-Path $root "launch-$script:launchNumber.stderr.txt"
+    foreach ($log in @($latest, (Get-Item -LiteralPath $stderr -ErrorAction SilentlyContinue))) {
+        if ($null -ne $log) {
+            Write-Output "enbu startup diagnostic: $($log.Name)"
+            Get-Content -LiteralPath $log.FullName -Tail 16 -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 function Save-Diagnostics {
@@ -291,6 +365,7 @@ try {
     Write-Output "PASS: native startup, picker accept/cancel/error, Settings, workspace switch, restart ($([int]$clock.Elapsed.TotalSeconds) sec)"
 } catch {
     Write-Warning "Native scenario failed at: $script:step"
+    try { Show-StartupDiagnostics } catch { Write-Warning "Could not read synthetic app startup details: $_" }
     try { Save-Diagnostics } catch { Write-Warning "Could not capture app window: $_" }
     throw
 } finally {
