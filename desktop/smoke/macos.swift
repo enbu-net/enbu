@@ -352,6 +352,19 @@ func resize(_ ax: AXUIElement) throws {
     _ = try element(ax, [kAXButtonRole], ["Open folder…"])
 }
 
+// The repository buttons already expose the live session selection as aria-current.
+func checkedCurrentWorkspace(_ ax: AXUIElement, _ active: URL, _ inactive: URL) throws {
+    let activeLabels = [active.path, active.resolvingSymlinksInPath().path]
+    let inactiveLabels = [inactive.path, inactive.resolvingSymlinksInPath().path]
+    _ = try wait("active sidebar workspace \(active.lastPathComponent)") { () -> Bool? in
+        guard let activeButton = find(ax, { matches($0, [kAXButtonRole], activeLabels) }),
+              let inactiveButton = find(ax, { matches($0, [kAXButtonRole], inactiveLabels) }),
+              attr(activeButton, "AXARIACurrent") as? String == "true" else { return nil }
+        let inactiveState = attr(inactiveButton, "AXARIACurrent")
+        return inactiveState == nil || inactiveState as? String == "false" ? true : nil
+    }
+}
+
 func checkedConfig(_ path: URL, _ folder: URL) throws -> Data {
     try wait("persisted selection of \(folder.lastPathComponent)") {
         guard let data = try? Data(contentsOf: path),
@@ -569,10 +582,10 @@ func run(_ bundle: URL) throws {
         heading(newAX, "Set up enbu") ? true : nil
     }
     guard try Data(contentsOf: config) == saved else { throw Failure("restart changed the saved selection") }
-    let reopened = [folders[1].path, folders[1].resolvingSymlinksInPath().path]
-    _ = try element(newAX, [kAXButtonRole], reopened)
+    try checkedCurrentWorkspace(newAX, folders[1], folders[0])
     try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0])
     _ = try checkedConfig(config, folders[0])
+    try checkedCurrentWorkspace(newAX, folders[0], folders[1])
     print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
     if let relaunchFailure { throw relaunchFailure }
 }
