@@ -47,6 +47,11 @@ module next_authority {
     // Ghost: the Grants each device followed an Anchor of, with the Root
     // it pinned then.
     followed: int -> Set[{ grant: int, root: int }],
+    // Ghost: the rights each device saw removed, kept apart from
+    // `revoked` and computed by its own rules (oracleMove) straight from
+    // the README, so `revocation` does not check the protocol's
+    // bookkeeping against itself.
+    gone: int -> Set[int],
     // The Authority's durable issuing state and an older copy of it.
     issued: int -> int,
     backup: int -> int,
@@ -103,6 +108,7 @@ module next_authority {
     removedSeen: DEVICES.mapBy(_ => Set()),
     adopted: DEVICES.mapBy(_ => Set()),
     followed: DEVICES.mapBy(_ => Set()),
+    gone: DEVICES.mapBy(_ => Set()),
     issued: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     backup: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     topTerm: DEVICES.mapBy(d => if (d == 1) 1 else 0),
@@ -466,6 +472,34 @@ module next_authority {
     ancestors(st, x).fold(x, (f, y) =>
       if (anchor(st, y).grant == anchor(st, x).grant and anchor(st, y).seq == 0) y else f)
 
+  // Ghost oracle (README, Revocation): on a path every Anchor counts, a
+  // member missing from one is gone and one an Anchor adds back returns.
+  // `held` are rights that additions on this path may not bring back.
+  pure def oraclePath(st: State, gone: Set[int], held: Set[int], from: int, path: List[int]): Set[int] =
+    path.foldl({ at: from, gone: gone }, (acc, b) => {
+      at: b,
+      gone: acc.gone
+        .union(anchor(st, acc.at).members.exclude(anchor(st, b).members))
+        .exclude(anchor(st, b).members.exclude(anchor(st, acc.at).members).exclude(held)),
+    }).gone
+
+  // Ghost oracle: the device moves its pin to x. Without a path, everyone
+  // the pin listed and the new first Anchor does not is gone; only the
+  // emergency policy brings anyone back, never additions on the way; once
+  // pinned, later additions count as usual.
+  pure def oracleMove(st: State, d: int, x: int): Set[int] = {
+    val p = st.pin.get(d)
+    val g = st.gone.get(d)
+    if (ancestors(st, x).contains(p)) oraclePath(st, g, Set(), p, chain(st, p, x))
+    else {
+      val f = firstOf(st, x)
+      val gr = grantOf(st, f)
+      val dropped = g.union(anchor(st, p).members.exclude(anchor(st, f).members))
+      val held = if (gr.base == EMERGENCY) dropped.exclude(gr.policy) else dropped
+      oraclePath(st, held, held, f, chain(st, f, x))
+    }
+  }
+
   // What a device counts as revoked after moving its pin to x. Along a
   // path from its pin every step counts. Without one (a jump to a term
   // whose base skips the pin, or an emergency term) everyone the pin
@@ -493,6 +527,7 @@ module next_authority {
     val fresh = g != anchor(s, s.pin.get(d)).grant
     s' = withSeen(s, Set(d), g)
           .with("revoked", s.revoked.set(d, nextRevoked(s, d, x))).with("pin", s.pin.set(d, x))
+          .with("gone", s.gone.set(d, oracleMove(s, d, x)))
           .with("halted", s.halted.set(d, unhalt(s, d, x)))
           .with("adopted", s.adopted.setBy(d, a =>
             if (fresh) a.union(Set({ grant: g, removed: s.removedSeen.get(d), root: s.rootPin.get(d) })) else a))
@@ -515,6 +550,7 @@ module next_authority {
       anchor(s, x).members.intersect(rev) == Set(), wellRights(anchor(s, x).members),
       s' = withSeen(s, Set(d), anchor(s, x).grant)
             .with("revoked", s.revoked.set(d, rev)).with("pin", s.pin.set(d, x))
+            .with("gone", s.gone.set(d, oracleMove(s, d, x)))
             .with("reviewed", s.reviewed.setBy(d, r => r.union(newGrants(s, s.pin.get(d), x))))
             .with("followed", s.followed.setBy(d, f => f.union(Set({ grant: anchor(s, x).grant, root: s.rootPin.get(d) }))))
             .with("halted", s.halted.set(d, unhalt(s, d, x))),
@@ -595,8 +631,11 @@ module next_authority {
 
   // Revoked rights never come back without explicit re-approval: an
   // Authority's addition on a verified path, or a Root-approved emergency policy.
-  val revocation = DEVICES.forall(d =>
-    anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set())
+  val revocation = DEVICES.forall(d => and {
+    anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set(),
+    // Checked against the ghost, not the protocol's own `revoked`.
+    anchor(s, s.pin.get(d)).members.intersect(s.gone.get(d)) == Set(),
+  })
   // A device's current policy never lets anyone write who cannot read.
   val writersRead = DEVICES.forall(d => wellRights(anchor(s, s.pin.get(d)).members))
 
