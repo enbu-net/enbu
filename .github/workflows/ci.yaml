@@ -226,19 +226,20 @@ jobs:
           printf 'macOS native GUI: **PASS** (%s s, includes Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
           echo 'proved=true' >> "$GITHUB_OUTPUT"
 
-      # Deliberate one-draft proof, not a new job or a nightly test yet.
-      - name: Prove dirty editor close with the staged native GUI
+      # Deliberate Windows-only draft proof. The macOS baseline above still
+      # runs unchanged; dirty close is not exercised there in this draft.
+      - name: Prove dirty editor close with the staged Windows GUI
         if: >-
           github.event_name == 'pull_request' &&
           github.repository == 'enbu-net/enbu' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.event.pull_request.head.ref == 'dot/native-unsaved-close-proof-dec19' &&
           github.event.pull_request.draft == true &&
-          (env.WINDOWS_GUI == 'true' || env.DESKTOP == 'true')
+          env.WINDOWS_GUI == 'true'
         shell: bash
         timeout-minutes: 1
         env:
-          BASELINE_PROVED: ${{ steps.windows-smoke.outcome == 'success' || steps.macos-smoke.outputs.proved == 'true' }}
+          BASELINE_PROVED: ${{ steps.windows-smoke.outcome == 'success' }}
           PROOF_HEAD: ${{ github.event.pull_request.head.ref }}
           CGO_ENABLED: "0"
           GOPROXY: "off"
@@ -252,31 +253,20 @@ jobs:
             exit 77
           fi
           SECONDS=0
-          temp="$RUNNER_TEMP"
-          if [ "$RUNNER_OS" = Windows ]; then temp=$(cygpath -u "$temp"); fi
+          temp=$(cygpath -u "$RUNNER_TEMP")
           scratch=$(mktemp -d "$temp/enbu-close-bin.XXXXXX")
           details="$temp/${scratch##*/}-diagnostics"
           trap 'rm -rf -- "$scratch" "$details"' EXIT
-          if [ "$RUNNER_OS" = Windows ]; then
-            fixture=$(cygpath -w "$scratch/loopbackoci.exe")
-            cli=$(cygpath -w "$scratch/enbu.exe")
-            app=$(cygpath -w "$temp/enbu-gui-stage/enbu-desktop.exe")
-            diagnostics=$(cygpath -w "$details")
-            go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
-            helper_built=$SECONDS
-            go build -mod=readonly -o "$cli" .
-            built=$SECONDS
-            MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
-              -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture" -UnsavedCloseCLI "$cli"
-          else
-            fixture="$scratch/loopbackoci"
-            cli="$scratch/enbu"
-            go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
-            helper_built=$SECONDS
-            go build -mod=readonly -o "$cli" .
-            built=$SECONDS
-            TMPDIR="$temp" "$temp/enbu-gui-smoke" "$temp/enbu-gui-stage/enbu-desktop.app" --unsaved-close-fixture "$fixture" "$cli"
-          fi
+          fixture=$(cygpath -w "$scratch/loopbackoci.exe")
+          cli=$(cygpath -w "$scratch/enbu.exe")
+          app=$(cygpath -w "$temp/enbu-gui-stage/enbu-desktop.exe")
+          diagnostics=$(cygpath -w "$details")
+          go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
+          helper_built=$SECONDS
+          go build -mod=readonly -o "$cli" .
+          built=$SECONDS
+          MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
+            -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture" -UnsavedCloseCLI "$cli"
           printf 'Native unsaved close: **PASS** (%s s total; helper build %s s, CLI build %s s).\n' \
             "$SECONDS" "$helper_built" "$((built - helper_built))" >> "$GITHUB_STEP_SUMMARY"
 

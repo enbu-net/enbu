@@ -779,24 +779,12 @@ function Close-App {
 function Close-ProofEdit($name) {
     $window = Window 'enbu'
     if ($null -ne $window) {
-        Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Edit)
+        # Read TextBox presence even if it is outside the scroll viewport.
+        $query = [System.Windows.Automation.AndCondition]::new(
+            (Condition $uia::NameProperty $name),
+            (Condition $uia::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
+        $window.FindFirst($scope::Descendants, $query)
     }
-}
-
-function Set-CloseProofField($name, $value, [switch]$Focus) {
-    $field = Wait-For "labelled fixture field $name" { Close-ProofEdit $name }
-    if ($Focus) {
-        $field.SetFocus()
-        Wait-For 'test draft has native keyboard focus' {
-            [System.Windows.Automation.Automation]::Compare($uia::FocusedElement, $field)
-        } | Out-Null
-    }
-    $pattern = Settings-Values $field
-    if ($pattern.Current.IsReadOnly) { throw 'Packaged fixture field is read-only' }
-    $pattern.SetValue($value)
-    Wait-For "expected fixture field value in $name" {
-        $pattern.Current.Value -ceq $value
-    } | Out-Null
 }
 
 function Submit-CloseProof($label, $seconds = 10) {
@@ -930,8 +918,9 @@ function Invoke-UnsavedCloseProof {
         ENBU_IDENTITY_BACKEND = 'keyring'
     }
     $path = Join-Path $workspace '.env'
-    $fixtureName = 'NATIVE_CLOSE_ORIGINAL_' + [Guid]::NewGuid().ToString('N')
-    $source = [Text.Encoding]::UTF8.GetBytes("$fixtureName=1`r`n")
+    $keepName = 'NATIVE_CLOSE_KEEP_' + [Guid]::NewGuid().ToString('N')
+    $removeName = 'NATIVE_CLOSE_REMOVE_' + [Guid]::NewGuid().ToString('N')
+    $source = [Text.Encoding]::UTF8.GetBytes("$keepName=1`r`n$removeName=2`r`n")
     $expected = [Convert]::ToBase64String($source)
     [IO.File]::WriteAllBytes($path, $source)
 
@@ -960,17 +949,27 @@ function Invoke-UnsavedCloseProof {
 
         $script:step = 'ordinary .env editor uses the CLI-seeded tracked file'
         Submit-CloseProof $messages.dotenv_edit
-        $variable = $messages.dotenv_key.Replace('{number}', '1')
-        Wait-For 'original fixture name in the owned editor' {
-            $originalField = Close-ProofEdit $variable
-            $null -ne $originalField -and [string]::Equals((Settings-Values $originalField).Current.Value, $fixtureName, [StringComparison]::Ordinal)
-        } | Out-Null
+        $keepLabel = $messages.dotenv_key.Replace('{number}', '1')
+        $removeLabel = $messages.dotenv_key.Replace('{number}', '2')
+        $cleanRows = {
+            $firstField = Close-ProofEdit $keepLabel
+            $secondField = Close-ProofEdit $removeLabel
+            $null -ne $firstField -and $null -ne $secondField -and
+                [string]::Equals((Settings-Values $firstField).Current.Value, $keepName, [StringComparison]::Ordinal) -and
+                [string]::Equals((Settings-Values $secondField).Current.Value, $removeName, [StringComparison]::Ordinal) -and
+                -not (Text-Visible $messages.dotenv_unsaved)
+        }
+        $removedDraft = {
+            $firstField = Close-ProofEdit $keepLabel
+            $null -ne $firstField -and
+                [string]::Equals((Settings-Values $firstField).Current.Value, $keepName, [StringComparison]::Ordinal) -and
+                $null -eq (Close-ProofEdit $removeLabel) -and (Text-Visible $messages.dotenv_unsaved)
+        }
+        Wait-For 'both exact original variables in the owned editor' $cleanRows | Out-Null
         Write-Output 'PASS Windows staged Desktop opened the CLI-seeded dotenv in the real editor'
-        $draft = 'NATIVE_CLOSE_DRAFT_ONLY'
-        Set-CloseProofField $variable $draft -Focus
-        Wait-For 'packaged application recognizes the unsaved draft' {
-            Text-Visible $messages.dotenv_unsaved
-        } | Out-Null
+        $script:step = 'real editor pointer removes exactly the second variable'
+        Submit-CloseProof ($messages.dotenv_remove.Replace('{number}', '2'))
+        Wait-For 'exact removed-row draft and unsaved status' $removedDraft | Out-Null
         Assert-CloseProofFiles $path $expected $expectedNames
         $first = Wait-For 'same staged app window containing the dirty editor' { Window 'enbu' }
         $hwnd = [IntPtr]$first.Current.NativeWindowHandle
@@ -982,22 +981,32 @@ function Invoke-UnsavedCloseProof {
             throw 'Windows did not acknowledge the first native WM_CLOSE dispatch'
         }
         if ($script:process.WaitForExit(700)) { throw 'The app exited despite the dirty editor' }
-        Wait-For 'original HWND, exact draft and unsaved status after WM_CLOSE' {
+        Wait-For 'original HWND and exact removed-row draft after WM_CLOSE' {
             $window = Window 'enbu'
-            $field = Close-ProofEdit $variable
-            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and
-                $null -ne $field -and (Settings-Values $field).Current.Value -ceq $draft -and
-                (Text-Visible $messages.dotenv_unsaved)
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and (& $removedDraft)
         } | Out-Null
         Assert-CloseProofFiles $path $expected $expectedNames
 
         $script:step = 'discard draft and repeat identical Windows close'
         Submit-CloseProof $messages.artifact_cancel
         Submit-CloseProof $messages.dotenv_discard
-        Wait-For 'editor dismissed and ordinary file view ready' {
+        $fileViewReady = {
             $button = Button $messages.dotenv_edit
-            $null -ne $button -and $button.Current.IsEnabled -and $null -eq (Close-ProofEdit $variable)
-        } | Out-Null
+            $null -ne $button -and $button.Current.IsEnabled -and $null -eq (Close-ProofEdit $keepLabel) -and
+                $null -eq (Close-ProofEdit $removeLabel) -and -not (Text-Visible $messages.dotenv_unsaved)
+        }
+        Wait-For 'editor dismissed and ordinary file view ready' $fileViewReady | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Submit-CloseProof $messages.dotenv_edit
+        Wait-For 'discard restored both original variables without a dirty draft' $cleanRows | Out-Null
+        Submit-CloseProof $messages.artifact_cancel
+        Wait-For 'clean editor dismissed without a second discard prompt' $fileViewReady | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        $sameWindow = Window 'enbu'
+        if ($null -eq $sameWindow -or [IntPtr]$sameWindow.Current.NativeWindowHandle -ne $hwnd -or
+            $script:process.Id -ne $pid1) {
+            throw 'Discard and clean editor reopen did not preserve the original native enbu window'
+        }
         $null = [EnbuDesktopSmoke]::CloseOwnedMainWindow($hwnd, $pid1)
         if (-not $script:process.WaitForExit(5000)) {
             throw 'The same native WM_CLOSE did not exit after explicit discard'
@@ -1005,7 +1014,7 @@ function Invoke-UnsavedCloseProof {
         $exit = [EnbuDesktopSmoke]::StagedProcessExitCode($processHandle, $pid1)
         if ($exit -ne 0) { throw "The owned native close exited with explicit code $exit" }
         Assert-CloseProofFiles $path $expected $expectedNames
-        Write-Output "PASS Windows native unsaved close: first WM_CLOSE vetoed, exact draft retained, same close exited after discard ($($start.ElapsedMilliseconds) ms)"
+        Write-Output "PASS Windows native unsaved close: first WM_CLOSE vetoed, removed-row draft retained, discard restored both rows, same close exited ($($start.ElapsedMilliseconds) ms)"
     } finally {
         if (-not $registry.HasExited) { $registry.Kill(); $null = $registry.WaitForExit(2000) }
     }
