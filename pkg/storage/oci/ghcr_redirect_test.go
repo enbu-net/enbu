@@ -13,7 +13,7 @@ import (
 func TestGHCRPackagesRejectsRedirectedAPICalls(t *testing.T) {
 	t.Parallel()
 	for _, owner := range []string{"User", "Organization"} {
-		for _, phase := range []string{"owner", "versions", "delete"} {
+		for _, phase := range []string{"owner", "versions", "version", "delete"} {
 			for _, code := range []int{301, 302, 303, 307, 308} {
 				for _, destination := range []string{"other-port", "other-host", "http-downgrade", "same-origin"} {
 					t.Run(fmt.Sprintf("%s/%s/%d/%s", owner, phase, code, destination), func(t *testing.T) {
@@ -30,6 +30,8 @@ func TestGHCRPackagesRejectsRedirectedAPICalls(t *testing.T) {
 								_, _ = fmt.Fprintf(w, `{"type":%q}`, owner)
 							case "versions":
 								_, _ = w.Write([]byte(`[{"id":7,"metadata":{"container":{"tags":["s-target"]}}}]`))
+							case "version":
+								_, _ = w.Write([]byte(`{"id":7,"metadata":{"container":{"tags":["s-target"]}}}`))
 							default:
 								w.WriteHeader(http.StatusNoContent)
 							}
@@ -55,6 +57,8 @@ func TestGHCRPackagesRejectsRedirectedAPICalls(t *testing.T) {
 								current = "owner"
 							} else if r.Method == http.MethodDelete {
 								current = "delete"
+							} else if strings.HasSuffix(r.URL.Path, "/versions/7") {
+								current = "version"
 							}
 							if armed.Load() && current == phase {
 								http.Redirect(w, r, location, code)
@@ -65,6 +69,8 @@ func TestGHCRPackagesRejectsRedirectedAPICalls(t *testing.T) {
 								_, _ = fmt.Fprintf(w, `{"type":%q}`, owner)
 							case "versions":
 								_, _ = w.Write([]byte(`[{"id":7,"metadata":{"container":{"tags":["s-target"]}}},{"id":8,"metadata":{"container":{"tags":["s-neighbor"]}}}]`))
+							case "version":
+								_, _ = w.Write([]byte(`{"id":7,"metadata":{"container":{"tags":["s-target"]}}}`))
 							default:
 								if !strings.HasSuffix(r.URL.Path, "/versions/7") {
 									t.Errorf("unexpected deletion path %q", r.URL.Path)

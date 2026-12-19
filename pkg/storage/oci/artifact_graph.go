@@ -36,6 +36,9 @@ func (g *artifactGraph) ForOperation() storage.Store { return g.graph() }
 
 func (s ociStore) graph() *artifactGraph {
 	s.listing = &storage.Listing{}
+	if s.packages != nil {
+		s.packages = s.packages.forOperation()
+	}
 	return &artifactGraph{
 		ociStore: s, pending: map[string]ocispec.Descriptor{},
 		layers: map[string]ocispec.Descriptor{}, roots: map[digest.Digest]digest.Digest{},

@@ -33,7 +33,7 @@ func TestGHCRDeletionAuthenticationChangesAfterListing(t *testing.T) {
 					token := "initial"
 					if phase.Load() == 2 {
 						token = "restored"
-					} else if r.Method == http.MethodDelete {
+					} else if r.Method == http.MethodDelete || r.URL.Path == pkg+"/versions/7" {
 						token = "expired"
 						if change == "rotate" {
 							token = "rotated"
@@ -54,6 +54,12 @@ func TestGHCRDeletionAuthenticationChangesAfterListing(t *testing.T) {
 							phase.Store(1)
 						}
 						_, _ = fmt.Fprint(w, `[{"id":7,"metadata":{"container":{"tags":["target-tag"]}}},{"id":8,"metadata":{"container":{"tags":["neighbor-tag"]}}}]`)
+					case r.Method == http.MethodGet && r.URL.Path == pkg+"/versions/7":
+						if deleted.Load() {
+							w.WriteHeader(http.StatusNotFound)
+							return
+						}
+						_, _ = fmt.Fprint(w, `{"id":7,"metadata":{"container":{"tags":["target-tag"]}}}`)
 					case r.Method == http.MethodDelete && r.URL.Path == pkg+"/versions/7":
 						if phase.Load() == 1 && change != "rotate" {
 							if change == "logout" {
