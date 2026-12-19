@@ -373,29 +373,32 @@ func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
         throw Failure("font size is not an in-range numeric control")
     }
     let new = old < 24 ? old + 1 : old - 1
-    let operation = old < 24 ? kAXIncrementAction : kAXDecrementAction
-    if AXUIElementPerformAction(field, operation as CFString) != .success {
-        // WebKit can expose a number field without an AX increment action.
-        // Send a real arrow key only to the exact focused staged application.
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
-            throw Failure("could not focus the owned font size field")
-        }
-        _ = try wait("focused font size input belongs to the staged application") { () -> Bool? in
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                  let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
-                  ownerPID(focused) == pid, CFEqual(focused, field) else { return nil }
-            return true
-        }
-        let arrow: CGKeyCode = old < 24 ? 126 : 125
-        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: false) else {
-            throw Failure("could not construct the native arrow key event")
-        }
-        down.postToPid(pid)
-        up.postToPid(pid)
+    // AXIncrement may report success without dispatching a WKWebView input
+    // event. Use the owned field's real keyboard route instead.
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
+        throw Failure("could not focus the owned font size field")
     }
-    _ = try wait("changed font size in the live WKWebView") { fontValue(field) == new ? true : nil }
+    _ = try wait("focused font size input belongs to the staged application") { () -> Bool? in
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+              ownerPID(focused) == pid, CFEqual(focused, field) else { return nil }
+        return true
+    }
+    let arrow: CGKeyCode = old < 24 ? 126 : 125
+    guard let down = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: false) else {
+        throw Failure("could not construct the native arrow key event")
+    }
+    down.postToPid(pid)
+    up.postToPid(pid)
+    _ = try wait("changed font size \(old) → \(new) in the live WKWebView") { () -> Bool? in
+        guard let current = elementAttribute(ax, kAXFocusedUIElementAttribute),
+              ownerPID(current) == pid, fontValue(current) == new else { return nil }
+        return true
+    }
+    let live = try fontControl(ax, pid)
+    guard fontValue(live) == new else { throw Failure("the labeled field did not retain the keyboard edit") }
     return new
 }
 
