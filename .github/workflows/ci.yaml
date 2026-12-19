@@ -386,6 +386,7 @@ jobs:
       - name: Generate the updated lock on the same runner
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'dot/aqua-windows-unzip' && github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
+          sed -i 's|aquaproj/aqua-installer@v4.1.2|aquaproj/aqua-installer@v4.2.1|g' .github/actions/setup-tools/action.yaml
           gh actions-lock --no-interactive
           test "$(wc -c < .github/workflows/actions.lock)" -le 12000
           echo ENBU_ACTIONS_LOCK_START
