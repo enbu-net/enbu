@@ -120,7 +120,8 @@ if (-not $App -or -not $Diagnostics) {
 }
 
 Add-Type -AssemblyName System.Drawing
-$messages = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\web\messages\en.json') -Raw | ConvertFrom-Json
+# Windows PowerShell 5.1 otherwise reads non-BOM UTF-8 as the ANSI code page.
+$messages = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\web\messages\en.json') -Encoding UTF8 -Raw | ConvertFrom-Json
 $exe = (Resolve-Path -LiteralPath $App).Path
 $root = (New-Item -ItemType Directory -Path $Diagnostics).FullName
 $env:XDG_DATA_HOME = Join-Path $root profile
@@ -245,9 +246,9 @@ function Assert-Selection($path, [string[]]$history) {
     $quoted = ConvertTo-Json -Compress -InputObject $path
     Wait-For "persisted selected folder $(Split-Path -Leaf $path)" {
         (Test-Path -LiteralPath $settings) -and
-        (Select-String -Quiet -LiteralPath $settings -SimpleMatch "selected_repo = $quoted")
+        (Select-String -Quiet -LiteralPath $settings -Encoding UTF8 -SimpleMatch "selected_repo = $quoted")
     } | Out-Null
-    $line = Get-Content -LiteralPath $settings | Where-Object { $_.StartsWith('repo_history = ') }
+    $line = Get-Content -LiteralPath $settings -Encoding UTF8 | Where-Object { $_.StartsWith('repo_history = ') }
     if (-not $line) { throw 'Repository history was not written' }
     $expected = ($history | ForEach-Object { ConvertTo-Json -Compress -InputObject $_ }) -join ', '
     if ($line -cne "repo_history = [$expected]") { throw 'Unexpected repository history' }
@@ -289,7 +290,7 @@ function Show-StartupDiagnostics {
     foreach ($log in @($latest, (Get-Item -LiteralPath $stderr -ErrorAction SilentlyContinue))) {
         if ($null -ne $log) {
             Write-Output "enbu startup diagnostic: $($log.Name)"
-            Get-Content -LiteralPath $log.FullName -Tail 16 -ErrorAction SilentlyContinue
+            Get-Content -LiteralPath $log.FullName -Encoding UTF8 -Tail 16 -ErrorAction SilentlyContinue
         }
     }
 }

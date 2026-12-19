@@ -40,6 +40,36 @@ func attr(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
     return value
 }
 
+func elementAttribute(_ node: AXUIElement, _ key: String) -> AXUIElement? {
+    guard let value = attr(node, key), CFGetTypeID(value) == AXUIElementGetTypeID() else {
+        return nil
+    }
+    return (value as! AXUIElement)
+}
+
+func ownerPID(_ node: AXUIElement) -> pid_t? {
+    var pid: pid_t = 0
+    return AXUIElementGetPid(node, &pid) == .success ? pid : nil
+}
+
+func isPathEdit(_ node: AXUIElement) -> Bool {
+    text(node, [kAXRoleAttribute]).contains { $0 == kAXTextFieldRole || $0 == kAXComboBoxRole }
+}
+
+func inNativePicker(_ node: AXUIElement, _ originalPanel: AXUIElement) -> Bool {
+    var parent = elementAttribute(node, kAXParentAttribute)
+    for _ in 0..<12 {
+        guard let current = parent else { return false }
+        let role = text(current, [kAXRoleAttribute]).first
+        if role == "AXWebArea" { return false }
+        if CFEqual(current, originalPanel) || role == kAXSheetRole { return true }
+        if role == kAXWindowRole &&
+            text(current, [kAXTitleAttribute]).contains("Go to Folder") { return true }
+        parent = elementAttribute(current, kAXParentAttribute)
+    }
+    return false
+}
+
 func text(_ node: AXUIElement, _ keys: [String]) -> [String] {
     keys.compactMap { attr(node, $0) as? String }
 }
@@ -109,19 +139,47 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
     try press(element(ax, [kAXButtonRole], labels), "open native folder picker")
     let openPanel = try wait("native folder picker") { panel(ax) }
     if let path {
-        let originalField = find(openPanel) {
-            text($0, [kAXRoleAttribute]).contains(kAXTextFieldRole) &&
-                attr($0, kAXFocusedAttribute) as? Bool == true
+        var alreadyPresent = [AXUIElement]()
+        _ = find(openPanel) { node in
+            if isPathEdit(node) { alreadyPresent.append(node) }
+            return false
+        }
+        if let originalFocus = elementAttribute(ax, kAXFocusedUIElementAttribute) {
+            alreadyPresent.append(originalFocus)
         }
         try key(pid, 5, flags: [.maskCommand, .maskShift]) // ANSI G
-        let field = try wait("Go to Folder path input") {
-            // The focused field belongs to enbu's picker, not another app or
-            // an arbitrary search field already visible within NSOpenPanel.
-            find(openPanel) { node in
-                guard text(node, [kAXRoleAttribute]).contains(kAXTextFieldRole),
-                      originalField.map({ !CFEqual(node, $0) }) ?? true else { return false }
-                return attr(node, kAXFocusedAttribute) as? Bool == true
+        let field: AXUIElement
+        do {
+            field = try wait("Go to Folder path input") {
+                // The new native sheet may be part of the app’s focus tree but
+                // not of the original NSOpenPanel subtree. Refuse an existing
+                // field (including the picker search box), a WebKit input, or
+                // a focused element from another process.
+                let focused = [
+                    elementAttribute(ax, kAXFocusedUIElementAttribute),
+                    elementAttribute(openPanel, kAXFocusedUIElementAttribute),
+                    find(openPanel) { node in
+                        isPathEdit(node) && (attr(node, kAXFocusedAttribute) as? Bool == true)
+                    }
+                ].compactMap { $0 }
+                for node in focused {
+                    guard isPathEdit(node), ownerPID(node) == pid,
+                          !alreadyPresent.contains(where: { CFEqual(node, $0) }),
+                          inNativePicker(node, openPanel), panel(ax) != nil else { continue }
+                    var editable = DarwinBoolean(false)
+                    if AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &editable) == .success,
+                       editable.boolValue { return node }
+                }
+                return nil
             }
+        } catch {
+            // Log app-scoped roles and ownership, not field text or paths.
+            let focus = elementAttribute(ax, kAXFocusedUIElementAttribute)
+            let role = focus.flatMap { text($0, [kAXRoleAttribute]).first } ?? "none"
+            let owner = focus.flatMap(ownerPID).map(String.init) ?? "none"
+            let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+            output("Go to Folder diagnostic: app frontmost=\(isFrontmost), app PID=\(pid), focused role=\(role), focused PID=\(owner), original editor count=\(alreadyPresent.count), native picker present=\(panel(ax) != nil)")
+            throw error
         }
         let value = path.path as CFString
         let result = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, value)
