@@ -90,7 +90,7 @@
   "error_invalid_argument": "The input is invalid.",
   "error_not_authenticated": "Sign in with GitHub to continue.",
   "error_access_denied": "Access was denied.",
-  "error_ghcr_access_denied": "GitHub did not let your account use {package}, where this workspace is stored. Ask an admin to add your GitHub account with write access (GitHub → {owner} → Packages → {package} → Package settings → Manage access), then try again. Settings → Accounts shows which GitHub account enbu uses.",
+  "error_ghcr_access_denied": "GitHub denied access to {owner}/{package}. Check the account in Settings → Accounts, then ask the package admin for the access you need (Read to download, Write to upload). If it belongs to an organization and you already have package access, ask an organization owner whether the enbu OAuth app is allowed. Device approval in enbu is separate.",
   "error_enrollment_expired": "This join request has expired. Ask the device owner to create a new one.",
   "error_enrollment_not_yet_valid": "This join request was created more than five minutes ahead of this device's clock. Check the date and time on both devices, then ask for a new request.",
   "error_authentication_expired": "The authentication session expired. Try again.",
