@@ -1,0 +1,238 @@
+# Next protocol: membership and key distribution at scale (draft)
+
+Status: design draft for the maintainer's review. It replaces the flat
+`policy` and `keyset` packs of [README.md](README.md) and
+[protocol.cddl](protocol.cddl) wherever the two disagree. The model is
+[next_keys.qnt](next_keys.qnt); the cost targets are in
+[performance.md](performance.md).
+
+## Why
+
+Measured on main 3deef56 with the real application against an in-memory
+store (scratch test, 2026-12-19): every Control holds the whole roster
+(about 4.7 KB per device) and every Keys object one age wrap per reader
+(about 1.9 KB). With 1,000 devices in genesis and 10 later admissions, one
+admission downloaded 99 MB, one write 152 MB, and a device 10 changes
+behind 46 MB. Admissions and writes fetch every Control since genesis
+again (twice and three times), so a team built one person at a time costs
+gigabytes per write at 1,000 devices. The nightly perf job puts all
+members into genesis and does not see this.
+
+The next protocol as written has the same shape: each membership change
+writes a policy pack and a keyset of O(devices) (about 27 MB per scope at
+3,000 devices), keeps them forever, and a device that comes back replays
+the keyset of every Anchor on its path.
+
+Goals of this document:
+
+- A membership change costs O(log N) bytes in key material and O(1)
+  roster pages, never O(N).
+- A device that slept for years catches up in O(log k) records for k
+  missed Anchors plus O(log N) key records, independent of how much
+  happened.
+- No new cryptographic primitive and no new trust: standard HPKE from the
+  Go standard library, age as today, one Authority per scope as today.
+- Daily operations take a constant number of network round trips.
+
+## What we take from the literature
+
+| Source | Taken | Not taken, and why |
+| --- | --- | --- |
+| LKH (Wong, Gouda, Lam 1998; RFC 2627) and its repair rLKH (Panjwani, TCC 2007) | A key tree held by one key manager (here: the scope Authority). On every change, fresh independent secrets on the changed path, each encrypted **only under its children's current keys**. The group secret is a sink. With an IND-CPA cipher and an acyclic key graph this is proven secure against adaptive corruptions; a larger arity gives a better bound. | Original LKH's login rekey (new key under the old group key): Panjwani shows it is unsafe. |
+| TreeKEM / MLS (RFC 9420) | Tree math, path secrets turned into key pairs with HPKE `DeriveKeyPair`, binding every encryption to its position (`info`). | Member self-updates, a delivery service that orders commits, epoch ratchets for forward secrecy: enbu stores data for current readers and has one key manager per scope. |
+| Tainted TreeKEM (Alwen et al., S&P 2021) | Each node records which device made it; when that device stops being trusted, every node it made is made again. | Blank-free tree bookkeeping for many committers: only the Authority commits here. |
+| Quarantined-TreeKEM (Chevalier et al., CCS 2024) | Detect inactive members from public state and stop them being a liability. | Secret sharing of quarantine keys among members: enbu has no always-online members, and a device's key never weakens the tree by staying unchanged. |
+| FR-CGKA (Alwen, Mularczyk, Tselekounis, CRYPTO 2023), DMLS draft | Concurrent key changes are resolved deterministically; the losing branch's secrets count as known to its maker. | Keeping old epoch secrets for fork replay: the losing branch's Commits are imported like other late edits instead. |
+| Skip chains (CHAINIAC, USENIX Security 2017), Certificate Transparency consistency proofs | Back links to `seq - 2^i` so a verifier reaches an old pin in O(log k) signed records. | Collective signing: one Authority signs. |
+
+No maintained Go MLS library fits: `github.com/emersion/go-mls` is
+untagged, unaudited and has no post-quantum suite, and OpenMLS and mls-rs
+are Rust (cgo would break the reproducible builds). MLS as a whole would
+also bring the parts listed as not taken. The tree is small (one data
+structure and two operations), so it is implemented in enbu on top of
+`crypto/hpke` and verified as described under Verification.
+
+## Records
+
+### Person, device card and roster
+
+A **person** groups the devices of one human. Rights, names and leases are
+stated per person and device in the scope's roster.
+
+A **device card** is the immutable, content-addressed public part of a
+device: its signing key and its age recipient (the enrollment request,
+about 4.7 KB). Cards are fetched by digest and cached forever. A device
+needs another device's card only to verify that device's signature (the
+first Commit it reads from it) or, for the Authority, to wrap to it.
+
+The **roster** of a scope is split into pages of at most 64 persons,
+sorted by person ID. A page lists, per person: name, rights, leaf position
+in the scope's tree, and per device the card digest, the lease end (day
+number) and the state (`active` or `suspended`). A page is about 15 KB for
+64 people with three devices each. The Anchor names a **roster index**:
+the ordered list of page references (48 bytes each, about 0.8 KB for
+1,000 people). A change rewrites one page and the index. Unchanged pages
+are shared by digest across Anchors and stay cached.
+
+### Key tree
+
+Each scope has a 16-ary tree whose leaves are the persons with `read` in
+that scope.
+
+- **Person key.** The Authority draws a 32-byte seed and derives an HPKE
+  key pair (`MLKEM768X25519`, X-Wing) with `DeriveKeyPair`. The leaf
+  record holds the public key and the seed age-wrapped to each active
+  device of the person (hardware or keyring identities, as today).
+- **Node.** Every interior node has a fresh 32-byte secret, the key pair
+  derived from it, and per present child one HPKE `Seal` of the secret to
+  the child's public key. The `info` of every seal binds
+  `"enbu.tree.v1" || workspace || scope || generation || level || index || child slot`.
+- **Root.** The root has a secret and no key pair. The scope data key is
+  `HKDF-SHA-384(root secret, info = "enbu.data-key.v1" || workspace || scope || generation)`.
+  The root secret and the data key never encrypt another tree secret
+  (sink).
+- **Taint.** Every leaf and node records `made_by`, the device that drew
+  its secret.
+- Node records are packs, content-addressed and referenced from their
+  parent and from the Anchor (`tree`), so an unchanged subtree is shared by
+  digest across Anchors.
+
+A device reads its leaf position from the roster, fetches the root and
+the depth-many nodes down to its leaf (one round trip per level, or one in
+all through the path index below), opens its seed with its own identity
+and climbs: about 1 age open and 3 HPKE opens at 1,000 people. It needs
+nothing older than the current tree, however long it was away.
+
+To spare round trips, the Anchor also carries a **path index**: per leaf
+position, nothing; per tree level, the list of node references, so a
+device asks for its whole path in one parallel batch.
+
+## Operations
+
+All operations are done by the scope Authority and published in one
+Anchor. "Refresh path(x)" means: draw fresh secrets for every node from
+`x`'s parent to the root, derive their key pairs, and seal each new secret
+to every present child's **current** public key; increment `generation`.
+
+| Change | Roster | Tree |
+| --- | --- | --- |
+| Add a person | write their page | new leaf (new person seed), refresh path(leaf) |
+| Add a device to a person | write their page | re-wrap the person's current seed to the new device; no refresh |
+| Remove or suspend a device, device lost | write their page | new person seed for the remaining devices, refresh path(leaf) |
+| Remove or suspend a person | write their page | delete the leaf, refresh path(old position) |
+| Writer change only | write their page | none |
+| Several changes in one Anchor | each page once | refresh the union of paths once |
+| A device that made nodes is no longer trusted (Authority device removed, lost, or its Grant ended without a normal handover) | — | new person seed for every leaf it made, refresh every node it made and their ancestors (in practice the whole tree once) |
+| Normal handover between trusted Authorities | — | none required; the new Authority may refresh the whole tree at its first Anchor |
+| Two Authorities raced (concurrent Grants of one term) | — | the winner (README, Trust plane) refreshes every node the loser made; Commits under the loser's Anchors are imported like late edits |
+
+Rules that the model checks (next_keys.qnt):
+
+1. **Children only.** A new secret is sealed only to the current public
+   keys of its children, never to its own previous value, to its parent or
+   to the root (Panjwani's repair of LKH).
+2. **Fresh and independent.** Every refreshed node gets a new random
+   secret; no secret is derived from another.
+3. **Join refreshes the path.** Adding a person refreshes the path, so the
+   new person cannot open any earlier generation's data key. Old data keys
+   reach a person only through an explicit history grant.
+4. **Removal refreshes the path and the person key.** The removed person
+   and the removed device can open no secret of the new generation.
+5. **Taint.** A secret made by a device that is no longer trusted is never
+   part of the current tree.
+6. **Present state suffices.** Every active device can derive the current
+   data key from the current tree alone.
+
+## Leases and dormant devices
+
+Each device has a **lease** in the roster: the last day the device is
+counted as active (default 180 days after the device was last seen; the
+scope's Authority may set it per scope).
+
+- A device renews when it syncs and less than three quarters of its lease
+  remain: it publishes a small signed **renewal** (device, new day),
+  encrypted to the scope's data key, in the Inbox. So a daily user renews
+  about every 45 days and an idle team of 1,000 adds a few dozen tiny
+  records per week.
+- The Authority applies renewals at its next Anchor (batched, the page of
+  each renewed person rewritten once) and deletes them with the Inbox.
+- At an Anchor, every device whose lease ended becomes `suspended`: the
+  roster says so and the tree treats it as removed (new person seed;
+  a person with no active device leaves the tree).
+- A suspended device that comes back sees "this device was idle and is
+  paused; an administrator has been asked to resume it", and publishes a
+  signed **resume request** (like an enrollment, with the same comparison
+  code shown on both sides). An admin approves it in the same banner as a
+  join. The device keeps its keys and its local state.
+- People suspended for longer than a second period (default two years)
+  are listed to admins as removal candidates. Removal stays a person's
+  decision.
+
+Threat model: an abandoned laptop, a discarded disk or an old backup of a
+device cannot read anything written after the device's suspension. A thief
+holding an unlocked device can still renew while the lease runs; that is
+what removal is for. Resuming always needs an admin's approval, matching
+the invariant "revoked rights never return without explicit re-approval".
+Renewals reveal to storage readers when a device was used, at a
+granularity of weeks.
+
+Beginner UX: nothing to do while devices are used. The two screens are
+the existing join banner (now also for resumes) and an admin list of
+paused people and removal candidates.
+
+## Catching up after a long sleep
+
+A device that missed k Anchors:
+
+1. Finds the newest Root, Grant and Anchor by name (doubling then
+   bisecting, as today, or the head hint).
+2. Verifies the newest Anchor and follows its **skip links** back to its
+   pin: an Anchor at seq n carries the statement IDs of the Anchors at
+   n - 1, n - 2, n - 4, ... within the term, so the pin is reached in at
+   most ⌈log₂ k⌉ + 1 signed records. Across terms the Grant chain is
+   followed the same way (Grants are rare).
+3. Reads the current roster index, its own page, and its tree path.
+4. Does not re-verify the roster or keyset of intermediate Anchors. It
+   keeps every revocation it saw before sleeping (its pinned roster) and
+   refuses any of those devices, like a new device's starting point
+   (README, Discovery and cache). The intermediate Anchors were signed by
+   the same Authority chain it verifies.
+
+If its lease ended meanwhile, step 3 shows it is suspended, and it goes to
+the resume request without downloading anything else.
+
+## Round trips
+
+Bytes matter less than waiting. The targets in performance.md are stated
+in round trips (RTT) as well as requests and bytes:
+
+- Every independent fetch of one step is issued in parallel (bounded
+  concurrency), so a step costs one RTT, not one per object.
+- Immutable objects (cards, pages, nodes, packs, Commits) are cached by
+  digest in local state and never fetched twice. Only names (tags) are
+  looked up again.
+- A per-workspace head hint (unsigned; verified after use) names the
+  newest Root number and per scope the newest Grant term and Anchor seq.
+  "Sync with nothing new" is the hint plus the Inbox listing: 2 RTT.
+- A step whose inputs are known in advance (path index, roster pages,
+  device cards of new Commits) is fetched in one batch.
+
+## Verification
+
+| Layer | Tool | What |
+| --- | --- | --- |
+| Tree secrecy, taint, leases, catching up | Quint `next_keys.qnt` (simulation and, for small bounds, Apalache) | Symbolic knowledge closure: who can open which secret from every wrap ever published; the six rules above as invariants; mutants that drop a rule must be caught |
+| Wrapping and removal | Tamarin (extend `spec/join.spthy`) | Secrecy of the new root secret against a removed person who keeps every old secret, unbounded sessions |
+| Implementation against the model | Go model-based test | Replays Quint traces (ITF) through the real tree code and compares who can open what |
+| Primitive | Go standard library | `crypto/hpke` (RFC 9180, X-Wing hybrid), `crypto/hkdf`, `crypto/rand`; age as today. No custom cryptography |
+| Cost | `test/perf` with a latency and bandwidth model | Membership growth one person at a time, dormant devices returning after k changes, request and round-trip budgets that fail CI when a cost grows with history |
+
+## Open questions
+
+- Whether the roster is per scope (as here) or per workspace with
+  per-scope rights. Per workspace would share pages across scopes but
+  needs one Authority for the whole workspace roster.
+- The default lease (180 days) and removal-candidate period (two years).
+- Whether a new Authority refreshes the whole tree at every normal
+  handover (simpler rule, O(N) once per handover) or only when the old
+  Authority is distrusted (cheaper).
