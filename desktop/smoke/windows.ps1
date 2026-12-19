@@ -1193,6 +1193,25 @@ function Invoke-UnsavedCloseProof {
             $cleanupFailed = $true
             Write-Warning 'Exact fixture credential retirement was not confirmed; retaining test-owned metadata on the disposable runner'
         }
+        # The workflow owns and removes the whole scratch directory, but can
+        # keep metadata if credential retirement failed. Do not keep a proposal
+        # in that case. Touch only exact regular entries in this owned workspace.
+        try {
+            if ($null -ne $script:process -and -not $script:process.HasExited) {
+                throw 'Cannot clean proposals while the owned application is running'
+            }
+            $ownedWorkspace = Get-CloseFixtureEntry $workspace -Directory
+            foreach ($candidate in @(Get-ChildItem -LiteralPath $ownedWorkspace.FullName -Force -Filter '.enbu-dotenv-*')) {
+                if ($candidate.Name -cnotmatch '\A\.enbu-dotenv-[0-9a-f]{16}\z' -or
+                    $candidate -isnot [IO.FileInfo] -or ($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Unexpected proposal entry in the owned native fixture'
+                }
+                [IO.File]::Delete($candidate.FullName)
+            }
+        } catch {
+            $cleanupFailed = $true
+            Write-Warning 'Local proposal cleanup did not complete in the owned native fixture'
+        }
         try {
             if (-not $registry.HasExited) {
                 $registry.Kill()
