@@ -93,6 +93,33 @@ public static class EnbuDesktopSmoke {
     [DllImport("user32.dll")]
     static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr window, int command);
+
+    public static void MinimiseOwnedWindow(IntPtr window, int pid) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window) ||
+            GetForegroundWindow() != window)
+            throw new InvalidOperationException("Refusing to minimise an inactive or unowned window");
+        if (!ShowWindowAsync(window, 6)) // SW_MINIMIZE
+            throw new InvalidOperationException("Windows rejected the minimise request");
+    }
+
+    public static bool IsForegroundWindow(IntPtr window) {
+        return window != IntPtr.Zero && GetForegroundWindow() == window;
+    }
+
+    public static void RestoreOwnedWindowForPicker(IntPtr window, int pid) {
+        uint owner;
+        GetWindowThreadProcessId(window, out owner);
+        if (window == IntPtr.Zero || owner != (uint)pid || !IsWindowVisible(window))
+            throw new InvalidOperationException("Refusing picker recovery on an unowned window");
+        if (IsIconic(window) && !ShowWindowAsync(window, 9)) // SW_RESTORE
+            throw new InvalidOperationException("Windows rejected picker recovery");
+    }
+    [DllImport("user32.dll")]
     static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")]
     static extern bool SetCursorPos(int x, int y);
@@ -100,6 +127,132 @@ public static class EnbuDesktopSmoke {
     static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll", SetLastError = true)]
     static extern uint SendInput(uint count, MouseEvent[] events, int itemSize);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ScreenRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public ScreenRect CaretRect;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr window, uint relation);
+    [DllImport("user32.dll")]
+    static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr window, out ScreenRect rect);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr WriteWindowText(IntPtr window, uint message, UIntPtr max, string text,
+        uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr ReadWindowText(IntPtr window, uint message, UIntPtr max, StringBuilder text,
+        uint flags, uint timeout, out UIntPtr result);
+
+    static bool OwnedNativeChild(IntPtr dialog, IntPtr window, int pid, uint thread) {
+        if (window == IntPtr.Zero || !IsChild(dialog, window) || !IsWindowVisible(window))
+            return false;
+        uint owner;
+        return GetWindowThreadProcessId(window, out owner) == thread && owner == (uint)pid;
+    }
+
+    static string NativeClass(IntPtr window) {
+        var name = new StringBuilder(128);
+        return GetClassName(window, name, name.Capacity) > 0 ? name.ToString() : "(not available)";
+    }
+
+    static bool FolderEditAboveConfirm(ScreenRect edit, ScreenRect confirm) {
+        int height = confirm.Bottom - confirm.Top;
+        int gap = confirm.Top - edit.Bottom;
+        return height > 0 && confirm.Right > confirm.Left && edit.Bottom > edit.Top &&
+            edit.Left <= confirm.Left && edit.Right >= confirm.Right && gap >= 0 && gap <= height;
+    }
+
+    static IntPtr VerifiedFolderEdit(IntPtr main, IntPtr dialog, IntPtr confirm, int pid) {
+        const uint ownedWindow = 4; // GW_OWNER
+        uint mainPid, dialogPid;
+        GetWindowThreadProcessId(main, out mainPid);
+        uint dialogThread = GetWindowThreadProcessId(dialog, out dialogPid);
+        if (dialogThread == 0 || dialogPid != (uint)pid || mainPid != (uint)pid ||
+            GetWindow(dialog, ownedWindow) != main || GetForegroundWindow() != dialog)
+            throw new InvalidOperationException("The staged enbu dialog is not the active owned modal");
+
+        if (!OwnedNativeChild(dialog, confirm, pid, dialogThread) || GetDlgItem(dialog, 1) != confirm ||
+            !String.Equals(NativeClass(confirm), "Button", StringComparison.OrdinalIgnoreCase)) // IDOK
+            throw new InvalidOperationException("The checked Select Folder button is not the native modal's IDOK");
+
+        // The UIA provider calls focus a Pane and exposes no Folder label.
+        // Use the documented native keyboard focus and caret HWNDs instead.
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf(typeof(GuiThreadInfo)) };
+        if (!GetGUIThreadInfo(dialogThread, ref info) || info.Active != dialog ||
+            (info.Flags & 0x1e) != 0)
+            throw new InvalidOperationException("Cannot observe ordinary active native focus in the owned picker");
+        if (!OwnedNativeChild(dialog, info.Focus, pid, dialogThread) ||
+            !OwnedNativeChild(dialog, info.Caret, pid, dialogThread))
+            throw new InvalidOperationException("The owned native picker did not expose both a focus HWND and a caret HWND");
+
+        string focusClass = NativeClass(info.Focus), caretClass = NativeClass(info.Caret);
+        IntPtr edit;
+        if (String.Equals(focusClass, "Edit", StringComparison.OrdinalIgnoreCase) &&
+            (info.Focus == info.Caret || IsChild(info.Focus, info.Caret)))
+            edit = info.Focus;
+        else if (String.Equals(caretClass, "Edit", StringComparison.OrdinalIgnoreCase) &&
+                 IsChild(info.Focus, info.Caret))
+            edit = info.Caret;
+        else
+            throw new InvalidOperationException("No standard Edit on the owned focus/caret chain: focus=" +
+                focusClass + "; caret=" + caretClass);
+
+        ScreenRect editRect, confirmRect;
+        int style = GetWindowLong(edit, -16); // GWL_STYLE
+        const int visibleChild = 0x50000000; // WS_VISIBLE | WS_CHILD
+        if (!IsWindowEnabled(edit) || (style & visibleChild) != visibleChild || (style & 0x0800) != 0 || // ES_READONLY
+            !GetWindowRect(edit, out editRect) || !GetWindowRect(confirm, out confirmRect) ||
+            !FolderEditAboveConfirm(editRect, confirmRect))
+            throw new InvalidOperationException("The focused writable Edit does not match the chooser footer above Select Folder");
+        return edit;
+    }
+
+    public static bool ObserveOwnedPickerFolder(IntPtr main, IntPtr dialog, IntPtr confirm, int pid, out string reason) {
+        try {
+            VerifiedFolderEdit(main, dialog, confirm, pid);
+            reason = "";
+            return true;
+        } catch (InvalidOperationException e) {
+            reason = e.Message;
+            return false;
+        }
+    }
+
+    public static void SetOwnedPickerFolder(IntPtr main, IntPtr dialog, IntPtr confirm, int pid, string path) {
+        // Do not send physical keys or clipboard input. Limit the two standard
+        // system messages to the distinct, validated Edit HWND.
+        const uint flags = 0x23; // SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+        IntPtr edit = VerifiedFolderEdit(main, dialog, confirm, pid);
+        if (VerifiedFolderEdit(main, dialog, confirm, pid) != edit)
+            throw new InvalidOperationException("Native picker edit changed before writing the fixture path");
+        UIntPtr wrote;
+        if (WriteWindowText(edit, 0x000C, UIntPtr.Zero, path, flags, 1000, out wrote) == IntPtr.Zero ||
+            wrote == UIntPtr.Zero) // WM_SETTEXT
+            throw new InvalidOperationException("The native edit did not accept the fixture path");
+        if (VerifiedFolderEdit(main, dialog, confirm, pid) != edit)
+            throw new InvalidOperationException("Native picker edit changed before reading the fixture path");
+        var actual = new StringBuilder(path.Length + 2);
+        UIntPtr copied;
+        if (ReadWindowText(edit, 0x000D, new UIntPtr((uint)actual.Capacity), actual, flags, 1000, out copied) == IntPtr.Zero ||
+            copied.ToUInt64() != (ulong)path.Length || !String.Equals(actual.ToString(), path, StringComparison.Ordinal)) // WM_GETTEXT
+            throw new InvalidOperationException("Native edit did not read back the exact fixture path");
+    }
 
     static bool HitIsInside(AutomationElement button, Point location) {
         var item = AutomationElement.FromPoint(location);
@@ -375,78 +528,8 @@ function Inside-OwnedControl($element, $owner) {
     return $false
 }
 
-function Is-FolderLabel($element, $dialog) {
-    if ($null -eq $element -or -not (Inside-OwnedControl $element $dialog)) { return $false }
-    ([string]$element.Current.Name).Trim().TrimEnd(':') -ceq 'Folder'
-}
-
-function Owned-PickerRawControls($dialog) {
-    # Focus may be reported on a native wrapper rather than its Edit. Walk
-    # only the owned modal's raw tree, never the desktop or an app sibling.
-    if ($dialog.Current.ProcessId -ne $script:process.Id) { throw 'Picker ownership changed' }
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-    $pending = [System.Collections.Generic.Stack[object]]::new()
-    $first = $walker.GetFirstChild($dialog)
-    if ($null -ne $first) { $pending.Push(@($first, 1)) }
-    $visited = 0
-    while ($pending.Count -gt 0) {
-        $node, $depth = $pending.Pop()
-        if (++$visited -gt 256 -or $depth -gt 12) {
-            throw 'Owned native picker raw tree exceeded the bounded scan'
-        }
-        $next = $walker.GetNextSibling($node)
-        if ($null -ne $next) { $pending.Push(@($next, $depth)) }
-        if ($node.Current.ProcessId -ne $script:process.Id) { continue }
-        $node
-        $child = $walker.GetFirstChild($node)
-        if ($null -ne $child) { $pending.Push(@($child, ($depth + 1))) }
-    }
-}
-
-function Is-BesideFolderLabel($editor, $dialog, $labels) {
-    # Some providers omit LabeledBy. Use only the exact visible Folder
-    # caption in the same native control group, not Search Documents.
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-    foreach ($label in $labels) {
-        $group = $walker.GetParent($label)
-        if ($null -eq $group -or -not (Inside-OwnedControl $group $dialog) -or
-            -not (Inside-OwnedControl $editor $group)) { continue }
-        $caption = $label.Current.BoundingRectangle
-        $field = $editor.Current.BoundingRectangle
-        if ($caption.IsEmpty -or $field.IsEmpty) { continue }
-        $centerY = $caption.Top + ($caption.Height / 2)
-        $gap = $field.Left - $caption.Right
-        if ($gap -ge -2 -and $gap -le 30 -and $centerY -ge $field.Top -and $centerY -le $field.Bottom) {
-            return $true
-        }
-    }
-    return $false
-}
-
-function Owned-FolderValue($dialog) {
-    $nodes = @(Owned-PickerRawControls $dialog)
-    $labels = @($nodes | Where-Object {
-        $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and
-        -not $_.Current.IsOffscreen -and (Is-FolderLabel $_ $dialog)
-    })
-    $editors = @($nodes | Where-Object {
-        $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
-        -not $_.Current.IsOffscreen -and $_.Current.IsEnabled
-    })
-    $writable = @(foreach ($editor in $editors) {
-        if (-not (Inside-OwnedControl $editor $dialog) -or
-            (-not (Is-FolderLabel $editor.Current.LabeledBy $dialog) -and
-             -not (Is-BesideFolderLabel $editor $dialog $labels))) { continue }
-        $value = $null
-        if ($editor.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
-            -not $value.Current.IsReadOnly) { $value }
-    })
-    $script:pickerObservation = "ownedRaw=$($nodes.Count) folderLabels=$($labels.Count) visibleEdits=$($editors.Count) associatedWritable=$($writable.Count)"
-    # Any ambiguity is a driver failure: never target a guessed field.
-    if ($writable.Count -eq 1) { $writable[0] }
-}
-
 function Pick($label, $path) {
+    $main = Wait-For 'staged enbu owner window' { Window 'enbu' }
     Click-WebView (Wait-For $label { Button $label })
     try {
         $dialog = Wait-For 'owned Select folder dialog' { Window 'Select folder' }
@@ -456,34 +539,42 @@ function Pick($label, $path) {
         Write-Warning "WebView pointer completed; originating button enabled=$enabled"
         throw
     }
+
+    $id = if ($path) { '1' } else { '2' } # IDOK or IDCANCEL
+    $caption = if ($path) { 'Select Folder' } else { 'Cancel' }
+    $readAction = {
+        $control = Find-Control $dialog $uia::AutomationIdProperty $id ([System.Windows.Automation.ControlType]::Button)
+        if ($null -ne $control -and $control.Current.Name -ceq $caption -and
+            (Inside-OwnedControl $control $dialog)) { $control }
+    }
     if ($path) {
-        $script:pickerObservation = 'no complete owned raw-tree observation'
+        $confirm = Wait-For 'exact owned Select Folder footer button' $readAction
+        $mainHandle = [IntPtr]$main.Current.NativeWindowHandle
+        $dialogHandle = [IntPtr]$dialog.Current.NativeWindowHandle
+        $confirmHandle = [IntPtr]$confirm.Current.NativeWindowHandle
+        $script:nativePickerReason = 'focus not yet observed'
         try {
-            $value = Wait-For 'one exact writable Folder: edit in owned native picker' { Owned-FolderValue $dialog }
+            Wait-For 'verified Win32 picker focus and caret' {
+                $reason = ''
+                $ready = [EnbuDesktopSmoke]::ObserveOwnedPickerFolder(
+                    $mainHandle, $dialogHandle, $confirmHandle, $script:process.Id, [ref]$reason)
+                $script:nativePickerReason = $reason
+                $ready
+            } 3 | Out-Null
         } catch {
-            Write-Warning "Owned picker raw observation: $script:pickerObservation"
-            $focused = $uia::FocusedElement
-            if ($null -ne $focused -and (Inside-OwnedControl $focused $dialog)) {
-                $info = $focused.Current
-                Write-Warning "Owned picker focus: type=$($info.ControlType.ProgrammaticName), id=$($info.AutomationId), hasFolderLabel=$(Is-FolderLabel $info.LabeledBy $dialog)"
-            } else {
-                Write-Warning 'No app-owned control has native picker focus'
-            }
+            Write-Warning "Owned native picker evidence: $script:nativePickerReason"
             throw
         }
-        $value.SetValue($path)
-        Wait-For 'native Folder: field readback equals the exact fixture path' { $value.Current.Value -ceq $path } | Out-Null
-        Write-Output 'The owned native Folder: field acknowledged the fixture path'
-        $id = '1' # IDOK
-        $caption = 'Select Folder'
-    } else {
-        $id = '2' # IDCANCEL
-        $caption = 'Cancel'
+        [EnbuDesktopSmoke]::SetOwnedPickerFolder(
+            $mainHandle, $dialogHandle, $confirmHandle, $script:process.Id, $path)
+        Write-Output 'The native focus/caret edit acknowledged the exact fixture path'
     }
     $action = Wait-For "enabled app-owned native $caption button" {
-        $control = Find-Control $dialog $uia::AutomationIdProperty $id ([System.Windows.Automation.ControlType]::Button)
-        if ($null -ne $control -and $control.Current.IsEnabled -and
-            $control.Current.Name -ceq $caption -and (Inside-OwnedControl $control $dialog)) { $control }
+        $control = & $readAction
+        if ($null -ne $control -and $control.Current.IsEnabled) { $control }
+    }
+    if ($path -and -not [System.Windows.Automation.Automation]::Compare($action, $confirm)) {
+        throw 'Select Folder action changed after exact native edit readback'
     }
     Click $action
     Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null
@@ -510,6 +601,67 @@ function Launch {
     $script:process = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru `
         -RedirectStandardError (Join-Path $root "launch-$script:launchNumber.stderr.txt")
     Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
+}
+
+function Settings-Snapshot {
+    try {
+        return [Convert]::ToBase64String([IO.File]::ReadAllBytes($settings))
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        return $null
+    }
+}
+
+function Check-NativeRelaunch([IntPtr]$hwnd) {
+    $relaunchTime = [Diagnostics.Stopwatch]::StartNew()
+    $pid1 = $script:process.Id
+    $expected = Settings-Snapshot
+    [EnbuDesktopSmoke]::MinimiseOwnedWindow($hwnd, $pid1)
+    Wait-For 'original enbu window natively minimised' { [EnbuDesktopSmoke]::IsIconic($hwnd) } | Out-Null
+
+    $marker = 'enbu-smoke-relaunch-' + [Guid]::NewGuid().ToString('N')
+    $second = Start-Process -FilePath $exe -ArgumentList $marker -WorkingDirectory $root -PassThru
+    try {
+        Wait-For 'second enbu process exits without a duplicate window' {
+            if ($second.HasExited) { return $true }
+            if (@([EnbuDesktopSmoke]::WindowsFor($second.Id) | Where-Object Visible).Count -gt 0) {
+                throw 'second launch opened a duplicate native window'
+            }
+        } | Out-Null
+        if ($second.ExitCode -ne 0) { throw "second launch exited with $($second.ExitCode)" }
+        Write-Output 'Native relaunch: duplicate child exited 0 without an observed window'
+
+        $logs = Join-Path $env:LOCALAPPDATA enbu
+        Wait-For 'original app receives second-launch event' {
+            $own = Get-ChildItem -LiteralPath $logs -Filter "enbu-*-$pid1.log" -File -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($null -ne $own) {
+                Get-Content -LiteralPath $own.FullName -Encoding UTF8 | Where-Object {
+                    $_.Contains($marker) -and $_.Contains('second instance launch')
+                } | Select-Object -First 1
+            }
+        } | Out-Null
+        Write-Output 'Native relaunch: original process received the correlated callback'
+        Wait-For 'original enbu HWND natively restored' {
+            $window = Window 'enbu'
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and
+                -not [EnbuDesktopSmoke]::IsIconic($hwnd)
+        } | Out-Null
+        Wait-For 'Windows returns foreground to the restored enbu HWND' {
+            [EnbuDesktopSmoke]::IsForegroundWindow($hwnd)
+        } | Out-Null
+        $owned = @([EnbuDesktopSmoke]::WindowsFor($pid1) | Where-Object {
+            $_.Visible -and $_.Title -ceq 'enbu'
+        })
+        if ($owned.Count -ne 1 -or $owned[0].Handle -ne $hwnd) {
+            throw 'relaunch did not preserve exactly one original enbu window'
+        }
+        if ((Settings-Snapshot) -cne $expected) {
+            throw 'native relaunch changed workspace selection'
+        }
+        Write-Output "PASS native relaunch ($($relaunchTime.ElapsedMilliseconds) ms): same minimised HWND restored and focused; second process exited"
+    } finally {
+        if (-not $second.HasExited) { Stop-Process -Id $second.Id -Force }
+    }
 }
 
 function Close-App {
@@ -579,6 +731,28 @@ try {
     Launch
     $script:step = 'welcome path form diagnostic'
     Check-Welcome-Activation
+
+    # Prove relaunch before relying on the native chooser. Recovery can let
+    # the independent picker still run, but it cannot turn a relaunch red green.
+    $relaunchFailure = $null
+    $script:step = 'same-profile native relaunch'
+    $first = Wait-For 'staged enbu window' { Window 'enbu' }
+    $firstHandle = [IntPtr]$first.Current.NativeWindowHandle
+    try {
+        Check-NativeRelaunch $firstHandle
+    } catch {
+        $relaunchFailure = $_.Exception.Message
+        Write-Warning "FAIL Windows native relaunch: $relaunchFailure"
+        $script:step = 'recover original window for independent picker'
+        if ($script:process.HasExited) { throw 'Original process exited; picker not run' }
+        [EnbuDesktopSmoke]::RestoreOwnedWindowForPicker($firstHandle, $script:process.Id)
+        Wait-For 'original unminimised enbu window for picker' {
+            $window = Window 'enbu'
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $firstHandle -and
+                -not [EnbuDesktopSmoke]::IsIconic($firstHandle)
+        } | Out-Null
+    }
+
     $script:step = 'first folder'
     Pick $messages.welcome_openFolder $a
     Assert-Selection $a @($a)
@@ -623,7 +797,11 @@ try {
     Click-WebView (Wait-For 'first folder history action' { Button $a })
     Assert-Selection $a @($a, $b)
     Close-App
-    Write-Output "PASS: native startup, picker accept/cancel/error, Settings, workspace switch, restart ($([int]$clock.Elapsed.TotalSeconds) sec)"
+    Write-Output "PASS Windows native picker: accept/cancel/error, Settings, workspace switch, restart ($([int]$clock.Elapsed.TotalSeconds) sec)"
+    if ($null -ne $relaunchFailure) {
+        $script:step = 'independent relaunch verdict (picker passed)'
+        throw "Windows native relaunch failed: $relaunchFailure"
+    }
 } catch {
     Write-Warning "Native scenario failed at: $script:step"
     try { Show-StartupDiagnostics } catch { Write-Warning "Could not read synthetic app startup details: $_" }

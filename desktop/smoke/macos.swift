@@ -400,7 +400,7 @@ func run(_ bundle: URL) throws {
     let enbu = bundle.appendingPathComponent("Contents/MacOS/enbu-desktop")
     guard fm.isExecutableFile(atPath: enbu.path) else { throw Failure("not a built enbu .app") }
 
-    func launch() throws -> Process {
+    func launch(_ extra: [String] = []) throws -> Process {
         let p = Process()
         p.executableURL = enbu
         p.currentDirectoryURL = root
@@ -408,7 +408,7 @@ func run(_ bundle: URL) throws {
             "XDG_DATA_HOME": profile.path, "HOME": root.path, "PATH": "/usr/bin:/bin",
             "LANG": "en_US.UTF-8", "TMPDIR": root.path
         ]
-        p.arguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        p.arguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()
@@ -427,10 +427,106 @@ func run(_ bundle: URL) throws {
         }
     }
 
+    func settingsSnapshot() throws -> Data? {
+        do { return try Data(contentsOf: config) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+    }
+
+    func checkNativeRelaunch(_ app: Process, _ ax: AXUIElement, _ original: AXUIElement) throws {
+        let started = ProcessInfo.processInfo.systemUptime
+        let pid = app.processIdentifier
+        let expected = try settingsSnapshot()
+        guard let minimise = elementAttribute(original, kAXMinimizeButtonAttribute),
+              ownerPID(minimise) == pid else { throw Failure("no owned native minimise button") }
+        try press(minimise, "minimise actual enbu window")
+        _ = try wait("original enbu window natively minimised") {
+            attr(original, kAXMinimizedAttribute) as? Bool == true ? true : nil
+        }
+
+        let marker = "enbu-smoke-relaunch-" + UUID().uuidString
+        let second = try launch([marker])
+        defer { stop(second) }
+        let secondary = AXUIElementCreateApplication(second.processIdentifier)
+        _ = AXUIElementSetMessagingTimeout(secondary, 0.3)
+        var duplicate = false
+        _ = try wait("second enbu process exits without a duplicate window") { () -> Bool? in
+            if !second.isRunning { return true }
+            let windows = attr(secondary, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            duplicate = windows.contains { ownerPID($0) == second.processIdentifier }
+            return duplicate ? true : nil
+        }
+        guard !duplicate, !second.isRunning, second.terminationReason == .exit,
+              second.terminationStatus == 0, app.isRunning else {
+            throw Failure("second launch opened a window, failed to exit normally, or replaced the original process")
+        }
+        print("Native relaunch: duplicate child exited 0 without an observed window")
+
+        let logs = root.appendingPathComponent("Library/Caches/enbu")
+        _ = try wait("original app receives second-launch event") { () -> Bool? in
+            guard let names = try? fm.contentsOfDirectory(atPath: logs.path),
+                  let own = names.first(where: { $0.hasSuffix("-\(pid).log") }),
+                  let raw = try? String(contentsOf: logs.appendingPathComponent(own), encoding: .utf8) else { return nil }
+            let received = raw.split(separator: "\n").contains { $0.contains(marker) && $0.contains("second instance launch") }
+            return received ? true : nil
+        }
+        print("Native relaunch: original process received the correlated callback")
+        _ = try wait("original enbu window restored and focused by macOS") { () -> Bool? in
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  attr(original, kAXMinimizedAttribute) as? Bool == false,
+                  let focused = elementAttribute(ax, kAXFocusedWindowAttribute),
+                  CFEqual(focused, original) else { return nil }
+            return true
+        }
+        let windows = (attr(ax, kAXWindowsAttribute) as? [AXUIElement] ?? []).filter {
+            ownerPID($0) == pid && matches($0, [kAXWindowRole], ["enbu"])
+        }
+        guard windows.count == 1, CFEqual(windows[0], original) else {
+            throw Failure("relaunch did not preserve exactly one original enbu window")
+        }
+        guard try settingsSnapshot() == expected else {
+            throw Failure("native relaunch changed workspace selection")
+        }
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1_000)
+        print("PASS native relaunch (\(elapsed) ms): same minimised window restored and focused; second process exited")
+    }
+
     let app = try launch()
     defer { stop(app) }
     let ax = AXUIElementCreateApplication(app.processIdentifier)
     _ = AXUIElementSetMessagingTimeout(ax, 0.5)
+
+    // Unlike the picker stage, this needs no selected workspace. Capture the
+    // outcome before any recovery can restore the window that the app did not.
+    var original: AXUIElement?
+    var relaunchFailure: Error?
+    do {
+        let pid = app.processIdentifier
+        _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
+        _ = try element(ax, [kAXButtonRole], ["Open folder…"])
+        let window: AXUIElement = try wait("original enbu focused native window") {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let focused = elementAttribute(ax, kAXFocusedWindowAttribute),
+                  ownerPID(focused) == pid,
+                  matches(focused, [kAXWindowRole], ["enbu"]) else { return nil }
+            return focused
+        }
+        original = window
+        try checkNativeRelaunch(app, ax, window)
+    } catch {
+        relaunchFailure = error
+        output("FAIL macOS native relaunch: \(error)")
+        guard app.isRunning else { throw Failure("original app exited; picker not run") }
+        if let window = original, attr(window, kAXMinimizedAttribute) as? Bool == true {
+            guard ownerPID(window) == app.processIdentifier,
+                  AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else {
+                throw Failure("could not restore the original app for the independent picker")
+            }
+            _ = try wait("original window restored for independent picker") { () -> Bool? in
+                attr(window, kAXMinimizedAttribute) as? Bool == false ? true : nil
+            }
+        }
+    }
+
     try choose(ax, app.processIdentifier, ["Open folder…"], folders[0])
     let initial = try checkedConfig(config, folders[0])
     _ = try wait("setup visible for initial folder") { heading(ax, "Set up enbu") ? true : nil }
@@ -472,7 +568,8 @@ func run(_ bundle: URL) throws {
     guard try Data(contentsOf: config) == saved else { throw Failure("restart changed the saved selection") }
     try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0])
     _ = try checkedConfig(config, folders[0])
-    print("PASS macOS native UI: select A, cancel, reject invalid, select B, restart B, switch A")
+    print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
+    if let relaunchFailure { throw relaunchFailure }
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
