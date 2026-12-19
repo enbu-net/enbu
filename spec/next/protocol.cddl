@@ -357,3 +357,104 @@ recovery-kit = [
   genesis: record-ref,
   storage: tstr,
 ]
+
+; ---- Key distribution at scale (keys.md, draft) ----
+;
+; These records replace the flat policy and keyset packs where keys.md and
+; the payloads above disagree. An Anchor that uses them names, besides its
+; other fields, a keys-head.
+
+keys-head = [
+  roster: pack-ref,                 ; roster-index pack (encrypted)
+  tree: pack-ref,                   ; tree-root pack (plaintext)
+  paths: pack-ref,                  ; path-index pack (plaintext)
+  generation: uint,                 ; tree generation; +1 on every refresh
+  skips: [* record-ref],            ; Anchors at seq - 1, - 2, - 4, ... in this term
+]
+
+; The immutable public part of a device: what its enrollment carried.
+; Fetched by digest and cached forever.
+device-card = [
+  kind: "enbu.device-card",
+  version: 1,
+  workspace: id,
+  key: public-key,
+  recipient: recipient,
+  name: tstr,                       ; self-declared; the roster holds the final name
+]
+
+roster-index = [* pack-ref]         ; roster-page packs, ordered by first person
+roster-page = [* person]            ; at most 64 persons, sorted by person id
+
+person = [
+  id: id,
+  name: tstr,
+  rights: [+ right],
+  leaf: uint / null,                ; position in the tree; null without "read"
+  devices: [+ roster-device],
+]
+
+roster-device = [
+  card: digest,                     ; device-card object ID
+  lease: uint,                      ; last day (days since 1970-01-01) it counts as active
+  state: "active" / "suspended",
+]
+
+; Plaintext tree records. Seals are HPKE (RFC 9180) base mode, KEM
+; MLKEM768X25519 (X-Wing), HKDF-SHA384, AES-256-GCM, with
+; info = "enbu.tree.v1" || workspace || scope || generation || level ||
+; index || slot (each integer as 8 bytes big-endian).
+tree-root = [
+  level: uint,                      ; tree depth
+  seals: [* child-seal],            ; the root secret to each present child
+  made-by: digest,                  ; device that drew the root secret
+]
+
+tree-node = [
+  level: uint,
+  index: uint,
+  public: bstr,                     ; HPKE public key derived from the node secret
+  seals: [* child-seal],            ; the node secret to each present child
+  made-by: digest,
+]
+
+child-seal = [
+  slot: uint .le 3,                 ; child position (4-ary)
+  child: pack-ref,                  ; tree-node or tree-leaf the seal opens to
+  enc: bstr,                        ; HPKE encapsulated key
+  ct: bstr,                         ; sealed 32-byte secret
+]
+
+tree-leaf = [
+  index: uint,
+  person: id,
+  public: bstr,                     ; HPKE public key of the person seed
+  wraps: [+ seed-wrap],             ; the person seed, age-wrapped per active device
+  made-by: digest,
+]
+
+seed-wrap = [card: digest, wrap: bstr]
+
+; Per tree level, the node pack references in index order, so a device
+; fetches its whole path in one parallel batch.
+path-index = [* [* pack-ref / null]]
+
+; Inbox records, encrypted under the scope's current data key and signed by
+; the device (statement kinds of their own, never valid as another kind).
+renewal = [
+  kind: "enbu.renewal",
+  version: 1,
+  workspace: id,
+  scope: id,
+  device: digest,                   ; device-card object ID
+  day: uint,                        ; the lease end it asks for
+]
+
+resume-request = [
+  kind: "enbu.resume",
+  version: 1,
+  workspace: id,
+  scope: id,
+  device: digest,
+  nonce: bstr .size 16,             ; shown as the comparison code on both sides
+]

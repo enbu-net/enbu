@@ -93,6 +93,10 @@ that scope (arity below).
   (sink).
 - **Taint.** Every leaf and node records `made_by`, the device that drew
   its secret.
+- **Suite.** Every seal is HPKE base mode with KEM `MLKEM768X25519`, KDF
+  HKDF-SHA384 and AEAD AES-256-GCM, all from `crypto/hpke`. The wire
+  shapes (`keys-head`, `roster-page`, `tree-node`, `tree-leaf`,
+  `path-index`, `renewal`, `resume-request`) are in protocol.cddl.
 - Node records are packs, content-addressed and referenced from their
   parent and from the Anchor (`tree`), so an unchanged subtree is shared by
   digest across Anchors.
