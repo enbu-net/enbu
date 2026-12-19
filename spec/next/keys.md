@@ -207,9 +207,10 @@ scope's Authority may set it per scope).
   paused; an administrator has been asked to resume it", and publishes a
   signed **resume request** (like an enrollment, with the same comparison
   code shown on both sides). It holds no current data key, so the request
-  is signed but not encrypted; it carries no secret, only the device, the
-  Anchor that suspended it (its seat names that Anchor until it is
-  resumed, however many Anchors follow) and the code's nonce. An admin approves it in the same banner as a
+  is signed but not encrypted; it carries no secret, only the device, its
+  seat's pause ID (16 random bytes the Authority draws when it suspends
+  the device, kept in the seat until it is resumed, however many Anchors
+  follow) and the code's nonce. An admin approves it in the same banner as a
   join. The device keeps its keys and its local state.
 - People suspended for longer than a second period (default two years)
   are listed to admins as removal candidates. Removal stays a person's
@@ -225,9 +226,9 @@ granularity of weeks. The plaintext tree and seat index reveal to them
 which device cards hold `read` in the scope, how they group into persons,
 and which cards are suspended; names and rights stay in the encrypted
 roster. A resume request reveals that a suspended device asked; an
-approval needs the matching code; the request names the Anchor that
-suspended the device, and is approved only while the device's current
-seat still names that Anchor, so a request from an earlier suspension is
+approval needs the matching code; the request names the seat's pause
+ID, and is approved only while the device's current seat still holds it,
+so a request from an earlier suspension is
 stale and dropped after a resume and a new suspension; an admin who did
 not expect it declines.
 

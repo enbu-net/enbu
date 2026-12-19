@@ -469,9 +469,11 @@ seat-page = [* seat]                ; at most 256 seats, sorted by card digest
 seat = [
   card: digest,                     ; device-card object ID
   leaf: uint / null,                ; its person's leaf; null while suspended
-  suspended: record-ref / null,     ; the Anchor that suspended it; copied
-                                    ; unchanged by later Anchors, null once
-                                    ; resumed (only with leaf = null)
+  pause: bstr .size 16 / null,      ; drawn at random by the Authority when
+                                    ; it suspends the device (a reference to
+                                    ; the suspending Anchor would be circular);
+                                    ; copied unchanged by later Anchors, null
+                                    ; once resumed (only with leaf = null)
 ]
 
 ; Per tree level, the node pack references in index order, so a device
@@ -498,8 +500,8 @@ resume-request = [
   workspace: id,
   scope: id,
   device: digest,
-  suspended: record-ref,            ; the seat's `suspended`, as the device
-                                    ; read it; approved only while the
-                                    ; current seat still names it
+  pause: bstr .size 16,             ; the seat's `pause`, as the device read
+                                    ; it; approved only while the current
+                                    ; seat still holds the same value
   nonce: bstr .size 16,             ; shown as the comparison code on both sides
 ]
