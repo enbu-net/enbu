@@ -518,11 +518,15 @@ type Store interface {
   the previous Snapshot held that the new one replaced (the cut plans
   them itself, because once the horizon passes their Coverage pruning
   can no longer show they were covered), the Coverage roots of Anchors
-  the new horizon passes, and the deletion-plan root of the Anchor this
-  one continues from (each plan repeats the unfinished part of the plan
-  it inherits, so the older root is no longer read). A plan never names
-  an Anchor, Grant or Root manifest, or anything in `{name}-control` that
-  is not a Coverage or deletion-plan root it computed itself, so an
+  the new horizon passes (the old terms' ones too, once it leaves them),
+  the deletion-plan root of the Anchor this one continues from (each plan
+  repeats the unfinished part of the plan it inherits, so the older root
+  is no longer read), and carry roots: at a handover the base term's
+  carry root (the new carry root holds what it kept back to the
+  horizon), and the term's own carry root once the horizon leaves the
+  old terms. A plan never names an Anchor, Grant or Root manifest, or
+  anything in `{name}-control` that is not a Coverage, carry or
+  deletion-plan root it computed itself, so an
   overwritten control record kept as an untagged version survives as
   evidence (Discovery). The plan
   is part of the Anchor (`deletions`). No reader ever needs an import's
