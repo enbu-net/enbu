@@ -344,7 +344,11 @@ the same values, observed versions cut down to those still known, and
 `origin` naming the Commit it republishes and the original author it
 copies from that Commit. The importer checks, from the Commit in its hand,
 that the Commit's signer and the original author it names are still
-writers. The source is a stored Commit, or for its signer its own
+writers, and have been without a break since the Commit's Anchor: a writer
+removed and added back since then is re-approved for new edits only, so
+an edit it signed under the older Anchor is never auto-imported (its
+author can review it, which makes a new decision under the current
+Anchor). The source is a stored Commit, or for its signer its own
 unpublished one, which is then never published at all. A device never
 imports someone else's Commit because that Commit names it as original
 author: such a claim is the other signer's, and a device still on an older
@@ -354,9 +358,10 @@ so a removed member's late Commit is never imported.
 
 | Condition | Result |
 | --- | --- |
-| Signer and named original author still writers, status known, base resolved | Auto-import |
+| Signer and named original author writers without a break since the Commit's Anchor, status known, base resolved | Auto-import |
 | Same, conflicting | Both candidates kept |
 | Signer or named original author no longer a writer | Not imported; the Authority may discard it |
+| Signer or named original author removed and added back since the Commit's Anchor | Not imported; review by the author |
 | A base version no Anchor at or after the horizon took in or covered | Review by the author |
 | Status unknown (behind the horizon) | Kept, never re-applied automatically; review by the author |
 
@@ -980,8 +985,8 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end, an overwritten record found only by a package-version scan (tags by term and seq, so concurrent Grants' Anchors share one), a fork reported by a device on neither side, the Authority's scan before it signs (two Anchors at a position or two Grants of the term stop it) | 43 tests; 60000 random traces of 20 steps; 11 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import only by the signer or the Authority, completion certified by the Authority, reviewed recovery (same or changed values), exact pruning, convergence | 34 tests; 40000 traces of 25 steps; 5 probes reached by simulation and 2 rare ones (`noDistinctImports`, `noSourceGoneFirst`) by a fixed example |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end, an overwritten record found only by a package-version scan (tags by term and seq, so concurrent Grants' Anchors share one), a fork reported by a device on neither side, the Authority's scan before it signs (two Anchors at a position or two Grants of the term stop it) | 43 tests; 20000 random traces of 20 steps; 11 reachability probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import only by the signer or the Authority, a writer removed and added back (no auto-import of its older edits), completion certified by the Authority, reviewed recovery (same or changed values), exact pruning, convergence | 36 tests; 20000 traces of 20 steps; 5 probes reached by simulation and 2 rare ones (`noDistinctImports`, `noSourceGoneFirst`) by a fixed example |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting from a stale branch after a handover it has not seen, a handover from an older Anchor than the newest, emergency terms, equivocation; plans run without any probe; Coverage and plan roots apart from the Anchor, the horizon moving, carry roots across a handover, a base whose plan root is gone, old-term roots reclaimed after the old Authority stops, repeated handovers | 22 tests; 50000 traces of 20 steps; 9 probes reached (including an actual equivocation, which `retained` no longer exempts; `coverageKept` does, see Model limits); a handover without a carry root is caught |
 | Quint `next_history` | `previous` across reader additions, edits at and after the join, late Commits from before it | 4 tests; 20000 traces of 20 steps; 2 probes reached; clearing `previous` only at the joining Anchor is caught |
 | Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
@@ -1002,7 +1007,12 @@ emergency first Anchor that differs from the policy (tests only);
 delivering a Commit before its observed versions; delivering an import of
 a non-writer's edit; certifying a source by origin alone (without the
 value and observed comparison); auto-importing without checking the named
-original author, or the signer, is still a writer; reviewing an edit the
+original author, or the signer, is still a writer; auto-importing the
+edit of a writer removed and added back since its Anchor; recording no
+removal while a device moves its pin, or none across a jump (the
+`revocation` invariant checks each pin against a ghost record of the
+removals the device saw, computed apart from its own `revoked` set);
+reviewing an edit the
 device did not sign as original author (tests only); accepting an
 unobserved artifact the reader does not know (tests only); moving the
 horizon past a stored Commit only `handles` lists; pruning a Commit the Snapshot holds; creating an
