@@ -55,6 +55,11 @@ module next_authority {
     topTerm: int -> int,
     lost: Set[int],
     stolen: Set[int],
+    // Storage: records whose position's tag a later push moved to another
+    // record (GHCR keeps them as untagged package versions), and the
+    // records each device's scan of the package versions found.
+    untagged: Set[int],
+    found: int -> Set[int],
     nextRoot: int,
     nextGrant: int,
     nextAnchor: int,
@@ -103,6 +108,8 @@ module next_authority {
     topTerm: DEVICES.mapBy(d => if (d == 1) 1 else 0),
     lost: Set(),
     stolen: Set(),
+    untagged: Set(),
+    found: DEVICES.mapBy(_ => Set()),
     nextRoot: 1,
     nextGrant: 1,
     nextAnchor: 1,
@@ -114,6 +121,21 @@ module next_authority {
   pure def ancestors(st: State, x: int): Set[int] =
     1.to(DEPTH).fold(Set(x), (acc, _) =>
       acc.union(acc.map(a => anchor(st, a).prev).filter(p => p >= 0)))
+  // Discovery: a device finds a record by its position's tag, by digest
+  // through a later record's `previous`, or in its own package-version
+  // scan. An overwritten record is untagged and found only the last two
+  // ways.
+  pure def visible(st: State, d: int, x: int): bool =
+    st.anchors.keys().exists(y => (not(st.untagged.contains(y)) or st.found.get(d).contains(y))
+      and ancestors(st, y).contains(x))
+  // Two records at one position of a Grant of term t.
+  pure def forkIn(st: State, t: int): bool =
+    st.anchors.keys().exists(x => st.anchors.keys().exists(y =>
+      x != y and anchor(st, x).grant == anchor(st, y).grant and anchor(st, x).seq == anchor(st, y).seq
+      and term(st, x) == t))
+  // Publishing x at its position moves the tag from any record there.
+  pure def pushed(st: State, x: Anchor): Set[int] =
+    st.untagged.union(st.anchors.keys().filter(y => anchor(st, y).grant == x.grant and anchor(st, y).seq == x.seq))
   pure def rootChain(st: State, r: int): Set[int] =
     1.to(DEPTH).fold(Set(r), (acc, _) =>
       acc.union(acc.map(a => st.roots.get(a).prev).filter(p => p >= 0)))
@@ -300,6 +322,7 @@ module next_authority {
     val x = s.grants.get(g)
     all {
       x.authority == a, x.term > s.halted.get(a), x.term >= term(s, s.pin.get(a)), active(s, a, g),
+      not(forkIn(s, x.term)),
       s.issued.get(a) < 0 or x.term > term(s, s.issued.get(a)), x.term > s.topTerm.get(a),
       continues(s, x.base, prev),
       val emergency = x.base == EMERGENCY
@@ -321,6 +344,9 @@ module next_authority {
     all {
       open(s, a, last), term(s, last) >= term(s, s.pin.get(a)), term(s, last) >= s.topTerm.get(a),
       grantOf(s, last).authority == a, active(s, a, x.grant),
+      // The Authority scans the package versions before it signs and
+      // stops issuing in a term where it finds two records at a position.
+      not(forkIn(s, term(s, last))),
       newAnchor(a, { grant: x.grant, seq: x.seq + 1, prev: last,
                      members: x.members.exclude(removed).exclude(removed.filter(m => not(isWrite(m))).map(m => m + 1))
                        .union(added).union(added.filter(m => isWrite(m)).map(m => m - 1)) }),
@@ -335,15 +361,15 @@ module next_authority {
     all {
       s.stolen.contains(x.authority) or x.authority == THIEF,
       extends or (prev == x.base and not(hasFirst(s, g))),
-      s' = s.with("anchors", s.anchors.put(s.nextAnchor, { grant: g,
-                    seq: if (extends) anchor(s, prev).seq + 1 else 0, prev: prev,
-                    members: members }))
+      val x2 = { grant: g, seq: if (extends) anchor(s, prev).seq + 1 else 0, prev: prev, members: members }
+      s' = s.with("anchors", s.anchors.put(s.nextAnchor, x2)).with("untagged", pushed(s, x2))
             .with("nextAnchor", s.nextAnchor + 1),
     }
   }
 
   action newAnchor(a: int, x: Anchor): bool = all {
-    s' = s.with("anchors", s.anchors.put(s.nextAnchor, x))
+    s' = s.with("anchors", s.anchors.put(s.nextAnchor, x)).with("untagged", pushed(s, x))
+          .with("found", s.found.set(a, s.anchors.keys()))
           .with("issued", s.issued.set(a, s.nextAnchor)).with("nextAnchor", s.nextAnchor + 1)
           .with("topTerm", s.topTerm.setBy(a, t => if (s.grants.get(x.grant).term > t) s.grants.get(x.grant).term else t)),
   }
@@ -456,7 +482,7 @@ module next_authority {
   pure def unhalt(st: State, d: int, x: int): int = if (term(st, x) > st.halted.get(d)) 0 else st.halted.get(d)
 
   action accept(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), honest(s, d), open(s, d, x), follows(s, d, x),
+    s.anchors.keys().contains(x), honest(s, d), visible(s, d, x), open(s, d, x), follows(s, d, x),
     val g = anchor(s, x).grant
     val fresh = g != anchor(s, s.pin.get(d)).grant
     s' = withSeen(s, Set(d), g)
@@ -474,7 +500,7 @@ module next_authority {
   // emergency policy is the Root's approval; later Anchors of the term
   // apply as usual, so the new Authority can remove a member first.
   action review(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), honest(s, d), open(s, d, x),
+    s.anchors.keys().contains(x), honest(s, d), visible(s, d, x), open(s, d, x),
     term(s, x) > term(s, s.pin.get(d)), not(follows(s, d, x)),
     val f = firstOf(s, x)
     val rev = nextRevoked(s, d, x)
@@ -501,7 +527,7 @@ module next_authority {
     x != y, anchor(st, x).grant == anchor(st, y).grant, anchor(st, x).seq == anchor(st, y).seq,
   }
   action detect(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), honest(s, d), s.halted.get(d) == 0,
+    s.anchors.keys().contains(x), honest(s, d), visible(s, d, x), s.halted.get(d) == 0,
     val t = term(s, s.pin.get(d))
     val mine = anchor(s, s.pin.get(d)).grant
     all {
@@ -509,6 +535,12 @@ module next_authority {
         s.seenGrants.get(d).union(Set(anchor(s, x).grant)).exists(g => g != mine and s.grants.get(g).term == t),
       s' = withSeen(s, Set(d), anchor(s, x).grant).with("halted", s.halted.set(d, t)),
     }
+  }
+
+  // A device scans the package versions (`enbu doctor`, or an Authority
+  // before it signs): it finds every record, untagged ones included.
+  action scan(d: int): bool = all {
+    honest(s, d), s' = s.with("found", s.found.set(d, s.anchors.keys())),
   }
 
   // Nothing happens; keeps random traces from stopping early.
@@ -539,7 +571,7 @@ module next_authority {
       issueFirst(d, g), issueFirstFrom(d, g, x), issueRights(d, removed, added), stolenAnchor(g, x, full(policy)),
       stolenAnchor(g, x, full(policy).exclude(Set(21))),
       saveBackup(d), restoreBackup(d), lose(d), steal(k),
-      accept(d, x), review(d, x), fetch(d, g), detect(d, x),
+      accept(d, x), review(d, x), fetch(d, g), detect(d, x), scan(d),
     }
   }
 
@@ -600,6 +632,11 @@ module next_authority {
   val noCarriedGrant = DEVICES.forall(d => s.followed.get(d).forall(f => s.grants.get(f.grant).root == f.root))
   val noEndedPin = DEVICES.forall(d => active(s, d, anchor(s, s.pin.get(d)).grant))
   // A device saw a write right revoked while the principal kept reading.
+  // A fork whose older record lost its tag (found only by a scan).
+  val noHiddenFork = not(s.anchors.keys().exists(x => s.untagged.contains(x) and
+    s.anchors.keys().exists(y => y != x and anchor(s, y).grant == anchor(s, x).grant and anchor(s, y).seq == anchor(s, x).seq)))
+  // A device halted on a fork it saw only through its scan.
+  val noScanDetect = not(DEVICES.exists(d => s.halted.get(d) > 0 and s.found.get(d).exists(x => s.untagged.contains(x))))
   val noWriteOnlyRevocation = DEVICES.forall(d => s.revoked.get(d).forall(m =>
     not(isWrite(m)) or not(anchor(s, s.pin.get(d)).members.contains(m - 1))))
 
@@ -740,6 +777,22 @@ module next_authority {
       .then(restoreBackup(1)).then(issue(1, Set(4), Set()))
       .then(detect(2, 2)).expect(s.halted.get(2) == 1)
       .then(accept(2, 2)).fail()
+
+  // The second push moved the tag: device 3, which pinned the newer
+  // record, cannot see the older one until it scans; then it halts. The
+  // Authority's own scan stops it issuing again in that term.
+  run untaggedForkTest =
+    init.then(saveBackup(1)).then(issue(1, Set(), Set()))
+      .then(restoreBackup(1)).then(issue(1, Set(4), Set()))
+      .expect(s.untagged == Set(1) and not(noHiddenFork))
+      .then(accept(3, 2)).then(detect(3, 1)).fail()
+  run untaggedForkScanTest =
+    init.then(saveBackup(1)).then(issue(1, Set(), Set()))
+      .then(restoreBackup(1)).then(issue(1, Set(4), Set()))
+      .then(accept(3, 2)).then(scan(3)).then(detect(3, 1)).expect(s.halted.get(3) == 1)
+  run noIssueOverForkTest =
+    init.then(saveBackup(1)).then(issue(1, Set(), Set()))
+      .then(restoreBackup(1)).then(issue(1, Set(4), Set())).then(issue(1, Set(3), Set())).fail()
 
   run haltEndsWithNewTermTest =
     init.then(saveBackup(1)).then(issue(1, Set(), Set())).then(accept(2, 1))

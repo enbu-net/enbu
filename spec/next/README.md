@@ -11,7 +11,8 @@ Compatibility with it is out of scope.
 | [next_authority.qnt](next_authority.qnt) | Trust plane: Root, Grant (active, historical, inactive), term, Anchor, read and write rights, emergency recovery, revocation, equivocation |
 | [next_cut.qnt](next_cut.qnt) | Data plane: per-device views, one acceptance rule, multi-artifact Commits, creates and tombstones, cuts racing edits, Coverage horizon, auto-import, completion certified by the Authority, reviewed recovery, exact pruning |
 | [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes, three times in a row: interruption at any step, scopes created meanwhile or missed, the old kit's destruction gate |
-| [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, an old Authority still deleting, a stale handover base, emergency terms |
+| [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, Coverage and plan roots apart from the Anchor, carry roots, an old Authority still deleting, a stale handover base, emergency terms |
+| [next_history.qnt](next_history.qnt) | `previous` across reader additions: a new reader never decrypts a value replaced before it joined, late Commits included |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
@@ -456,14 +457,16 @@ edit made from an older value is a conflict.
 values only, and `previous` (its material and DEK travel inside the
 Snapshot pack) is a value from before it joined. So the Anchor that adds a
 reader writes every candidate with `previous = null`, and a later cut
-sets `previous` again only for a candidate that replaced a version
-accepted at or after that Anchor. A late edit whose base was dropped this
-way is a conflict, which is the outcome an edit from an older value
-already has. The Snapshot audit recomputes the same rule.
-`next_cut.qnt` does not model readers yet. The property to check, in
-the Tamarin model and in DST, is `historyClosed`: a reader never holds a
-key or a pack that decrypts a version replaced before the Anchor that
-added it. Within the current Anchor the
+sets `previous` again only for a candidate that replaced a version the
+newest reader-adding Anchor's Snapshot held as current, or one accepted
+after it: a value every reader already got. A late edit whose base was
+dropped this way is a conflict, which is the outcome an edit from an
+older value already has. The Snapshot audit recomputes the same rule.
+`next_history.qnt` checks it as `historyClosed`: a reader never decrypts
+a value replaced before the Anchor that added it, late Commits included
+(a rule that cleared `previous` only at the joining Anchor is caught).
+Tamarin and DST still have to show the same of keys and packs. Within
+the current Anchor the
 device already holds every base it needs. Every device with the same
 Anchor and Commits therefore derives the same view (the Snapshot audit
 recomputes `previous` too). The merged view is a display: it is never
@@ -958,15 +961,16 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 36 tests; 60000 random traces of 20 steps; 9 reachability probes reached |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end, an overwritten record found only by a package-version scan, the Authority's scan before it signs | 39 tests; 60000 random traces of 20 steps; 11 reachability probes reached |
 | Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import only by the signer or the Authority, completion certified by the Authority, reviewed recovery (same or changed values), exact pruning, convergence | 34 tests; 40000 traces of 25 steps; 5 probes reached by simulation and 2 rare ones (`noDistinctImports`, `noSourceGoneFirst`) by a fixed example |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting from a stale branch after a handover it has not seen, a handover from an older Anchor than the newest, emergency terms, equivocation; plans run without any probe | 15 tests; 50000 traces of 20 steps; 6 probes reached (including an actual equivocation, which `retained` no longer exempts) |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting from a stale branch after a handover it has not seen, a handover from an older Anchor than the newest, emergency terms, equivocation; plans run without any probe; Coverage and plan roots apart from the Anchor, the horizon moving, carry roots across a handover, a base whose plan root is gone | 20 tests; 50000 traces of 20 steps; 9 probes reached (including an actual equivocation, which `retained` no longer exempts; `coverageKept` does, see Model limits); a handover without a carry root is caught |
+| Quint `next_history` | `previous` across reader additions, edits at and after the join, late Commits from before it | 4 tests; 20000 traces of 20 steps; 2 probes reached; clearing `previous` only at the joining Anchor is caught |
 | Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
 
-`task spec/next` runs the four models' safety simulations and checks
+`task spec/next` runs the five models' safety simulations and checks
 that every reachability probe is violated, so a model change that stops
 reaching a situation fails instead of passing vacuously. It runs on every
 pull request that touches `spec/`.
@@ -1002,7 +1006,7 @@ uses one is a modelling bug. Deleted Commit bodies stay in the model's
 record map only for ghosts: a guard reads a Commit only while it is
 stored, applied by the device, or signed by it.
 
-The four models share these assumptions: records are signed and
+The five models share these assumptions: records are signed and
 immutable, so a name maps to one record unless someone equivocates; the
 Authority follows its rules except where a model adds a rule-breaking
 actor; storage keeps what was published until a planned deletion runs.
@@ -1010,7 +1014,7 @@ actor; storage keeps what was published until a planned deletion runs.
 newest. Each model owns
 one boundary: `next_authority` who may act, `next_cut` what a cut and an
 import keep, `next_gc` what may be deleted and when, `next_recovery` key
-replacement. Apalache will check bounded depths of the same models,
+replacement, `next_history` what a new reader may decrypt. Apalache will check bounded depths of the same models,
 Tamarin the cryptographic claims (signatures, wraps, Recovery Code), DST
 the implementation against the models' histories, and contract tests
 each backend's storage properties.
@@ -1026,14 +1030,15 @@ Model limits: `next_gc` gives every Snapshot root its own holding of all
 its blobs (OCI semantics; an S3 adapter copies or reference-counts per
 root). `retained` holds with equivocations too (they are reached, not
 exempted); halting on equivocation stays required because two plans can
-diverge. The data model
+diverge. `coverageKept` holds only without an equivocation: a restored
+backup that moves its horizon deletes Coverage roots the other branch
+still keeps (`coverageForkTest`). That loses Coverage, never a value; a
+device on that branch finds a Coverage root missing at or after its
+horizon, a storage fault, and the Authority's scan halts the term.
+`next_authority` lets the Authority scan atomically with signing; the
+race where a fork is pushed between the scan and the signature is left
+to the digest comparison every device keeps doing. The data model
 covers one scope; cross-scope atomicity is out of scope.
-
-Not yet in the models: separate Coverage and deletion-plan roots
-(`next_gc` keeps Coverage inside the Anchor), `previous` across a
-reader addition (`next_cut` has no readers), and the Authority's
-package-version scan (`next_authority` gives every device both records
-of an equivocation).
 
 Open points: pack page format and Coverage encoding past one page;
 Apalache bounds for the next models; the Recovery Code test vectors;
