@@ -46,6 +46,9 @@ func (s ociStore) Delete(ctx context.Context, kind storage.Kind, rev digest.Dige
 		return err
 	}
 	if err := s.packages.DeleteTag(ctx, name); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return s.confirmMissingDeleteTag(ctx, name, err)
+		}
 		return err
 	}
 	s.listing.Deleted(name)
