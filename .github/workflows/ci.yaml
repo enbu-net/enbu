@@ -224,6 +224,54 @@ jobs:
           codesign --verify --deep --strict "$app"
           "$runner" "$app"
           printf 'macOS native GUI: **PASS** (%s s, includes Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+          echo 'proved=true' >> "$GITHUB_OUTPUT"
+
+      # Deliberate one-draft proof, not a new job or a nightly test yet.
+      - name: Prove dirty editor close with the staged native GUI
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.repository == 'enbu-net/enbu' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'dot/native-unsaved-close-proof-dec19' &&
+          github.event.pull_request.draft == true &&
+          (env.WINDOWS_GUI == 'true' || env.DESKTOP == 'true')
+        shell: bash
+        timeout-minutes: 1
+        env:
+          BASELINE_PROVED: ${{ steps.windows-smoke.outcome == 'success' || steps.macos-smoke.outputs.proved == 'true' }}
+          PROOF_HEAD: ${{ github.event.pull_request.head.ref }}
+          CGO_ENABLED: "0"
+          GOPROXY: "off"
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          # Actions string comparisons are case-insensitive; Git branch names are not.
+          if [ "$PROOF_HEAD" != 'dot/native-unsaved-close-proof-dec19' ]; then exit 0; fi
+          if [ "$BASELINE_PROVED" != true ]; then
+            echo 'Native unsaved close: **NOT RUN** (baseline native scenario did not run).' >> "$GITHUB_STEP_SUMMARY"
+            exit 77
+          fi
+          SECONDS=0
+          temp="$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = Windows ]; then temp=$(cygpath -u "$temp"); fi
+          scratch=$(mktemp -d "$temp/enbu-close-bin.XXXXXX")
+          details="$temp/${scratch##*/}-diagnostics"
+          trap 'rm -rf -- "$scratch" "$details"' EXIT
+          if [ "$RUNNER_OS" = Windows ]; then
+            fixture=$(cygpath -w "$scratch/loopbackoci.exe")
+            app=$(cygpath -w "$temp/enbu-gui-stage/enbu-desktop.exe")
+            diagnostics=$(cygpath -w "$details")
+            go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
+            built=$SECONDS
+            MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
+              -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture"
+          else
+            fixture="$scratch/loopbackoci"
+            go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
+            built=$SECONDS
+            TMPDIR="$temp" "$temp/enbu-gui-smoke" "$temp/enbu-gui-stage/enbu-desktop.app" --unsaved-close-fixture "$fixture"
+          fi
+          printf 'Native unsaved close: **PASS** (%s s total; fixture build %s s).\n' "$SECONDS" "$built" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep a native UI failure screenshot
         if: failure() && steps.windows-smoke.outcome == 'failure'

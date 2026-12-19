@@ -572,7 +572,242 @@ func run(_ bundle: URL) throws {
     if let relaunchFailure { throw relaunchFailure }
 }
 
+// Opt-in only: production bundle, real NSWindow, test-owned workspace and OCI.
+func runUnsavedClose(_ bundle: URL, registry: URL) throws {
+    let started = ProcessInfo.processInfo.systemUptime
+    let fm = FileManager.default
+    let host = ProcessInfo.processInfo.environment
+    guard host["GITHUB_ACTIONS"] == "true", host["RUNNER_ENVIRONMENT"] == "github-hosted" else {
+        throw Failure("unsaved close requires a disposable GitHub-hosted macOS runner")
+    }
+
+    let root = fm.temporaryDirectory.appendingPathComponent("enbu-close-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: root) }
+    let appExecutable = bundle.appendingPathComponent("Contents/MacOS/enbu-desktop")
+    guard fm.isExecutableFile(atPath: appExecutable.path), fm.isExecutableFile(atPath: registry.path) else {
+        throw Failure("the staged enbu app or test registry executable is missing")
+    }
+    let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+    let profile = root.appendingPathComponent("data", isDirectory: true)
+    let docker = root.appendingPathComponent("docker", isDirectory: true)
+    for folder in [workspace, profile, docker] {
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
+    let tracked = workspace.appendingPathComponent(".env")
+    let original = Data("NATIVE_ORIGINAL=fixture-value\n".utf8)
+    try original.write(to: tracked)
+
+    let environment = [
+        "HOME": root.path, "XDG_DATA_HOME": profile.path, "TMPDIR": root.path,
+        "DOCKER_CONFIG": docker.path, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8",
+        "ENBU_IDENTITY_BACKEND": "keyring",
+    ]
+    func stopChild(_ child: Process) {
+        guard child.isRunning else { return }
+        child.terminate()
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        while child.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if child.isRunning {
+            _ = kill(child.processIdentifier, SIGKILL)
+            child.waitUntilExit()
+        }
+    }
+
+    // The helper publishes its one-line lease only after binding its own
+    // loopback listener. Read at most 257 bytes without waiting on a pipe.
+    let readiness = root.appendingPathComponent("registry.stdout")
+    guard fm.createFile(atPath: readiness.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+        throw Failure("could not create isolated registry readiness file")
+    }
+    let sink = try FileHandle(forWritingTo: readiness)
+    defer { try? sink.close() }
+    let registryProcess = Process()
+    registryProcess.executableURL = registry
+    registryProcess.currentDirectoryURL = root
+    registryProcess.environment = environment
+    registryProcess.standardOutput = sink
+    registryProcess.standardError = FileHandle.nullDevice
+    try registryProcess.run()
+    defer { stopChild(registryProcess) }
+    let storage = try wait("bounded test registry readiness") { () -> String? in
+        guard registryProcess.isRunning,
+              let reader = try? FileHandle(forReadingFrom: readiness) else { return nil }
+        defer { try? reader.close() }
+        guard let data = try? reader.read(upToCount: 257), data.count <= 256,
+              let line = String(data: data, encoding: .utf8), line.hasSuffix("\n") else { return nil }
+        let value = String(line.dropLast())
+        guard let url = URLComponents(string: value), url.scheme == "oci", url.host == "127.0.0.1",
+              let port = url.port, (1...65535).contains(port),
+              value == "oci://127.0.0.1:\(port)/native-smoke/close?plain_http=true" else { return nil }
+        return value
+    }
+
+    let app = Process()
+    app.executableURL = appExecutable
+    app.currentDirectoryURL = root
+    app.environment = environment
+    app.arguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.standardOutput = FileHandle.nullDevice
+    app.standardError = FileHandle.nullDevice
+    try app.run()
+    defer { stopChild(app) }
+    let pid = app.processIdentifier
+    let ax = AXUIElementCreateApplication(pid)
+    _ = AXUIElementSetMessagingTimeout(ax, 0.5)
+    let window = try wait("owned enbu window for unsaved close") { () -> AXUIElement? in
+        (attr(ax, kAXWindowsAttribute) as? [AXUIElement])?.first {
+            ownerPID($0) == pid && matches($0, [kAXWindowRole], ["enbu"])
+        }
+    }
+
+    func button(_ name: String) throws -> AXUIElement {
+        try wait("enabled owned \(name) action") { () -> AXUIElement? in
+            guard app.isRunning && registryProcess.isRunning else { return nil }
+            return find(window, owner: pid) {
+                matches($0, [kAXButtonRole], [name]) && attr($0, kAXEnabledAttribute) as? Bool == true
+            }
+        }
+    }
+    func field(_ label: String) -> AXUIElement? {
+        find(window, owner: pid) { node in
+            guard text(node, [kAXRoleAttribute]).contains(kAXTextFieldRole) else { return false }
+            if text(node, [kAXTitleAttribute, kAXDescriptionAttribute]).contains(label) { return true }
+            guard let title = elementAttribute(node, kAXTitleUIElementAttribute), ownerPID(title) == pid else {
+                return false
+            }
+            return text(title, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]).contains(label)
+        }
+    }
+    func fill(_ label: String, _ value: String, focus: Bool = false) throws {
+        let input = try wait("owned text field \(label)") { field(label) }
+        if focus {
+            guard AXUIElementSetAttributeValue(input, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
+                throw Failure("the fixture draft field did not accept native focus")
+            }
+            _ = try wait("native keyboard focus on the exact owned draft field") { () -> Bool? in
+                guard let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+                      ownerPID(focused) == pid, CFEqual(focused, input) else { return nil }
+                return true
+            }
+        }
+        var writable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(input, kAXValueAttribute as CFString, &writable) == .success,
+              writable.boolValue,
+              AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, value as CFString) == .success else {
+            throw Failure("owned AX field \(label) does not accept a semantic text edit")
+        }
+        _ = try wait("exact value acknowledged for \(label)") { () -> Bool? in
+            text(input, [kAXValueAttribute]).contains(value) ? true : nil
+        }
+    }
+    func present(_ words: String) -> Bool {
+        find(window, owner: pid) { matches($0, [kAXStaticTextRole], [words]) } != nil
+    }
+    func requireUntouched(_ paths: [String]) throws {
+        guard try Data(contentsOf: tracked) == original,
+              try fm.contentsOfDirectory(atPath: workspace.path).sorted() == paths else {
+            throw Failure("the in-editor close journey changed the original file or created a proposal")
+        }
+    }
+
+    _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
+    try press(button("Enter a path…"), "open the normal path form")
+    try fill("Folder", workspace.path)
+    try press(button("Continue"), "select isolated workspace")
+    try fill("Storage", storage)
+    try press(button("Create workspace"), "initialize workspace with normal keyring identity")
+    _ = try wait("normal local workspace track form") { field("Path in the repository") }
+    let descriptor = workspace.appendingPathComponent("enbu.artifact.json")
+    let location = try JSONSerialization.jsonObject(with: Data(contentsOf: descriptor)) as? [String: Any]
+    guard location?["storage"] as? String == storage else {
+        throw Failure("the packaged app did not create the exact anonymous local workspace")
+    }
+    print("PASS macOS packaged fixture admission: ordinary anonymous OCI / generated runner keyring identity")
+    try fill("Path in the repository", ".env")
+    try press(button("Track file"), "track the existing synthetic dotenv file")
+    try press(button("Edit .env variables"), "open the normal dotenv editor")
+    let paths = try fm.contentsOfDirectory(atPath: workspace.path).sorted()
+    guard paths.contains("enbu.artifact.json"), paths.contains(".env"),
+          paths.filter({ $0.hasPrefix(".env") }) == [".env"],
+          !paths.contains(where: { $0.hasPrefix(".enbu-dotenv-") }) else {
+        throw Failure("workspace did not contain exactly the expected tracked dotenv and no proposal")
+    }
+    let name = "Variable name 1"
+    let changed = "NATIVE_EDITED"
+    let before = try wait("original variable name in owned editor") { field(name) }
+    guard text(before, [kAXValueAttribute]).contains("NATIVE_ORIGINAL") else {
+        throw Failure("editor did not load the original fixture")
+    }
+    try fill(name, changed, focus: true)
+    _ = try wait("visible unsaved state and exact edited variable") { () -> Bool? in
+        guard let input = field(name), text(input, [kAXValueAttribute]).contains(changed),
+              present("Unsaved changes.") else { return nil }
+        return true
+    }
+    try requireUntouched(paths)
+
+    guard let close = elementAttribute(window, kAXCloseButtonAttribute), ownerPID(close) == pid else {
+        throw Failure("the actual enbu NSWindow has no owned close control")
+    }
+    try press(close, "attempt to close the actual NSWindow while editing")
+    // A successful AXPress only means the event was accepted. Observe the
+    // expected veto for a bounded interval, allowing the native event to run.
+    let deadline = ProcessInfo.processInfo.systemUptime + 1
+    repeat {
+        guard app.isRunning,
+              let windows = attr(ax, kAXWindowsAttribute) as? [AXUIElement],
+              windows.contains(where: { ownerPID($0) == pid && CFEqual($0, window) }),
+              let input = field(name), text(input, [kAXValueAttribute]).contains(changed),
+              present("Unsaved changes.") else {
+            throw Failure("the native close did not preserve this window and its exact unsaved draft")
+        }
+        Thread.sleep(forTimeInterval: 0.08)
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    try requireUntouched(paths)
+
+    try press(button("Cancel"), "ask to cancel the dirty editor")
+    try press(button("Discard changes"), "discard synthetic draft without writing")
+    _ = try wait("editor closed before repeating native close") { () -> Bool? in
+        guard field(name) == nil, !present("Unsaved changes.") else { return nil }
+        return true
+    }
+    try requireUntouched(paths)
+    guard let sameClose = elementAttribute(window, kAXCloseButtonAttribute),
+          ownerPID(sameClose) == pid, CFEqual(close, sameClose) else {
+        throw Failure("no matching owned native close control after discard")
+    }
+    try press(sameClose, "close the same NSWindow after discarding")
+    _ = try wait("normal app exit after the second native close") { () -> Bool? in
+        app.isRunning ? nil : true
+    }
+    guard app.terminationReason == .exit, app.terminationStatus == 0 else {
+        throw Failure("the app did not exit normally after the accepted close")
+    }
+    try requireUntouched(paths)
+    let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1_000)
+    print("PASS macOS native unsaved close: actual window veto, exact unsaved name, discard, accepted close (\(elapsed) ms)")
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
+if args.count == 3 && args[1] == "--unsaved-close-fixture" {
+    if let reason = preflight() {
+        output("NOT RUN: macOS native unsaved close: \(reason)")
+        exit(77)
+    }
+    do {
+        try runUnsavedClose(
+            URL(fileURLWithPath: args[0], isDirectory: true),
+            registry: URL(fileURLWithPath: args[2])
+        )
+        exit(0)
+    } catch {
+        output("FAIL macOS native unsaved close: \(error)")
+        exit(1)
+    }
+}
 if args == ["--preflight"] {
     if let reason = preflight() {
         output("NOT RUN: macOS native UI: \(reason)")
