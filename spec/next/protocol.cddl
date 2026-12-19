@@ -120,11 +120,14 @@ anchor = [
   horizon: record-ref,              ; oldest Anchor on this Anchor's previous chain
                                     ; (any term) whose coverage pack is kept; this
                                     ; Anchor itself when nothing before is known
-  keyset: pack-ref,                 ; plaintext: writers and key wraps
-  policy: pack-ref,                 ; encrypted
-  snapshot: pack-ref,               ; encrypted
-  coverage: pack-ref,               ; encrypted
-  deletions: pack-ref / null,       ; encrypted, unfinished deletion plan; run as
+  keyset: pack-ref,                 ; plaintext: writers and key wraps; in the Anchor's root
+  policy: pack-ref,                 ; encrypted; in the Anchor's root
+  snapshot: pack-ref,               ; encrypted; in its own Snapshot root
+  coverage: pack-ref,               ; encrypted; in its own root c-{scope}-{term}-{seq},
+                                    ; never referenced by the Anchor's root, deleted
+                                    ; once the horizon passes this Anchor
+  deletions: pack-ref / null,       ; encrypted; in its own root d-{scope}-{term}-{seq};
+                                    ; unfinished deletion plan; run as
                                     ; soon as this Anchor is published
 ]
 
@@ -298,7 +301,9 @@ candidate = [
   previous: [version: version-id, value: artifact] / null,
                                     ; text and dotenv only: the version this candidate
                                     ; replaced, kept (with its material) while the
-                                    ; candidate stands, as a three-way merge base
+                                    ; candidate stands, as a three-way merge base;
+                                    ; null in an Anchor that adds a reader, and later
+                                    ; only set to a version accepted at or after it
 ]
 
 ; `covered`: the Commits this Anchor applied. `handles`: stored late

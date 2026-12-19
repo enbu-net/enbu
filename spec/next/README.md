@@ -450,7 +450,20 @@ has pruned its Commit, and a late edit arrives exactly then, so for
 the version it replaced, with its material, while the candidate stands.
 That doubles at most the stored size of the changed small files and
 covers a late edit made from the value just before the current one; an
-edit made from an older value is a conflict. Within the current Anchor the
+edit made from an older value is a conflict.
+
+`previous` never crosses a reader addition. A new reader gets the current
+values only, and `previous` (its material and DEK travel inside the
+Snapshot pack) is a value from before it joined. So the Anchor that adds a
+reader writes every candidate with `previous = null`, and a later cut
+sets `previous` again only for a candidate that replaced a version
+accepted at or after that Anchor. A late edit whose base was dropped this
+way is a conflict, which is the outcome an edit from an older value
+already has. The Snapshot audit recomputes the same rule.
+`next_cut.qnt` does not model readers yet. The property to check, in
+the Tamarin model and in DST, is `historyClosed`: a reader never holds a
+key or a pack that decrypts a version replaced before the Anchor that
+added it. Within the current Anchor the
 device already holds every base it needs. Every device with the same
 Anchor and Commits therefore derives the same view (the Snapshot audit
 recomputes `previous` too). The merged view is a display: it is never
@@ -501,7 +514,14 @@ type Store interface {
   Snapshot root, Commits that held only dropped tombstones, and Commits
   the previous Snapshot held that the new one replaced (the cut plans
   them itself, because once the horizon passes their Coverage pruning
-  can no longer show they were covered). The plan
+  can no longer show they were covered), the Coverage roots of Anchors
+  the new horizon passes, and the deletion-plan root of the Anchor this
+  one continues from (each plan repeats the unfinished part of the plan
+  it inherits, so the older root is no longer read). A plan never names
+  an Anchor, Grant or Root manifest, or anything in `{name}-control` that
+  is not a Coverage or deletion-plan root it computed itself, so an
+  overwritten control record kept as an untagged version survives as
+  evidence (Discovery). The plan
   is part of the Anchor (`deletions`). No reader ever needs an import's
   source, so deleting one never stops an import. A deletion plan never
   names a root holding its own Anchor's Snapshot or a Commit not yet
@@ -538,12 +558,26 @@ type Store interface {
 
   | Repository | Holds | Listed |
   | --- | --- | --- |
-  | `{name}-control` | Root, Grant and Anchor manifests, each with its own small packs (keyset, policy, coverage, deletions) | never; probed by name (Discovery) |
+  | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (keyset, policy); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
   | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value) | yes, the Inbox |
 
   A pack-ref in an Anchor to its Snapshot pack therefore resolves to
   `{name}` (pack-kind `snapshot`), every other Anchor pack to
-  `{name}-control`. A Snapshot root references material chunks that
+  `{name}-control`.
+
+  An Anchor's own root holds only what is kept as long as the Anchor:
+  its keyset and policy packs. Its Coverage and deletion plan are kept
+  for a shorter time, so each sits in a root of its own, tagged
+  `c-{scope}-{term}-{seq}` and `d-{scope}-{term}-{seq}` after the Anchor
+  (S3: their own key prefixes). The Anchor signs their pack digests, as it
+  signs the Snapshot's, but never references those roots: on OCI an
+  Anchor manifest whose layers named the Coverage pack would keep it as
+  long as the Anchor, that is forever, and Coverage, which lists Commit
+  IDs, would grow with edit history again. A device fetches the root by
+  the tag the Anchor's position gives and checks the pack against the
+  digest the Anchor signed. A Coverage root missing for an Anchor behind
+  the horizon is retention, not a fault; for one at or after the horizon
+  it is a storage fault, like a missing control record. A Snapshot root references material chunks that
   Commit roots uploaded into the same repository, so no blob crosses a
   repository and none is uploaded twice: adding a reader writes a new
   Snapshot pack only, since the chunks and their DEKs stay. Whether GHCR
@@ -618,7 +652,30 @@ digest means it is already published, another digest is a fork it
 reports (two Authorities of one term, a restored backup). The read and
 the push can still race, so devices keep comparing digests; on GHCR an
 overwritten manifest stays as an untagged package version that the
-Packages API lists, which is the evidence for the report. On S3 a name is a prefix and every record
+Packages API lists, which is the evidence for the report.
+
+Fork detection is therefore guaranteed only for what some device
+observes: a device reports a fork when it holds two records for one
+position, whether it fetched both itself or the second came from the
+scan below. A device that only ever saw one of them, for example one that
+joined after the tag moved, cannot tell. On OCI the overwritten record is
+found by this scan, with these owners:
+
+| Who | When | Reads | Needs |
+| --- | --- | --- | --- |
+| The scope's Authority | before it signs each Anchor, and before it runs a deletion plan | every package version of `{name}-control` newer than its last scan, untagged ones included, decoded as Root, Grant or Anchor records | read access to the package through the Packages API (`read:packages`), which Authority devices already have for deletion; no extra permission |
+| Any device, on request (`enbu doctor`, and the desktop's check of the workspace) | when a person asks, or when a digest mismatch was already seen | the same, from the beginning | `read:packages`; a device without it reports that the check could not run, never that there is no fork |
+
+The scan keeps its position (the newest package version ID it read) in
+local state, so each run reads only new versions. A record found by the
+scan is verified like any other: a valid signature for a position the
+device already holds under another digest is a fork, handled as above;
+anything else is ignored. Writers and readers that never scan rely on the
+Authority, which stops issuing Anchors in that term once it finds a fork,
+so administration halts for everyone. Since no plan deletes a manifest from
+`{name}-control` that it did not compute (Storage contract), the evidence
+stays. On S3 and the fixture every record under a name is listed by the
+ordinary probe, so any device that probes a name sees both. On S3 a name is a prefix and every record
 under it is listed. A mutable head tag stays a hint only. A new device
 starts from the genesis reference in `enbu.toml` (or the Recovery Kit),
 walks the Root chain, reads the directory, and for each scope verifies the
@@ -639,11 +696,11 @@ edits are deleted:
 | Anchor records | forever (about 1 KB each, found by name, never listed) | the `previous` chain a device replays from its pin |
 | Keyset packs (plaintext) | forever, deduplicated by digest | who could write and read under each Anchor |
 | Policy packs | forever, deduplicated by digest (new only on an administrative change) | why each Anchor's writers and readers were allowed |
-| Coverage packs (`covered`, `handles`) | back to the horizon | status of late Commits; finite by construction |
+| Coverage packs (`covered`, `handles`) and their roots | back to the horizon | status of late Commits; finite because no Anchor root references them |
 | Snapshot packs and their roots | the current one and the previous one (audit) | current state |
 | Commit roots and Changes packs | until covered and not held by the Snapshot, or listed in `handles` | late-edit recovery |
 | Material chunks | while a kept Snapshot root or stored Commit root holds them | values |
-| Deletion plans (`deletions`) | until executed | GC across terms |
+| Deletion plans (`deletions`) and their roots | until executed and repeated by the next Anchor's plan | GC across terms |
 
 Storage therefore grows with administrative changes (O(A) small records,
 A = administrative Anchors) and stays independent of edit history.
@@ -949,6 +1006,12 @@ root). `retained` holds with equivocations too (they are reached, not
 exempted); halting on equivocation stays required because two plans can
 diverge. The data model
 covers one scope; cross-scope atomicity is out of scope.
+
+Not yet in the models: separate Coverage and deletion-plan roots
+(`next_gc` keeps Coverage inside the Anchor), `previous` across a
+reader addition (`next_cut` has no readers), and the Authority's
+package-version scan (`next_authority` gives every device both records
+of an equivocation).
 
 Open points: pack page format and Coverage encoding past one page;
 Apalache bounds for the next models; the Recovery Code test vectors;
