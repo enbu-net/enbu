@@ -234,3 +234,36 @@ func TestGHCRPackagesRechecksTagsBeforeDeleting(t *testing.T) {
 		t.Fatalf("deleted a version that gained a tag: %v, %v", err, f.deleted)
 	}
 }
+
+// Another device deletes a version on a page the relisting already read, so
+// a version on the next page moves up unseen. The tag that version carries
+// keeps the ID the first listing gave it and is still deleted.
+func TestGHCRPackagesKeepsVersionsAShiftedListingSkips(t *testing.T) {
+	t.Parallel()
+	f := &fakeAPI{owner: "acme", ownerTyp: "User"}
+	for i := range versionsPerPage + 2 {
+		f.versions = append(f.versions, fakeVersion{int64(i + 1), []string{fmt.Sprintf("c-%d", i)}})
+	}
+	last := fmt.Sprintf("c-%d", versionsPerPage+1)
+	g := newGHCR(t, f).forOperation()
+	// A missing tag spends the operation's relisting on a miss.
+	if err := g.DeleteTag(t.Context(), "c-none"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.versions = f.versions[1:] // c-0 deleted elsewhere
+	f.listed = func(f *fakeAPI) {
+		f.listed = nil
+		f.versions = slices.Delete(f.versions, 0, 1) // c-1 deleted mid-listing
+	}
+	f.mu.Unlock()
+	if err := g.DeleteTag(t.Context(), "c-0"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if err := g.DeleteTag(t.Context(), last); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.deleted, []int64{versionsPerPage + 2}) {
+		t.Fatalf("deleted = %v", f.deleted)
+	}
+}

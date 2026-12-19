@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -129,9 +130,16 @@ func (g *GHCRPackages) locate(ctx context.Context, index *versionIndex, tag stri
 	}
 }
 
-// list reads every page of the package's versions into index.
+// list reads every page of the package's versions into index. A listing
+// whose pages shift under it (another device deletes a version on a page
+// already read) can skip a version, so tags it lacks keep the version an
+// earlier listing gave them: DeleteTag reads that version by ID before it
+// trusts it.
 func (g *GHCRPackages) list(ctx context.Context, index *versionIndex) error {
-	byTag := map[string]int64{}
+	byTag := maps.Clone(index.byTag)
+	if byTag == nil {
+		byTag = map[string]int64{}
+	}
 	for page := 1; ; page++ {
 		var versions []packageVersion
 		if err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/versions?per_page=%d&page=%d", index.pkg, versionsPerPage, page), &versions); err != nil {
