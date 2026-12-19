@@ -579,8 +579,17 @@ type Store interface {
   IDs, would grow with edit history again. A device fetches the root by
   the tag the Anchor's position gives and checks the pack against the
   digest the Anchor signed. A Coverage root missing for an Anchor behind
-  the horizon is retention, not a fault; for one at or after the horizon
-  it is a storage fault, like a missing control record.
+  the horizon is retention, not a fault. One missing at or after the
+  horizon of the device's pin may be retention too: a newer term, or a
+  newer Anchor of this term, the device has not seen yet may have moved
+  the horizon (the new term reads old-term Coverage through its carry
+  root, which a device still on the old term does not know). So the
+  device first probes for newer Grants and Anchors and catches up. Until
+  it has an Anchor whose horizon explains the gap, every Commit whose
+  status needs the missing Coverage stays unknown: shown, not imported,
+  not pruned, exactly like a Commit behind the horizon. Only when the
+  probe finds nothing newer is it a storage fault, like a missing control
+  record.
 
   Across a handover these roots follow the same rule as Snapshot roots:
   **the first Anchor of a term writes its own Coverage carry root**,
@@ -1037,7 +1046,12 @@ diverge. `coverageKept` holds only without an equivocation: a restored
 backup that moves its horizon deletes Coverage roots the other branch
 still keeps (`coverageForkTest`). That loses Coverage, never a value; a
 device on that branch finds a Coverage root missing at or after its
-horizon, a storage fault, and the Authority's scan halts the term.
+horizon, treats the Commits that need it as unknown, finds nothing newer
+and reports a storage fault, and the Authority's scan halts the term.
+`coverageKept` checks the current Anchor only; a device pinned to an
+older one can lose Coverage it reads (retention by a term it has not
+seen), which it handles as unknown status until it catches up, the
+status `next_cut` already models for Commits behind the horizon.
 `next_authority` lets the Authority scan atomically with signing; the
 race where a fork is pushed between the scan and the signature is left
 to the digest comparison every device keeps doing. The data model
