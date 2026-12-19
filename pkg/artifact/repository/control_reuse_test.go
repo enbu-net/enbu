@@ -151,6 +151,12 @@ func TestReopenNotesReusedControls(t *testing.T) {
 			t.Fatalf("reused Control %x not noted", id)
 		}
 	}
+	// Genesis is loaded first; past it, a descendant comes before its parent,
+	// as a fresh walk would have fetched them.
+	parent := first.Head.control.Parents[0]
+	if slices.Index(noted.roots, address(tip)) > slices.Index(noted.roots, address(parent)) {
+		t.Fatalf("noted %v, want the head before its parent", noted.roots)
+	}
 }
 
 type notingStore struct {

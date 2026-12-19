@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -229,6 +230,15 @@ func (l *controlLoader) reuse(id artifact.Digest) bool {
 		return false
 	}
 	path := []visit{{v: root}}
+	var reused []artifact.Digest
+	// Not fetched, but their manifests may still locate dependencies; the
+	// newest first, as a fresh walk would have read them. A partial reuse
+	// notes what it indexed too.
+	defer func() {
+		for _, id := range slices.Backward(reused) {
+			storage.NoteArtifactRoot(l.repo.Store, storage.ArtifactControl, address(id))
+		}
+	}()
 	for len(path) > 0 {
 		top := &path[len(path)-1]
 		parents := top.v.control.Parents
@@ -247,8 +257,7 @@ func (l *controlLoader) reuse(id artifact.Digest) bool {
 		}
 		if l.controls.records[top.v.id] == nil {
 			l.controls.indexVerified(top.v)
-			// Not fetched, but its manifest may still locate dependencies.
-			storage.NoteArtifactRoot(l.repo.Store, storage.ArtifactControl, address(top.v.id))
+			reused = append(reused, top.v.id)
 		}
 		path = path[:len(path)-1]
 	}
