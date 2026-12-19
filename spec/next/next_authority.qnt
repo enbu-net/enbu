@@ -220,9 +220,12 @@ module next_authority {
   }
 
   // A Root update verifies only with signatures that meet the previous
-  // Root's threshold and its own.
+  // Root's threshold and its own, and only if device keys alone meet its
+  // threshold (never zero admins): a device refuses any other Root, even
+  // after review, whoever signed it.
   pure def rootValid(st: State, r: int): bool = and {
     meets(st, st.roots.get(r).prev, st.roots.get(r).oldSigning), meets(st, r, st.roots.get(r).newSigning),
+    adminsCanAct(st.roots.get(r).signers, st.roots.get(r).threshold),
   }
   pure def chainValid(st: State, r: int): bool = rootChain(st, r).forall(x => x == 0 or rootValid(st, x))
 
@@ -679,8 +682,13 @@ module next_authority {
 
   // Every Root the honest signers make keeps an admin: device keys alone
   // meet its threshold (a thief's forged Root is outside this guarantee).
-  val adminsRemain = s.roots.keys().forall(r =>
-    s.roots.get(r).forged or adminsCanAct(s.roots.get(r).signers, s.roots.get(r).threshold))
+  // No device pins one either, whoever made it (a thief included).
+  val adminsRemain = and {
+    s.roots.keys().forall(r =>
+      s.roots.get(r).forged or adminsCanAct(s.roots.get(r).signers, s.roots.get(r).threshold)),
+    DEVICES.forall(d => rootChain(s, s.rootPin.get(d)).forall(r =>
+      adminsCanAct(s.roots.get(r).signers, s.roots.get(r).threshold))),
+  }
 
   val safety = revocation and writersRead and recoveryVisible and removedPowerless and endedStaysEnded and adminsRemain
 
@@ -981,6 +989,10 @@ module next_authority {
     init.then(updateRoot(1, Set(1), Set(RECOVERY, NEW_RECOVERY), Set(RECOVERY, NEW_RECOVERY), 1)).fail()
   run thresholdNeedsCodeRefusedTest =
     init.then(updateRoot(1, Set(1), Set(2, RECOVERY), Set(2, RECOVERY), 2)).fail()
+  // A thief's Root that leaves only codes is refused even after review.
+  run thiefCodeOnlyRootRefusedTest =
+    init.then(steal(RECOVERY)).then(stolenRoot(Set(RECOVERY), Set(RECOVERY), 0, Set(RECOVERY)))
+      .then(reviewRoot(2, 1)).fail()
   run adminHandoverKeepsAdminTest =
     init.then(updateRoot(1, Set(1), Set(2), Set(2, RECOVERY), 1)).expect(adminsRemain and safety)
 
