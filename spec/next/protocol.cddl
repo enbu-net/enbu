@@ -401,7 +401,8 @@ roster-ref = [
   key: bstr,                        ; the page key, AES-256-GCM under the
                                     ; current data key (nonce || ct), AAD =
                                     ; "enbu.roster.v1" || workspace || scope
-                                    ; || generation || page digest
+                                    ; || generation (8 bytes big-endian) ||
+                                    ; page digest
 ]
 roster-page = [* person]            ; at most 64 persons, sorted by person id
 
@@ -468,6 +469,9 @@ seat-page = [* seat]                ; at most 256 seats, sorted by card digest
 seat = [
   card: digest,                     ; device-card object ID
   leaf: uint / null,                ; its person's leaf; null while suspended
+  suspended: record-ref / null,     ; the Anchor that suspended it; copied
+                                    ; unchanged by later Anchors, null once
+                                    ; resumed (only with leaf = null)
 ]
 
 ; Per tree level, the node pack references in index order, so a device
@@ -494,6 +498,8 @@ resume-request = [
   workspace: id,
   scope: id,
   device: digest,
-  anchor: record-ref,               ; the Anchor whose seats show it suspended
+  suspended: record-ref,            ; the seat's `suspended`, as the device
+                                    ; read it; approved only while the
+                                    ; current seat still names it
   nonce: bstr .size 16,             ; shown as the comparison code on both sides
 ]

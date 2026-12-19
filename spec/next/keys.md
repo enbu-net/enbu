@@ -208,7 +208,8 @@ scope's Authority may set it per scope).
   signed **resume request** (like an enrollment, with the same comparison
   code shown on both sides). It holds no current data key, so the request
   is signed but not encrypted; it carries no secret, only the device, the
-  Anchor that showed it suspended and the code's nonce. An admin approves it in the same banner as a
+  Anchor that suspended it (its seat names that Anchor until it is
+  resumed, however many Anchors follow) and the code's nonce. An admin approves it in the same banner as a
   join. The device keeps its keys and its local state.
 - People suspended for longer than a second period (default two years)
   are listed to admins as removal candidates. Removal stays a person's
@@ -224,9 +225,11 @@ granularity of weeks. The plaintext tree and seat index reveal to them
 which device cards hold `read` in the scope, how they group into persons,
 and which cards are suspended; names and rights stay in the encrypted
 roster. A resume request reveals that a suspended device asked; an
-approval needs the matching code, the request names the Anchor that
-suspended it (a request naming an older Anchor is stale and dropped), and
-an admin who did not expect it declines.
+approval needs the matching code; the request names the Anchor that
+suspended the device, and is approved only while the device's current
+seat still names that Anchor, so a request from an earlier suspension is
+stale and dropped after a resume and a new suspension; an admin who did
+not expect it declines.
 
 Beginner UX: nothing to do while devices are used. The two screens are
 the existing join banner (now also for resumes) and an admin list of
