@@ -1285,7 +1285,7 @@ try {
     Close-App
     # Distinguish the active workspace from a history row. Only B's ordinary
     # local Git origin produces this exact suggestion; the app does not fetch it.
-    $git = (Get-Command git.exe -CommandType Application).Source
+    $git = (Get-Command git.exe -CommandType Application -TotalCount 1).Source
     # Underscores are valid in an OCI path, not in a GitHub account name.
     $bRepository = 'enbu_native_smoke/fixture-' + [Guid]::NewGuid().ToString('N')
     & $git -C $b --git-dir=.git --work-tree=. init --quiet --template=
