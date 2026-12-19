@@ -1,0 +1,299 @@
+# Windows PowerShell 5.1: UI Automation uses the Windows .NET Framework APIs.
+# Run only on a disposable runner. No account, test-side registry changes, injected input,
+# browser debug port, remote storage, or test mode in the application.
+param(
+    [switch]$Probe,
+    [string]$App,
+    [string]$Diagnostics
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+$references = [System.Windows.Automation.AutomationElement].Assembly.Location, `
+    [System.Windows.Automation.ControlType].Assembly.Location, [Windows.Rect].Assembly.Location
+Add-Type -ReferencedAssemblies $references -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Automation;
+
+public static class EnbuDesktopSmoke {
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder value, int length, out int needed);
+    [DllImport("user32.dll")]
+    static extern bool CloseDesktop(IntPtr handle);
+    [DllImport("user32.dll")]
+    public static extern bool PrintWindow(IntPtr window, IntPtr destination, uint flags);
+
+    public static bool HasInteractiveDesktop() {
+        IntPtr desktop = OpenInputDesktop(0, false, 1);
+        if (desktop == IntPtr.Zero) return false;
+        try {
+            var name = new StringBuilder(256);
+            int needed;
+            return GetUserObjectInformation(desktop, 2, name, name.Capacity * 2, out needed)
+                && name.ToString() == "Default";
+        } finally {
+            CloseDesktop(desktop);
+        }
+    }
+
+    // A UIA provider can block in Invoke until its modal dialog closes.
+    // Drive the dialog from the main thread and propagate invocation failures.
+    public sealed class Press {
+        readonly Thread thread;
+        Exception failure;
+        public Press(AutomationElement button) {
+            thread = new Thread(() => {
+                try { ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); }
+                catch (Exception e) { failure = e; }
+            });
+            thread.IsBackground = true;
+            thread.SetApartmentState(ApartmentState.MTA);
+            thread.Start();
+        }
+        public void Finish() {
+            if (!thread.Join(4000)) throw new TimeoutException("UI Automation invocation did not complete");
+            if (failure != null) throw new InvalidOperationException("UI Automation invocation failed", failure);
+        }
+    }
+}
+'@
+
+if ($Probe) {
+    if (-not [Environment]::UserInteractive -or -not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
+        Write-Output 'NOT RUN: Windows runner has no unlocked interactive desktop'
+        exit 77
+    }
+    Write-Output 'Windows interactive desktop available (native scenario has not been run)'
+    exit 0
+}
+
+if (-not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
+    throw 'Windows interactive desktop was lost after preflight'
+}
+if (-not $App -or -not $Diagnostics) {
+    throw 'Specify -App and a fresh runner-local -Diagnostics directory'
+}
+
+Add-Type -AssemblyName System.Drawing
+$messages = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\web\messages\en.json') -Raw | ConvertFrom-Json
+$exe = (Resolve-Path -LiteralPath $App).Path
+$root = (New-Item -ItemType Directory -Path $Diagnostics).FullName
+$env:XDG_DATA_HOME = Join-Path $root profile
+# Wails clears WEBVIEW2_USER_DATA_FOLDER. Its default WebView2 profile is
+# APPDATA/<exe basename>, so set APPDATA on only the launched process.
+$env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $root roaming)).FullName
+$env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $root local)).FullName
+$settings = Join-Path $env:XDG_DATA_HOME 'enbu\gui.toml'
+$a = (New-Item -ItemType Directory -Path (Join-Path $root 'Enbu smoke A')).FullName
+$b = (New-Item -ItemType Directory -Path (Join-Path $root 'Enbu smoke B')).FullName
+$bad = (New-Item -ItemType Directory -Path (Join-Path $root 'Enbu smoke Bad')).FullName
+$descriptor = Join-Path $bad 'enbu.artifact.json'
+[IO.File]::WriteAllText($descriptor, '{')
+
+$uia = [System.Windows.Automation.AutomationElement]
+$scope = [System.Windows.Automation.TreeScope]
+$script:process = $null
+$script:step = 'launch'
+$clock = [Diagnostics.Stopwatch]::StartNew()
+
+function Wait-For($description, [scriptblock]$read, $seconds = 10) {
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($null -ne $script:process -and $script:process.HasExited) {
+            throw "enbu exited while waiting for ${description}: $($script:process.ExitCode)"
+        }
+        try {
+            $value = & $read
+            if ($value) { return $value }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # UIA elements can disappear between two polls as the UI rerenders.
+        }
+        Start-Sleep -Milliseconds 125
+    } while ($wait.Elapsed.TotalSeconds -lt $seconds)
+    throw "enbu UI timed out waiting for $description"
+}
+
+function Condition($property, $value) {
+    [System.Windows.Automation.PropertyCondition]::new($property, $value)
+}
+
+function Find-Control($parent, $property, $value, $kind) {
+    $filter = [System.Windows.Automation.AndCondition]::new(
+        (Condition $property $value), (Condition $uia::ControlTypeProperty $kind)
+    )
+    $node = $parent.FindFirst($scope::Descendants, $filter)
+    if ($null -ne $node -and -not $node.Current.IsOffscreen) { return $node }
+}
+
+function Window($name) {
+    $owned = [System.Windows.Automation.AndCondition]::new(
+        (Condition $uia::ProcessIdProperty $script:process.Id), (Condition $uia::NameProperty $name)
+    )
+    $uia::RootElement.FindFirst($scope::Children, $owned)
+}
+
+function Button($name) {
+    $window = Window 'enbu'
+    if ($null -ne $window) {
+        Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Button)
+    }
+}
+
+function Text-Visible($name) {
+    $window = Window 'enbu'
+    $null -ne $window -and $null -ne (Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Text))
+}
+
+function Edit-Settings {
+    Click (Wait-For 'Settings JSON action' { Button $messages.settings_openJson })
+    Wait-For 'Settings JSON editor' {
+        $window = Window 'enbu'
+        if ($null -ne $window) {
+            Find-Control $window $uia::NameProperty 'settings.json' ([System.Windows.Automation.ControlType]::Edit)
+        }
+    }
+}
+
+function Settings-Values($editor) {
+    $editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+}
+
+function Click($button) {
+    $press = [EnbuDesktopSmoke+Press]::new($button)
+    $press.Finish()
+}
+
+function Pick($label, $path) {
+    $button = Wait-For $label { Button $label }
+    $press = [EnbuDesktopSmoke+Press]::new($button)
+    $dialog = Wait-For 'owned Select folder dialog' { Window 'Select folder' }
+    if ($path) {
+        # The Windows common-file dialog exposes an editable path with ID 1148;
+        # the default confirm button has ID 1 (Cancel has ID 2).
+        $entry = Wait-For 'native folder path input' {
+            Find-Control $dialog $uia::AutomationIdProperty '1148' ([System.Windows.Automation.ControlType]::Edit)
+        }
+        $value = $entry.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $value.SetValue($path)
+        $id = '1'
+    } else {
+        $id = '2'
+    }
+    $action = Wait-For "native dialog button $id" {
+        Find-Control $dialog $uia::AutomationIdProperty $id ([System.Windows.Automation.ControlType]::Button)
+    }
+    Click $action
+    Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null
+    $press.Finish()
+}
+
+function Assert-Selection($path, [string[]]$history) {
+    # Go's TOML encoder uses basic strings. JSON string quoting matches these
+    # ASCII test paths (including escaped Windows path separators).
+    $quoted = ConvertTo-Json -Compress -InputObject $path
+    Wait-For "persisted selected folder $(Split-Path -Leaf $path)" {
+        (Test-Path -LiteralPath $settings) -and
+        (Select-String -Quiet -LiteralPath $settings -SimpleMatch "selected_repo = $quoted")
+    } | Out-Null
+    $line = Get-Content -LiteralPath $settings | Where-Object { $_.StartsWith('repo_history = ') }
+    if (-not $line) { throw 'Repository history was not written' }
+    $expected = ($history | ForEach-Object { ConvertTo-Json -Compress -InputObject $_ }) -join ', '
+    if ($line -cne "repo_history = [$expected]") { throw 'Unexpected repository history' }
+    Wait-For "visible folder $(Split-Path -Leaf $path)" { Button (Split-Path -Leaf $path) } | Out-Null
+}
+
+function Launch {
+    $script:process = Start-Process -FilePath $exe -WorkingDirectory $root -PassThru
+    Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
+}
+
+function Close-App {
+    if (-not $script:process.CloseMainWindow()) { throw 'enbu main window could not close' }
+    if (-not $script:process.WaitForExit(5000)) { throw 'enbu did not exit after closing normally' }
+    if ($script:process.ExitCode -ne 0) { throw "enbu exited with $($script:process.ExitCode)" }
+}
+
+function Save-Diagnostics {
+    # Screenshots are failure diagnostics, not assertions. Print the enbu
+    # window handle, not a rectangle of the desktop containing other windows.
+    $window = if ($null -ne $script:process -and -not $script:process.HasExited) { Window 'enbu' }
+    if ($null -eq $window) { return }
+    $r = $window.Current.BoundingRectangle
+    if ($r.IsEmpty -or $r.Width -lt 1 -or $r.Height -lt 1) { return }
+    $bitmap = [Drawing.Bitmap]::new([int]$r.Width, [int]$r.Height)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $dc = $graphics.GetHdc()
+            try {
+                $painted = [EnbuDesktopSmoke]::PrintWindow([IntPtr]$window.Current.NativeWindowHandle, $dc, 2)
+            } finally { $graphics.ReleaseHdc($dc) }
+            if ($painted) {
+                $bitmap.Save((Join-Path $root failure.png), [Drawing.Imaging.ImageFormat]::Png)
+            }
+        } finally { $graphics.Dispose() }
+    } finally { $bitmap.Dispose() }
+}
+
+try {
+    Launch
+    $script:step = 'first folder'
+    Pick $messages.welcome_openFolder $a
+    Assert-Selection $a @($a)
+
+    $script:step = 'cancel second picker'
+    $saved = (Get-FileHash -LiteralPath $settings).Hash
+    Pick $messages.sidebar_addRepository ''
+    Wait-For 'ready Add folder after cancel' { $el = Button $messages.sidebar_addRepository; $el -and $el.Current.IsEnabled } | Out-Null
+    if ((Get-FileHash -LiteralPath $settings).Hash -ne $saved) { throw 'Cancel rewrote selection' }
+    Assert-Selection $a @($a)
+
+    $script:step = 'refuse malformed folder'
+    Pick $messages.sidebar_addRepository $bad
+    Wait-For 'visible descriptor error with dismiss action' { Button $messages.common_close } | Out-Null
+    if ((Get-FileHash -LiteralPath $settings).Hash -ne $saved -or [IO.File]::ReadAllText($descriptor) -ne '{') {
+        throw 'Invalid selection changed the profile or malformed descriptor'
+    }
+    Assert-Selection $a @($a)
+
+    $script:step = 'switch folder from settings'
+    Click (Wait-For 'Settings button' { Button $messages.settings_title })
+    $editor = Edit-Settings
+    $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
+    if ($document.fontSize -ne 14) { throw 'Expected the default font size in a fresh WebView profile' }
+    $document.fontSize = 18
+    (Settings-Values $editor).SetValue((ConvertTo-Json -Compress -InputObject $document))
+    Click (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
+    Wait-For 'Settings form after applying edit' { Button $messages.settings_openJson } | Out-Null
+    Pick $messages.sidebar_addRepository $b
+    Wait-For 'workspace setup screen after switching' { Text-Visible $messages.init_title } | Out-Null
+    Assert-Selection $b @($a, $b)
+
+    $script:step = 'restart and switch back'
+    Close-App
+    Launch
+    Wait-For 'restored workspace setup screen' { Text-Visible $messages.init_title } | Out-Null
+    Assert-Selection $b @($a, $b)
+    Click (Wait-For 'Settings button after restart' { Button $messages.settings_title })
+    $editor = Edit-Settings
+    $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
+    if ($document.fontSize -ne 18) { throw 'The Settings edit did not persist through restart' }
+    Click (Wait-For 'first folder history action' { Button (Split-Path -Leaf $a) })
+    Assert-Selection $a @($a, $b)
+    Close-App
+    Write-Output "PASS: native startup, picker accept/cancel/error, Settings, workspace switch, restart ($([int]$clock.Elapsed.TotalSeconds) sec)"
+} catch {
+    Write-Warning "Native scenario failed at: $script:step"
+    try { Save-Diagnostics } catch { Write-Warning "Could not capture app window: $_" }
+    throw
+} finally {
+    if ($null -ne $script:process -and -not $script:process.HasExited) {
+        Stop-Process -Id $script:process.Id -Force
+    }
+}
