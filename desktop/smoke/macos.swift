@@ -352,6 +352,19 @@ func resize(_ ax: AXUIElement) throws {
     _ = try element(ax, [kAXButtonRole], ["Open folder…"])
 }
 
+// The repository buttons already expose the live session selection as aria-current.
+func checkedCurrentWorkspace(_ ax: AXUIElement, _ active: URL, _ inactive: URL) throws {
+    let activeLabels = [active.path, active.resolvingSymlinksInPath().path]
+    let inactiveLabels = [inactive.path, inactive.resolvingSymlinksInPath().path]
+    _ = try wait("active sidebar workspace \(active.lastPathComponent)") { () -> Bool? in
+        guard let activeButton = find(ax, { matches($0, [kAXButtonRole], activeLabels) }),
+              let inactiveButton = find(ax, { matches($0, [kAXButtonRole], inactiveLabels) }),
+              attr(activeButton, "AXARIACurrent") as? String == "true" else { return nil }
+        let inactiveState = attr(inactiveButton, "AXARIACurrent")
+        return inactiveState == nil || inactiveState as? String == "false" ? true : nil
+    }
+}
+
 func checkedConfig(_ path: URL, _ folder: URL) throws -> Data {
     try wait("persisted selection of \(folder.lastPathComponent)") {
         guard let data = try? Data(contentsOf: path),
@@ -361,7 +374,10 @@ func checkedConfig(_ path: URL, _ folder: URL) throws -> Data {
         let recorded = config.split(separator: "\n")
             .first { $0.hasPrefix("selected_repo = ") }.map(String.init)
         let choices = [folder.path, folder.resolvingSymlinksInPath().path]
-        return choices.contains { recorded == "selected_repo = \"\($0)\"" } ? data : nil
+        return choices.contains { choice in
+            let wanted = "selected_repo = \"\(choice)\""
+            return recorded.map { $0.utf8.elementsEqual(wanted.utf8) } == true
+        } ? data : nil
     }
 }
 
@@ -382,7 +398,7 @@ func run(_ bundle: URL) throws {
     defer { try? fm.removeItem(at: root) }
     let profile = root.appendingPathComponent("profile", isDirectory: true)
     let prefix = "Enbu smoke " + UUID().uuidString
-    let folders = [" A", " B", " Bad"].map {
+    let folders = [" A", " B 試験用 日本語", " Bad"].map {
         downloads.appendingPathComponent(prefix + $0, isDirectory: true)
     }
     try fm.createDirectory(at: profile, withIntermediateDirectories: false)
@@ -566,8 +582,10 @@ func run(_ bundle: URL) throws {
         heading(newAX, "Set up enbu") ? true : nil
     }
     guard try Data(contentsOf: config) == saved else { throw Failure("restart changed the saved selection") }
+    try checkedCurrentWorkspace(newAX, folders[1], folders[0])
     try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0])
     _ = try checkedConfig(config, folders[0])
+    try checkedCurrentWorkspace(newAX, folders[0], folders[1])
     print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
     if let relaunchFailure { throw relaunchFailure }
 }

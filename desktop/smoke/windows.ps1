@@ -542,7 +542,10 @@ if (-not $UnsavedCloseFixture) {
     }
     $prefix = 'Enbu smoke ' + [Guid]::NewGuid().ToString('N')
     $a = Join-Path $downloads "$prefix A"
-    $b = Join-Path $downloads "$prefix B"
+    # Construct the Japanese fixture leaf without relying on the BOM-less
+    # script's encoding in Windows PowerShell 5.1.
+    $bSuffix = -join [char[]]@(0x8a66, 0x9a13, 0x7528, 0x0020, 0x65e5, 0x672c, 0x8a9e)
+    $b = Join-Path $downloads "$prefix B $bSuffix"
     $bad = Join-Path $downloads "$prefix Bad"
     $descriptor = Join-Path $bad 'enbu.artifact.json'
 }
@@ -706,18 +709,28 @@ function Pick($label, $path) {
     Wait-For 'picker to close' { $null -eq (Window 'Select folder') } | Out-Null
 }
 
+function Quote-FixtureTOMLPath([string]$path) {
+    # The production TOML encoder leaves these Unicode letters literal and
+    # escapes only the path separators here. Reject paths needing other escapes.
+    if ($path -match '[\p{Cc}"]') { throw 'Unsupported control or quote in fixture path' }
+    return '"' + $path.Replace('\', '\\') + '"'
+}
+
 function Assert-Selection($path, [string[]]$history) {
-    # Go's TOML encoder uses basic strings. JSON string quoting matches these
-    # ASCII test paths (including escaped Windows path separators).
-    $quoted = ConvertTo-Json -Compress -InputObject $path
+    $quoted = Quote-FixtureTOMLPath $path
     Wait-For "persisted selected folder $(Split-Path -Leaf $path)" {
-        (Test-Path -LiteralPath $settings) -and
-        (Select-String -Quiet -LiteralPath $settings -Encoding UTF8 -SimpleMatch "selected_repo = $quoted")
+        if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) { return }
+        $selected = Get-Content -LiteralPath $settings -Encoding UTF8 |
+            Where-Object { $_.StartsWith('selected_repo = ', [StringComparison]::Ordinal) }
+        [string]::Equals($selected, "selected_repo = $quoted", [StringComparison]::Ordinal)
     } | Out-Null
-    $line = Get-Content -LiteralPath $settings -Encoding UTF8 | Where-Object { $_.StartsWith('repo_history = ') }
+    $line = Get-Content -LiteralPath $settings -Encoding UTF8 |
+        Where-Object { $_.StartsWith('repo_history = ', [StringComparison]::Ordinal) }
     if (-not $line) { throw 'Repository history was not written' }
-    $expected = ($history | ForEach-Object { ConvertTo-Json -Compress -InputObject $_ }) -join ', '
-    if ($line -cne "repo_history = [$expected]") { throw 'Unexpected repository history' }
+    $expected = ($history | ForEach-Object { Quote-FixtureTOMLPath $_ }) -join ', '
+    if (-not [string]::Equals($line, "repo_history = [$expected]", [StringComparison]::Ordinal)) {
+        throw 'Unexpected repository history'
+    }
     # A local folder with no GitHub remote is named by its full path in the sidebar.
     Wait-For "visible folder $(Split-Path -Leaf $path)" { Button $path } | Out-Null
 }
