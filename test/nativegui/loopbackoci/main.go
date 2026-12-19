@@ -28,12 +28,12 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) == 1 && args[0] == "preselect" {
+	if len(args) == 2 && args[0] == "preselect" {
 		workspace, err := os.Getwd()
 		if err != nil {
 			return err
 		}
-		return preselect(workspace, os.Getenv("XDG_DATA_HOME"))
+		return preselect(workspace, args[1])
 	}
 	if len(args) != 0 {
 		return errors.New("unknown native fixture operation")

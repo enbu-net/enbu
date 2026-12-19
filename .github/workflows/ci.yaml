@@ -53,6 +53,7 @@ jobs:
     outputs:
       code: ${{ steps.select.outputs.code }}
       desktop: ${{ steps.select.outputs.desktop }}
+      windows_gui: ${{ steps.select.outputs.windows_gui }}
       identity: ${{ steps.select.outputs.identity }}
       web: ${{ steps.select.outputs.web }}
       renovate: ${{ steps.select.outputs.renovate }}
@@ -111,7 +112,7 @@ jobs:
       ENBU_FRONTEND_PREBUILT: "1"
       IDENTITY: ${{ matrix.identity && needs.changes.outputs.identity == 'true' }}
       DESKTOP: ${{ matrix.desktop && needs.changes.outputs.desktop == 'true' }}
-      WINDOWS_GUI: ${{ matrix.runner == 'windows-2025' && needs.changes.outputs.desktop == 'true' }}
+      WINDOWS_GUI: ${{ matrix.runner == 'windows-2025' && needs.changes.outputs.windows_gui == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -206,10 +207,11 @@ jobs:
       - name: Native unsaved editor close (Windows x64)
         if: env.WINDOWS_GUI == 'true' && steps.windows-smoke.outcome == 'success'
         shell: bash
-        timeout-minutes: 1
+        # Permit cold dependency and build-cache misses; the GUI, CLI and
+        # cleanup still have their own short, bounded operation timeouts.
+        timeout-minutes: 3
         env:
           CGO_ENABLED: "0"
-          GOPROXY: "off"
           GOTOOLCHAIN: local
         run: |
           set -euo pipefail
@@ -219,6 +221,10 @@ jobs:
           details="$temp/${scratch##*/}-diagnostics"
           cleanup_fixture() {
             local delay attempt=0 first_error='' error='' code=1
+            if [ -e "$details/credential-cleanup-pending" ] || [ -L "$details/credential-cleanup-pending" ]; then
+              printf 'Exact fixture credential cleanup was not confirmed; retaining the disposable fixture profile for runner teardown.\n' >&2
+              return 1
+            fi
             # The app is gone, but WebView2 can still finish its profile writes.
             # Retry only the two disposable paths created for this proof.
             for delay in 0 0.2 0.4 0.8 1.6 2; do
@@ -257,11 +263,14 @@ jobs:
           cli=$(cygpath -w "$scratch/enbu.exe")
           app=$(cygpath -w "$temp/enbu-gui-stage/enbu-desktop.exe")
           diagnostics=$(cygpath -w "$details")
+          # Use the same locked Go module resolution as the other build steps;
+          # the root CLI can have dependencies absent from the desktop cache.
           go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
           helper_built=$SECONDS
           go build -mod=readonly -o "$cli" .
           built=$SECONDS
-          MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
+          git diff --exit-code -- go.mod go.sum
+          GOPROXY=off MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
             -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture" -UnsavedCloseCLI "$cli"
 
       - name: Native GUI smoke (macOS)

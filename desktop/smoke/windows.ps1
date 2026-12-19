@@ -26,6 +26,34 @@ using System.Windows;
 using System.Windows.Automation;
 
 public static class EnbuDesktopSmoke {
+    [DllImport("advapi32.dll", EntryPoint = "CredDeleteW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    static extern bool CredDelete(string target, uint type, uint flags);
+
+    // Only this fixture's validated saved reference is ever passed here.
+    // CredDelete addresses one generic record without reading its blob.
+    public static void RetireFixtureCredential(string reference) {
+        if (reference == null || reference.Length != 48)
+            throw new InvalidOperationException("Invalid native fixture keyring reference");
+        foreach (char ch in reference) {
+            if (!(ch >= '0' && ch <= '9') && !(ch >= 'a' && ch <= 'f'))
+                throw new InvalidOperationException("Invalid native fixture keyring reference");
+        }
+        string target = "enbu-identity-v1:" + reference;
+        const uint genericCredential = 1;
+        const int notFound = 1168;
+        if (!CredDelete(target, genericCredential, 0)) {
+            int error = Marshal.GetLastWin32Error();
+            if (error != notFound)
+                throw new InvalidOperationException("Fixture credential retirement failed, Windows code " + error);
+            return; // Already absent, confirmed for this exact target.
+        }
+        if (CredDelete(target, genericCredential, 0))
+            throw new InvalidOperationException("Fixture credential reappeared during absence verification");
+        int verification = Marshal.GetLastWin32Error();
+        if (verification != notFound)
+            throw new InvalidOperationException("Fixture credential absence was not confirmed, Windows code " + verification);
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -895,6 +923,69 @@ function Invoke-CloseFixtureChild($binary, $directory, [hashtable]$fixtureEnviro
     }
 }
 
+function Get-CloseFixtureEntry([string]$path, [switch]$Directory) {
+    $item = Get-Item -LiteralPath $path -Force
+    if ($item.PSIsContainer -ne [bool]$Directory -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected kind of entry in the isolated fixture'
+    }
+    return $item
+}
+
+function Get-CloseFixtureCredential([string]$testRoot, [string]$runnerRoot, [string]$workspace, [string]$fixtureProfile, [string]$url) {
+    $testRoot = [IO.Path]::GetFullPath($testRoot)
+    $ordinal = [StringComparison]::OrdinalIgnoreCase
+    if (-not [string]::Equals((Split-Path -Parent $testRoot), [IO.Path]::GetFullPath($runnerRoot), $ordinal) -or
+        (Split-Path -Leaf $testRoot) -cnotmatch '\Aenbu-close-bin\.[A-Za-z0-9]{6}-diagnostics\z' -or
+        -not [string]::Equals([IO.Path]::GetFullPath($workspace), (Join-Path $testRoot close-workspace), $ordinal) -or
+        -not [string]::Equals([IO.Path]::GetFullPath($fixtureProfile), (Join-Path $testRoot profile), $ordinal)) {
+        throw 'Fixture credential scope does not match the owned scratch paths'
+    }
+    $loopback = [regex]::Match($url, '\Aoci://127\.0\.0\.1:([1-9][0-9]{0,4})/native-smoke/close\?plain_http=true\z')
+    if (-not $loopback.Success -or [int]$loopback.Groups[1].Value -gt 65535) {
+        throw 'Fixture credential scope lacks an exact loopback endpoint'
+    }
+    $enbuData = Join-Path $fixtureProfile enbu
+    $identities = Join-Path $enbuData identities
+    foreach ($directory in @($testRoot, $workspace, $fixtureProfile, $enbuData, $identities)) {
+        $null = Get-CloseFixtureEntry $directory -Directory
+    }
+    $descriptor = Get-CloseFixtureEntry (Join-Path $workspace enbu.artifact.json)
+    if ($descriptor.Length -eq 0 -or $descriptor.Length -gt 4096) { throw 'Invalid fixture descriptor size' }
+    $location = Get-Content -LiteralPath $descriptor.FullName -Encoding UTF8 -Raw | ConvertFrom-Json
+    if (-not [string]::Equals($location.storage, $url, [StringComparison]::Ordinal) -or
+        $location.workspace -isnot [string] -or $location.workspace -cnotmatch '\A[0-9a-f]{32}\z') {
+        throw 'Fixture descriptor does not match the exact seeded workspace'
+    }
+    # Match identity.Manager.Path for the persisted workspace ID. The target
+    # is taken from that file's saved reference, never from a credential scan.
+    $digest = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hex = [BitConverter]::ToString($digest.ComputeHash([Text.Encoding]::UTF8.GetBytes($location.workspace)))
+        $metadataName = $hex.Replace('-', '').ToLowerInvariant() + '.json'
+    } finally { $digest.Dispose() }
+    $records = @(Get-ChildItem -LiteralPath $identities -Force -Filter '*.json')
+    if ($records.Count -ne 1 -or $records[0].Name -cne $metadataName) {
+        throw 'Fixture identity metadata is missing or not uniquely tied to the seeded workspace'
+    }
+    $record = Get-CloseFixtureEntry (Join-Path $identities $metadataName)
+    if ($record.Length -eq 0 -or $record.Length -gt 16384) { throw 'Invalid fixture identity metadata size' }
+    $identity = Get-Content -LiteralPath $record.FullName -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($identity.backend -cne 'keyring' -or $identity.algorithm -cne 'MLKEM768-X25519' -or
+        $identity.reference -isnot [string] -or $identity.reference -cnotmatch '\A[0-9a-f]{48}\z') {
+        throw 'Fixture identity is not the expected saved keyring entry'
+    }
+    return @{ Workspace = $location.workspace; Reference = $identity.reference }
+}
+
+function Remove-CloseFixtureCredential($testRoot, $runnerRoot, $workspace, $fixtureProfile, $url, $recorded) {
+    $identity = Get-CloseFixtureCredential $testRoot $runnerRoot $workspace $fixtureProfile $url
+    if ($null -ne $recorded -and
+        ($identity.Workspace -cne $recorded.Workspace -or $identity.Reference -cne $recorded.Reference)) {
+        throw 'The fixture identity changed after seeding'
+    }
+    [EnbuDesktopSmoke]::RetireFixtureCredential($identity.Reference)
+}
+
 function Invoke-UnsavedCloseProof {
     $start = [Diagnostics.Stopwatch]::StartNew()
     $script:step = 'prepare isolated OCI and native keyring profile'
@@ -925,22 +1016,29 @@ function Invoke-UnsavedCloseProof {
     [IO.File]::WriteAllBytes($path, $source)
 
     $registry = Start-CloseProofProcess $store.FullName $scratch $fixtureEnvironment -ReadEndpoint
+    $seedAttempted = $false
+    $proofFailed = $false
+    $recorded = $null
+    $fixtureProfile = $env:XDG_DATA_HOME
+    $pending = Join-Path $root credential-cleanup-pending
     try {
         $url = Read-CloseProofEndpoint $registry
         $seedTime = [Diagnostics.Stopwatch]::StartNew()
         $script:step = 'stock CLI seeds disposable workspace (init, add only)'
+        # Leave a local marker until the one confirmed credential is absent.
+        # A killed init can write a key before there is metadata to identify it.
+        $null = New-Item -ItemType File -Path $pending
+        $seedAttempted = $true
         Invoke-CloseSeedCommand $cli.FullName $workspace $fixtureEnvironment init $url
+        $recorded = Get-CloseFixtureCredential $root $runnerTemp $workspace $fixtureProfile $url
         Invoke-CloseSeedCommand $cli.FullName $workspace $fixtureEnvironment add
-        $location = Get-Content -LiteralPath (Join-Path $workspace enbu.artifact.json) -Encoding UTF8 -Raw | ConvertFrom-Json
-        if (-not [string]::Equals($location.storage, $url, [StringComparison]::Ordinal)) {
-            throw 'CLI-seeded workspace does not name the exact anonymous loopback registry'
-        }
         $expectedNames = ".env`nenbu.artifact.json"
         Assert-CloseProofFiles $path $expected $expectedNames
         Write-Output "Windows stock CLI fixture seeded without push ($($seedTime.ElapsedMilliseconds) ms)"
 
         $script:step = 'preselect the seeded workspace in the fresh Desktop profile'
-        Invoke-CloseFixtureChild $store.FullName $workspace $fixtureEnvironment 'preselect' 'preselect' 3000
+        $preselect = 'preselect "' + $fixtureProfile + '"'
+        Invoke-CloseFixtureChild $store.FullName $workspace $fixtureEnvironment $preselect 'preselect' 3000
         $script:step = 'staged Desktop restores the exact CLI-seeded workspace'
         $script:process = Start-CloseProofProcess $exe $scratch $fixtureEnvironment
         Wait-For 'enbu native window' { Window 'enbu' } 15 | Out-Null
@@ -1015,8 +1113,38 @@ function Invoke-UnsavedCloseProof {
         if ($exit -ne 0) { throw "The owned native close exited with explicit code $exit" }
         Assert-CloseProofFiles $path $expected $expectedNames
         Write-Output "PASS Windows native unsaved close: first WM_CLOSE vetoed, removed-row draft retained, discard restored both rows, same close exited ($($start.ElapsedMilliseconds) ms)"
+    } catch {
+        $proofFailed = $true
+        throw
     } finally {
-        if (-not $registry.HasExited) { $registry.Kill(); $null = $registry.WaitForExit(2000) }
+        $cleanupFailed = $false
+        try {
+            if ($null -ne $script:process -and -not $script:process.HasExited) {
+                $script:process.Kill()
+                if (-not $script:process.WaitForExit(2000)) { throw 'Owned staged app did not stop for teardown' }
+            }
+            if ($seedAttempted) {
+                Remove-CloseFixtureCredential $root $runnerTemp $workspace $fixtureProfile $url $recorded
+                Remove-Item -LiteralPath $pending
+                Write-Output 'Verified the exact Windows fixture keyring entry is absent'
+            }
+        } catch {
+            $cleanupFailed = $true
+            Write-Warning 'Exact fixture credential retirement was not confirmed; retaining test-owned metadata on the disposable runner'
+        }
+        try {
+            if (-not $registry.HasExited) {
+                $registry.Kill()
+                if (-not $registry.WaitForExit(2000)) { throw 'Owned fixture registry did not stop for teardown' }
+            }
+        } catch {
+            $cleanupFailed = $true
+            Write-Warning 'The owned fixture registry did not stop during teardown'
+        }
+        if ($cleanupFailed -and -not $proofFailed) {
+            $script:step = 'secure native fixture teardown'
+            throw 'Native fixture teardown did not complete'
+        }
     }
 }
 
