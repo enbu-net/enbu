@@ -136,7 +136,7 @@ tasks:
       # Broken variants of next_keys (one rule dropped each); safety must
       # find every one of them.
       MUTANTS: >-
-        next_keys_noTaint next_keys_keepRoot next_keys_joinShortcut next_keys_selfWrap next_keys_keepPersonKey
+        next_keys_noTaint next_keys_keepRoot next_keys_joinShortcut next_keys_selfWrap next_keys_keepPersonKey next_keys_reuseSeed
     cmds:
       - for: [next_cut, next_authority, next_gc, next_recovery, next_history, next_keys]
         cmd: quint run spec/next/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}

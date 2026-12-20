@@ -73,7 +73,7 @@ Targets per membership change and per scope, with three devices per person
 | 10 | 2 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 2 nodes (≈ 40 KB) | ≈ 0.2 KB | path index (≈ 0.05 KB) + path page + 2 nodes; seats only when its own seat moved | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 2 nodes, roster index + page |
 | 100 | 4 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 4 nodes (≈ 50 KB) | ≈ 0.4 KB | path index (≈ 0.1 KB) + path page + 4 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 4 nodes, roster index + page |
 | 1,000 | 5 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 5 nodes (≈ 60 KB) | ≈ 3.4 KB | path index (≈ 0.8 KB) + path page + 5 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 5 nodes, roster index + page |
-| 10,000 | 7 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 7 nodes (≈ 115 KB) | ≈ 33 KB | path index (≈ 7.5 KB) + path page + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 7 nodes, roster index + page |
+| 10,000 | 7 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 7 nodes (≈ 120 KB) | ≈ 37 KB | path index (≈ 11.5 KB, with the 84 upper node refs) + path page + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 7 nodes, roster index + page |
 
 The three indexes (seat, path and roster) are the only records that grow
 with N: one entry per 64 people, about 50 B each (110 B in the roster

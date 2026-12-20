@@ -132,11 +132,14 @@ nothing older than the current tree, however long it was away. The leaf
 names the person; with the data key the device then reads its own roster
 page through the fences (its rights and names).
 
-To spare round trips, the Anchor also carries a **path index**: one
-reference per subtree of 64 leaves (about 0.8 KB at 1,000 people, 7.5 KB
-at 10,000), each to a page listing that subtree's node references (about
-1 KB). A device reads the index and its page, then asks for its whole
-path in one parallel batch; a change rewrites the index and one page.
+To spare round trips, the Anchor also carries a **path index**: the node
+references of every level above the 64-leaf subtrees (none up to 1,024
+people, 84 at 10,000), then one reference per subtree of 64 leaves, each
+to a page listing that subtree's node references (about 1 KB). The index
+is about 0.8 KB at 1,000 people and 11.5 KB at 10,000. A device reads the
+index and its page, then asks for its whole path in one parallel batch at
+any depth; a change rewrites the index and one page (the upper nodes it
+changes are on its path, which the index is rewritten for anyway).
 The seat, path and roster indexes are the only records that grow with N
 (one entry per 64 people, rewritten whole): performance.md counts them
 and why they stay one level.
@@ -182,6 +185,19 @@ favours larger arities by less than the everyday changes cost them.
 Request counts and round trips do not depend on the arity (path index).
 The 4-ary choice stands.
 
+### Recovery Codes
+
+A Recovery Code is a Root signer, not a person, so it has no leaf. The
+keys-head carries `root` (the newest Root the publisher knew, as
+`keyset.root` did) and `recovery`: the current tree root secret sealed
+(HPKE, the same suite) to each recovery-signer of that Root whose scopes
+include this scope. The required, optional and excluded code keys are
+exactly those of the flat keyset's wraps (protocol.cddl, policy): a code
+key that a Root up to max(the pin, `root`) removed is never sealed to
+again. A refresh writes these seals again with the root, at most a few
+per scope. With the root secret the code opens the data key and, through
+the roster index, every page, like any device.
+
 ## Operations
 
 All operations are done by the scope Authority and published in one
@@ -192,7 +208,7 @@ to every present child's **current** public key; increment `generation`.
 | Change | Roster | Tree |
 | --- | --- | --- |
 | Add a person | write their page | new leaf (new person seed), refresh path(leaf) |
-| Add a device to a person | write their page | re-wrap the person's current seed to the new device; no refresh |
+| Add a device to a person, or resume a suspended one | write their page | new person seed for its active devices, refresh path(leaf); a person that left the tree gets a new leaf. The device opens nothing from before it was added or from while it was paused |
 | Remove or suspend a device, device lost | write their page | new person seed for the remaining devices, refresh path(leaf) |
 | Remove or suspend a person | write their page | delete the leaf, refresh path(old position) |
 | Writer change only | write their page | none |
@@ -208,9 +224,11 @@ Rules that the model checks (next_keys.qnt):
    to the root (Panjwani's repair of LKH).
 2. **Fresh and independent.** Every refreshed node gets a new random
    secret; no secret is derived from another.
-3. **Join refreshes the path.** Adding a person refreshes the path, so the
-   new person cannot open any earlier generation's data key. Old data keys
-   reach a person only through an explicit history grant.
+3. **Join refreshes the path.** Adding a person, adding a device to a
+   person and resuming a suspended device each draw a new person seed and
+   refresh the path, so the device cannot open any earlier generation's
+   data key, nor one from while it was paused. Old data keys reach a
+   device only through an explicit history grant.
 4. **Removal refreshes the path and the person key.** The removed person
    and the removed device can open no secret of the new generation.
 5. **Taint.** A secret made by a device that is no longer trusted is never
@@ -237,7 +255,9 @@ nothing expires by itself, and there is no lease or renewal record.
   seat's pause ID (16 random bytes the Authority draws when it suspends
   the device, kept in the seat until it is resumed, however many Anchors
   follow) and the code's nonce. An admin approves it in the same banner as a
-  join. The device keeps its keys and its local state.
+  join. The device keeps its keys and its local state; the approval draws
+  a new person seed and refreshes the path (Operations), so it opens
+  nothing written while it was paused unless a history grant says so.
 - Removal stays a separate, explicit decision.
 
 Threat model: an abandoned laptop, a discarded disk or an old backup of a

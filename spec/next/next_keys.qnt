@@ -20,7 +20,8 @@
 // (Taskfile spec/next): 0 the specified protocol, 1 no taint rule, 2 the
 // root is not refreshed, 3 a join wraps the parent to the new leaf instead
 // of refreshing the path, 4 a refreshed node is also wrapped to its own
-// previous secret, 5 removing a device keeps the person key.
+// previous secret, 5 removing a device keeps the person key, 6 adding or
+// resuming a device wraps the person's current key to it without a refresh.
 module next_keys_core {
   const MUTANT: int
 
@@ -37,6 +38,8 @@ module next_keys_core {
     distrusted: Set[int],
     roots: List[int],         // root secret per generation
     joined: int -> int,       // person -> generation it joined, or NONE
+    unseen: int -> Set[int],  // ghost: device -> generations it must never open
+    pausedAt: int -> int,     // ghost: device -> generation its suspension made, or NONE
     resumed: bool,            // ghost for the probe
     next: int,
   }
@@ -131,7 +134,7 @@ module next_keys_core {
     s.joined.get(p) == NONE,
     s.slots.get(slot) == NONE,
     val st1 = s.with("slots", s.slots.put(slot, p))
-                .with("status", devicesOf(p).fold(s.status, (m, d) => m.put(d, 1)))
+                .with("status", s.status.put(10 * p + 1, 1))
     val st2 = newLeaf(st1, slot)
     val st3 = if (MUTANT == 3)
       // MLS-style shortcut: hand the new leaf the current parent secret
@@ -139,6 +142,22 @@ module next_keys_core {
          .with("roots", st2.roots.append(st2.node.get(6)))
     else refresh(st2, slot)
     s' = st3.with("joined", st3.joined.put(p, generation(st3)))
+            .with("unseen", st3.unseen.put(10 * p + 1, 0.to(generation(st3) - 1)))
+  }
+
+  // A new device joins its person (an admin approved its enrollment, or a
+  // suspended one comes back): new person key for every active device of
+  // the person, path refreshed, so the device opens nothing from before.
+  pure def admitDevice(st: State, d: int): State =
+    val slot = slotOf(st, personOf(d))
+    val st1 = st.with("status", st.status.put(d, 1))
+    if (MUTANT == 6) st1.with("wraps", st1.wraps.union(Set((st1.leaf.get(slot), -d))))
+    else refresh(newLeaf(st1, slot), slot)
+
+  action addDevice(d: int): bool = all {
+    withRoots(s, MAX_GEN), s.status.get(d) == 0, inTree(s, personOf(d)),
+    val st1 = admitDevice(s, d)
+    s' = st1.with("unseen", st1.unseen.put(d, 0.to(generation(st1) - 1))),
   }
 
   // Remove or suspend devices (lost, removed, or suspended by an admin), all
@@ -147,7 +166,8 @@ module next_keys_core {
   // again once, and the root once, so the Anchor is one generation.
   pure def dropDevices(st: State, ds: Set[int], next_status: int): State =
     val slots = ds.map(d => slotOf(st, personOf(d)))
-    val st1 = st.with("status", ds.fold(st.status, (m, d) => m.put(d, next_status)))
+    val st0 = st.with("status", ds.fold(st.status, (m, d) => m.put(d, next_status)))
+    val st1 = st0.with("pausedAt", ds.fold(st0.pausedAt, (m, d) => m.put(d, if (next_status == 2) generation(st) + 1 else NONE)))
     val st2 = slots.fold(st1, (acc, slot) =>
       if (devicesOf(acc.slots.get(slot)).exists(o => active(acc, o)))
         if (MUTANT == 5) acc else newLeaf(acc, slot)
@@ -177,20 +197,21 @@ module next_keys_core {
     s' = dropDevices(s, ds, 2),
   }
 
-  // An admin approves a suspended device's resume request. If its person
-  // still has a leaf, the person key is wrapped to it again. If the person
-  // left the tree with its last device, it gets a leaf in a free slot and a
-  // fresh person key, and the path is refreshed: the device opens only the
-  // current root, nothing from while it was paused.
+  // An admin approves a suspended device's resume request. Either way the
+  // person gets a new person key and the path is refreshed: if the person
+  // still has a leaf, as for a new device; if it left the tree with its
+  // last device, in a free slot. The device opens only the current root,
+  // nothing from while it was paused.
   action resume(d: int, free: int): bool = all {
     withRoots(s, MAX_GEN), s.status.get(d) == 2,
     val p = personOf(d)
-    val st1 = s.with("status", s.status.put(d, 1)).with("resumed", true)
-    if (inTree(s, p))
-      s' = st1.with("wraps", st1.wraps.union(Set((s.leaf.get(slotOf(s, p)), -d))))
-    else all {
-      s.slots.get(free) == NONE,
-      s' = refresh(newLeaf(st1.with("slots", st1.slots.put(free, p)), free), free),
+    val st0 = s.with("resumed", true)
+    val st1 = if (inTree(s, p)) admitDevice(st0, d)
+      else refresh(newLeaf(st0.with("status", st0.status.put(d, 1)).with("slots", st0.slots.put(free, p)), free), free)
+    all {
+      inTree(s, p) or s.slots.get(free) == NONE,
+      s' = st1.with("unseen", st1.unseen.put(d, st1.unseen.get(d).union(s.pausedAt.get(d).to(generation(st1) - 1))))
+              .with("pausedAt", st1.pausedAt.put(d, NONE)),
     },
   }
 
@@ -221,12 +242,15 @@ module next_keys_core {
     status: DEVICES.mapBy(_ => 0), synced: DEVICES.mapBy(_ => NONE),
     auth: 91, distrusted: Set(), roots: [3],
     joined: PERSONS.mapBy(_ => NONE), resumed: false, next: 4,
+    unseen: DEVICES.mapBy(_ => Set()), pausedAt: DEVICES.mapBy(_ => NONE),
   }
 
   action step = any {
     nondet p = PERSONS.oneOf()
     nondet sl = SLOTS.oneOf()
     addPerson(p, sl),
+    nondet d = DEVICES.oneOf()
+    addDevice(d),
     nondet d = DEVICES.oneOf()
     nondet free = SLOTS.oneOf()
     any { removeDevice(d), resume(d, free), sync(d) },
@@ -247,10 +271,10 @@ module next_keys_core {
     DEVICES.forall(d => (active(s, d) and inTree(s, personOf(d))) or not(knowsDevice(s, d).contains(root(s))))
     and s.distrusted.forall(a => not(knowsAuth(s, a).contains(root(s))))
 
-  // A person never opens a root from before it joined.
+  // A device never opens a root from before it was added or from while
+  // it was suspended (current access aside).
   val noPastForJoiner: bool =
-    PERSONS.forall(p => s.joined.get(p) == NONE or
-      devicesOf(p).forall(d => 0.to(s.joined.get(p) - 1).forall(i => s.roots[i] == root(s) or not(knowsDevice(s, d).contains(s.roots[i])))))
+    DEVICES.forall(d => s.unseen.get(d).forall(i => s.roots[i] == root(s) or not(knowsDevice(s, d).contains(s.roots[i]))))
 
   // No current secret was made by a distrusted Authority device.
   val untainted: bool =
@@ -283,6 +307,7 @@ module next_keys_keepRoot { import next_keys_core(MUTANT = 2).* }
 module next_keys_joinShortcut { import next_keys_core(MUTANT = 3).* }
 module next_keys_selfWrap { import next_keys_core(MUTANT = 4).* }
 module next_keys_keepPersonKey { import next_keys_core(MUTANT = 5).* }
+module next_keys_reuseSeed { import next_keys_core(MUTANT = 6).* }
 
 // Examples of the specified protocol (quint test --main next_keys_test).
 module next_keys_test {
@@ -291,7 +316,7 @@ module next_keys_test {
   // Removing one of a person's two devices: the removed device opens no
   // new secret, the other one still reaches the root.
   run removeDeviceTest =
-    init.then(addPerson(1, 0)).then(addPerson(2, 1)).then(removeDevice(11))
+    init.then(addPerson(1, 0)).then(addDevice(12)).then(addPerson(2, 1)).then(removeDevice(11))
       .expect(safety and not(knowsDevice(s, 11).contains(root(s))) and knowsDevice(s, 12).contains(root(s)))
 
   // A device that missed three generations gets to the root from the
@@ -309,7 +334,7 @@ module next_keys_test {
   // Both of a person's devices are paused, so it leaves the tree; an
   // admin resumes one, which gets a fresh leaf and only the current root.
   run dormantPersonTest =
-    init.then(addPerson(1, 0)).then(addPerson(2, 2)).then(suspend(Set(11, 12, 21, 22)))
+    init.then(addPerson(1, 0)).then(addDevice(12)).then(addPerson(2, 2)).then(addDevice(22)).then(suspend(Set(11, 12, 21, 22)))
       .expect(safety and not(inTree(s, 1)) and not(inTree(s, 2))
         and DEVICES.forall(d => s.status.get(d) != 1))
       .then(resume(11, 1))
@@ -318,8 +343,8 @@ module next_keys_test {
 
   // Several devices suspended together are one Anchor: one generation.
   run batchSuspendTest =
-    init.then(addPerson(1, 0)).then(addPerson(2, 2))
-      .expect(generation(s) == 2).then(suspend(Set(11, 12, 21))).expect(generation(s) == 3)
+    init.then(addPerson(1, 0)).then(addDevice(12)).then(addPerson(2, 2)).then(addDevice(22))
+      .expect(generation(s) == 4).then(suspend(Set(11, 12, 21))).expect(generation(s) == 5)
       .expect(safety and s.status.get(11) == 2 and s.status.get(12) == 2 and not(inTree(s, 1))
         and s.status.get(21) == 2 and s.status.get(22) == 1 and inTree(s, 2))
 
@@ -329,6 +354,17 @@ module next_keys_test {
     init.then(addPerson(1, 0)).then(addPerson(2, 3))
       .expect(generation(s) == 2).then(distrust)
       .expect(safety and generation(s) == 3 and not(knowsAuth(s, 91).contains(root(s))))
+
+  // A device added to an existing person, or resumed after a pause, opens
+  // no root from before (MUTANT 6 fails these).
+  run addDeviceTest =
+    init.then(addPerson(1, 0)).then(addPerson(2, 1)).then(addDevice(12))
+      .expect(safety and not(knowsDevice(s, 12).contains(s.roots[2])) and knowsDevice(s, 12).contains(root(s)))
+
+  run resumeGapTest =
+    init.then(addPerson(1, 0)).then(addDevice(12)).then(suspend(Set(12))).then(addPerson(2, 1)).then(resume(12, 0))
+      .expect(safety and not(knowsDevice(s, 12).contains(s.roots[3])) and not(knowsDevice(s, 12).contains(s.roots[4]))
+        and knowsDevice(s, 12).contains(root(s)))
 
   // A person who joins later cannot open earlier roots.
   run joinTest =
