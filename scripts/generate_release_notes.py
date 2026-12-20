@@ -144,11 +144,12 @@ def render_release_notes(
             (
                 "",
                 "**Switching from the Windows desktop ZIP?** The old in-app updater can't "
-                "install the EXE. Download the Windows desktop EXE for your PC (x64 or "
-                "Arm64) from the table and install it once. For later updates, use Settings > About.",
+                "install the EXE. Close the ZIP app, then download the Windows desktop EXE "
+                "for your PC (x64 or Arm64) from the table and install it once. "
+                "For later updates, use Settings > About.",
                 "",
                 "**Windows デスクトップの ZIP 版から切り替える場合:** アプリ内更新では切り替えられません。"
-                "上の表から PC に合うデスクトップ用 EXE（x64 または Arm64）をダウンロードし、"
+                "ZIP 版のアプリを終了してから、上の表で PC に合うデスクトップ用 EXE（x64 または Arm64）をダウンロードし、"
                 "一度だけインストールしてください。以降の更新は［設定］>［情報］から行えます。",
             )
         )
