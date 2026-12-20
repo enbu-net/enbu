@@ -99,13 +99,21 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 	// An earlier uninstall's moved app has stopped running by now.
 	removeMovedAway(tempDir)
 	removeMovedAway(parent(l.Dir))
+	moved := ""
 	if l.Holds(self) {
-		if err := moveAway(self, tempDir, parent(l.Dir)); err != nil {
+		var err error
+		if moved, err = moveAway(self, tempDir, parent(l.Dir)); err != nil {
 			return fmt.Errorf("moving the running app away: %w", err)
 		}
 	}
-	// Anything left behind keeps the entry, so Settings > Apps can retry.
+	// Anything left behind keeps the entry, and the app goes back where the
+	// entry points, so Settings > Apps can retry.
 	if errs := removeFiles(l); len(errs) > 0 {
+		if moved != "" {
+			if err := os.Rename(moved, l.Executable); err != nil {
+				errs = append(errs, fmt.Errorf("moving the app back: %w", err))
+			}
+		}
 		return errors.Join(errs...)
 	}
 	if _, err := os.Lstat(l.Executable); err == nil {
@@ -130,12 +138,12 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 const movedAwayPattern = ".enbu-uninstall-*"
 
 // moveAway moves the running executable into a new directory under the
-// first of dirs it can: a rename cannot cross volumes. Windows cleans the
-// temporary folder only when Storage Sense or Disk Cleanup runs, so the next
-// install or uninstall removes it (see removeMovedAway); it cannot be
-// deleted while it runs, and scheduling the delete for the next restart
-// needs an administrator.
-func moveAway(self string, dirs ...string) error {
+// first of dirs it can, and returns its new path: a rename cannot cross
+// volumes. Windows cleans the temporary folder only when Storage Sense or
+// Disk Cleanup runs, so the next install or uninstall removes it (see
+// removeMovedAway); it cannot be deleted while it runs, and scheduling the
+// delete for the next restart needs an administrator.
+func moveAway(self string, dirs ...string) (string, error) {
 	var errs []error
 	for _, parent := range dirs {
 		dir, err := os.MkdirTemp(parent, strings.TrimSuffix(movedAwayPattern, "*"))
@@ -143,14 +151,15 @@ func moveAway(self string, dirs ...string) error {
 			errs = append(errs, err)
 			continue
 		}
-		if err := os.Rename(self, filepath.Join(dir, ExecutableName)); err != nil {
+		moved := filepath.Join(dir, ExecutableName)
+		if err := os.Rename(self, moved); err != nil {
 			_ = os.Remove(dir)
 			errs = append(errs, err)
 			continue
 		}
-		return nil
+		return moved, nil
 	}
-	return errors.Join(errs...)
+	return "", errors.Join(errs...)
 }
 
 // removeMovedAway deletes the apps earlier uninstalls moved under dir. One

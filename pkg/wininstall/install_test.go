@@ -337,6 +337,25 @@ func TestUninstallKeepsTheEntryWhileLeftoversStay(t *testing.T) {
 	}
 }
 
+func TestFailedUninstallOfTheRunningAppPutsItBack(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(l.Executable+".old", "busy"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(sys, l, l.Executable, t.TempDir()); err == nil {
+		t.Fatal("Uninstall succeeded with files left behind")
+	}
+	// The entry's uninstall command must still find the app to retry.
+	if got := readFile(t, l.Executable); got != "app" || !sys.hasEntry {
+		t.Fatalf("app = %q, entry %v; want both kept for a retry", got, sys.hasEntry)
+	}
+}
+
 func TestInstallIntoTheSameDirectoryByAnotherPathKeepsTheApp(t *testing.T) {
 	t.Parallel()
 	l := testLayout(t)
@@ -412,12 +431,13 @@ func TestMoveAwayFallsBackToTheNextDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	beside := t.TempDir()
-	if err := moveAway(self, filepath.Join(t.TempDir(), "missing"), beside); err != nil {
+	to, err := moveAway(self, filepath.Join(t.TempDir(), "missing"), beside)
+	if err != nil {
 		t.Fatal(err)
 	}
 	moved, err := filepath.Glob(filepath.Join(beside, movedAwayPattern, ExecutableName))
-	if err != nil || len(moved) != 1 {
-		t.Fatalf("moved = %v, %v", moved, err)
+	if err != nil || len(moved) != 1 || moved[0] != to {
+		t.Fatalf("moved = %v (reported %q), %v", moved, to, err)
 	}
 }
 
