@@ -266,9 +266,12 @@ func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool
     throw Failure("\(stage): no writable native selection; AX actions \(offered.joined(separator: ","))")
 }
 
-func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) throws {
-    try press(element(ax, [kAXButtonRole], labels), "open native folder picker")
-    var openPanel = try wait("native folder picker") { panel(ax) }
+func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, stage: String) throws {
+    let chooser = try wait("\(stage): app-owned folder-picker control") {
+        find(ax) { ownerPID($0) == pid && matches($0, [kAXButtonRole], labels) }
+    }
+    try press(chooser, "\(stage): open native folder picker")
+    var openPanel = try wait("\(stage): native folder picker") { panel(ax) }
     if let path {
         let fixture = path.lastPathComponent
         var downloadsSelected = false
@@ -339,7 +342,7 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
         guard ownerPID(cancel) == pid else { throw Failure("cancel control belongs to another app") }
         try press(cancel, "cancel native folder picker")
     }
-    _ = try wait("native folder picker dismissed") { panel(ax) == nil ? true : nil }
+    _ = try wait("\(stage): native folder picker dismissed") { panel(ax) == nil ? true : nil }
 }
 
 
@@ -603,16 +606,13 @@ func run(_ bundle: URL) throws {
         }
     }
 
-    try choose(ax, app.processIdentifier, ["Open folder…"], folders[0])
+    try choose(ax, app.processIdentifier, ["Open folder…"], folders[0], stage: "initial workspace")
     let initial = try checkedConfig(config, folders[0])
     _ = try wait("setup visible for initial folder") { heading(ax, "Set up enbu") ? true : nil }
     try resize(ax)
     try press(element(ax, [NSAccessibility.Role.link.rawValue], ["Settings"]), "open compact settings")
     _ = try wait("Settings route") { heading(ax, "Settings") ? true : nil }
-    let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
-    output("Native Settings: live compact Font size changed to \(editedFontSize)")
-
-    try choose(ax, app.processIdentifier, ["Open folder…"], nil)
+    try choose(ax, app.processIdentifier, ["Open folder…"], nil, stage: "cancel from Settings")
     // Wait for a complete frontend↔native picker cycle, not just dismissal.
     _ = try wait("picker action complete after cancel") {
         find(ax) {
@@ -624,16 +624,28 @@ func run(_ bundle: URL) throws {
         throw Failure("cancel changed Settings or the persisted selection")
     }
 
-    try choose(ax, app.processIdentifier, ["Open folder…"], folders[2])
+    try choose(ax, app.processIdentifier, ["Open folder…"], folders[2], stage: "malformed workspace")
     _ = try element(ax, [kAXStaticTextRole], ["An unexpected error occurred.", "The input is invalid."])
     guard heading(ax, "Settings"), try Data(contentsOf: config) == initial,
           try Data(contentsOf: descriptor) == malformed else {
         throw Failure("invalid workspace changed Settings, selection, or descriptor")
     }
 
-    try choose(ax, app.processIdentifier, ["Open folder…"], folders[1])
+    try choose(ax, app.processIdentifier, ["Open folder…"], folders[1], stage: "switch to workspace B")
     let saved = try checkedConfig(config, folders[1])
     _ = try wait("successful switch closed Settings") { heading(ax, "Set up enbu") ? true : nil }
+
+    // Finish the initial picker checks before sending the native preference input.
+    let compactSettings = try wait("compact Settings link before editing Font size") {
+        find(ax) {
+            ownerPID($0) == app.processIdentifier &&
+                matches($0, [NSAccessibility.Role.link.rawValue], ["Settings"])
+        }
+    }
+    try press(compactSettings, "reopen compact Settings for the preference edit")
+    _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
+    let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
+    output("Native Settings: live compact Font size changed to \(editedFontSize)")
     stop(app)
 
     let restarted = try launch()
@@ -645,7 +657,7 @@ func run(_ bundle: URL) throws {
     }
     guard try Data(contentsOf: config) == saved else { throw Failure("restart changed the saved selection") }
     try checkedCurrentWorkspace(newAX, folders[1], folders[0])
-    try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0])
+    try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0], stage: "switch back after restart")
     _ = try checkedConfig(config, folders[0])
     try checkedCurrentWorkspace(newAX, folders[0], folders[1])
     print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
