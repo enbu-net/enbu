@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/selfupdate"
 )
 
 // fakeSystem records what an installation writes to the registry and the
@@ -153,6 +155,30 @@ func TestRefresh(t *testing.T) {
 	}
 	if v, _ := sys.EntryVersion(); v != "1.1.0" {
 		t.Fatalf("an older copy rewrote the entry to %q", v)
+	}
+}
+
+func TestRefreshLeavesTheEntryToAnInstallInProgress(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	// Setup or an update holds the lock while it replaces the app.
+	lock, err := selfupdate.LockInstallation(l.Executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed := Refresh(sys, l, "v1.1.0")
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed == nil {
+		t.Fatal("Refresh wrote the entry while an install held the lock")
+	}
+	if v, _ := sys.EntryVersion(); v != "1.0.0" {
+		t.Fatalf("entry = %q, want it left to the install", v)
 	}
 }
 

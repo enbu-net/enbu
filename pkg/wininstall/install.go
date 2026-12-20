@@ -70,8 +70,19 @@ func Install(sys System, l Layout, src io.Reader, version, tempDir string) error
 // Settings > Apps shows the version that runs. Without an entry the app was
 // not installed by the installer, and nothing changes. Updates only move
 // forward, so an entry at this version or a newer one stays: an older copy
-// still starting while setup installs a newer one cannot take it back.
+// still starting while setup installs a newer one cannot take it back. The
+// check and the write happen under the installation lock, so no install or
+// update replaces the app in between; while one holds it, Refresh fails and
+// leaves the entry to that install.
 func Refresh(sys System, l Layout, version string) error {
+	if _, ok := sys.EntryVersion(); !ok {
+		return nil
+	}
+	lock, err := selfupdate.LockInstallation(l.Executable)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	current, ok := sys.EntryVersion()
 	if !ok {
 		return nil

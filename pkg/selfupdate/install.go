@@ -105,6 +105,17 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	return os.Rename(next, target)
 }
 
+// LockInstallation takes, without waiting, the lock that installing or
+// updating the executable at target holds, so a caller can change what
+// records the installation without an update or install in between.
+func LockInstallation(target string) (io.Closer, error) {
+	_, lock, err := lockTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	return lock, nil
+}
+
 func lockTarget(target string) (string, *fsutil.Lock, error) {
 	// Resolve the parent so an alias to the install directory uses the same
 	// lock. The target itself can be absent halfway through a Windows update.
