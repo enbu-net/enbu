@@ -187,6 +187,18 @@ public static class EnbuDesktopSmoke {
     static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")]
     static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    // PressDialogButton clicks the message box button with this control ID
+    // (IDOK 1, IDYES 6) the way the button itself reports a click.
+    public static bool PressDialogButton(IntPtr dialog, int id) {
+        IntPtr button = GetDlgItem(dialog, id);
+        if (button == IntPtr.Zero || !IsWindowVisible(button))
+            return false;
+        const uint command = 0x0111; // WM_COMMAND, BN_CLICKED in the high word
+        return PostMessage(dialog, command, (IntPtr)id, button);
+    }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, EntryPoint = "SendMessageTimeoutW")]
     static extern IntPtr WriteWindowText(IntPtr window, uint message, UIntPtr max, string text,
         uint flags, uint timeout, out UIntPtr result);
@@ -1246,15 +1258,18 @@ $protocolCommand = 'HKCU:\Software\Classes\enbu\shell\open\command'
 # The English dialog title in desktop/wails/setup_text.go.
 $uninstallTitle = 'Uninstall enbu'
 
-function Press-DialogButton($title, $name) {
-    # Win32 message box buttons take UIA Invoke; no pointer is needed.
-    $button = Wait-For "$name in the $title dialog" {
-        $dialog = Window $title
-        if ($null -ne $dialog) {
-            Find-Control $dialog $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Button)
+function Press-DialogButton($title, $name, $id) {
+    # Message box buttons are found by control ID, not by their localized
+    # caption, and clicked with the WM_COMMAND they send; UIA did not find
+    # them on the runner.
+    Wait-For "$name in the $title dialog" {
+        foreach ($window in [EnbuDesktopSmoke]::WindowsFor($script:process.Id)) {
+            if ($window.Visible -and $window.Title -ceq $title -and
+                [EnbuDesktopSmoke]::PressDialogButton($window.Handle, $id)) {
+                return $true
+            }
         }
-    }
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    } | Out-Null
 }
 
 function Wait-Exit($process, $description, $seconds = 30) {
@@ -1316,8 +1331,8 @@ function Invoke-InstallProof {
     $script:step = 'uninstall'
     $uninstaller = Start-Process -FilePath $installedExe -ArgumentList '--uninstall' -WorkingDirectory $root -PassThru
     $script:process = $uninstaller
-    Press-DialogButton $uninstallTitle 'Yes'
-    Press-DialogButton $uninstallTitle 'OK'
+    Press-DialogButton $uninstallTitle 'Yes' 6
+    Press-DialogButton $uninstallTitle 'OK' 1
     Wait-Exit $uninstaller 'uninstaller'
     Assert-Uninstalled
     if (Test-Path -LiteralPath $protocolCommand) { throw 'The enbu:// handler remains' }
