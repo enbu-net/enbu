@@ -556,7 +556,7 @@ func run(_ bundle: URL) throws {
         }
         print("Native relaunch: duplicate child exited 0 without an observed window")
 
-        let logs = root.appendingPathComponent("Library/Caches/enbu")
+        let logs = root.appendingPathComponent("Library/Logs/enbu")
         _ = try wait("original app receives second-launch event") { () -> Bool? in
             guard let names = try? fm.contentsOfDirectory(atPath: logs.path),
                   let own = names.first(where: { $0.hasSuffix("-\(pid).log") }),
