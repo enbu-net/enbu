@@ -371,10 +371,11 @@ jobs:
               ENBU_PERF_BUDGET: ${{ github.event_name == 'schedule' && '1m' || '15s' }}
               ENBU_PERF_REPORT: ${{ github.step_summary }}
             run: task perf/test
-          - name: Keep everyday operations flat over ${{ github.event_name == 'schedule' && '60' || '12' }} admissions
+          - name: Diagnose the 60-admission request count
             env:
               CGO_ENABLED: '0'
-              ENBU_PERF_CHANGES: ${{ github.event_name == 'schedule' && '60' || '12' }}
+              ENBU_PERF_CHANGES: '60'
+              ENBU_PERF_TRACE: '1'
               ENBU_PERF_REPORT: ${{ github.step_summary }}
             run: task perf/growth
 
