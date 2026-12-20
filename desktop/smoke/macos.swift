@@ -423,13 +423,15 @@ func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
 
 func fontSizeFromSettingsDocument(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
     struct SettingsFont: Decodable { let fontSize: Int }
-    let openJSON = try wait("owned Open as JSON button") {
-        find(ax, owner: pid) { matches($0, [kAXButtonRole], ["Open as JSON"]) }
+    let openJSON = try wait("owned Open as JSON control") {
+        find(ax) { node in
+            ownerPID(node) == pid && matches(node, [kAXButtonRole, kAXCheckBoxRole, "AXToggleButton"], ["Open as JSON"])
+        }
     }
     try press(openJSON, "open Settings JSON from the native Settings view")
     return try wait("Font size in the visible Settings document") {
-        guard let editor = find(ax, owner: pid, {
-            text($0, [kAXRoleAttribute]).contains(kAXTextAreaRole)
+        guard let editor = find(ax, { node in
+            ownerPID(node) == pid && text(node, [kAXRoleAttribute]).contains(kAXTextAreaRole)
         }), let value = attr(editor, kAXValueAttribute) as? String else { return nil }
         return (try? JSONDecoder().decode(SettingsFont.self, from: Data(value.utf8)))?.fontSize
     }
