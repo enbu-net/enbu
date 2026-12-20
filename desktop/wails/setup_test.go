@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/enbu-net/enbu/pkg/wininstall"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -166,6 +170,22 @@ func TestIsSetup(t *testing.T) {
 	}
 	if isSetup("v1.2.0-3-gabc", layout, download) || isSetup("", layout, download) {
 		t.Error("a development build runs as the setup program")
+	}
+}
+
+func TestFrontendHandlerServesTheSetupRoute(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>app")}}
+	handler := frontendHandler(application.AssetFileServerFS(files))
+	for path, want := range map[string]int{setupRoute: http.StatusOK, "/": http.StatusOK, "/missing.js": http.StatusNotFound} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		if rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+		}
+		if want == http.StatusOK && !strings.Contains(rec.Body.String(), "app") {
+			t.Errorf("GET %s did not serve index.html", path)
+		}
 	}
 }
 

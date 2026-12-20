@@ -77,7 +77,7 @@ func TestInstallLinuxReplacesTheBinary(t *testing.T) {
 	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
 		t.Errorf("target is not executable: %v %v", info, err)
 	}
-	if paths := stagingPaths(target); len(paths) != 0 {
+	if paths := StagingPaths(target); len(paths) != 0 {
 		t.Fatalf("staging still exists: %v", paths)
 	}
 }
@@ -98,7 +98,7 @@ func TestInstallKeepsTheAppWhenTheArchiveLacksTheBinary(t *testing.T) {
 	if got := readFile(t, target); got != "old" {
 		t.Errorf("target = %q, want old", got)
 	}
-	if paths := stagingPaths(target); len(paths) != 0 {
+	if paths := StagingPaths(target); len(paths) != 0 {
 		t.Fatalf("staging still exists: %v", paths)
 	}
 }

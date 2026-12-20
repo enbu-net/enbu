@@ -19,11 +19,14 @@ const (
 	// UninstallFlag makes the installed app uninstall itself; the entry
 	// under Settings > Apps runs it.
 	UninstallFlag = "--uninstall"
-	dirName       = "enbu"
-	shortcutName  = "enbu.lnk"
-	displayName   = "enbu"
-	publisher     = "enbu"
-	aboutURL      = "https://enbu.net"
+	// ReplaceFlag starts the newly installed app; a copy still running hands
+	// its window over to it by restarting.
+	ReplaceFlag  = "--replace-running"
+	dirName      = "enbu"
+	shortcutName = "enbu.lnk"
+	displayName  = "enbu"
+	publisher    = "enbu"
+	aboutURL     = "https://enbu.net"
 )
 
 // Layout is where an installation lives. Paths are Windows paths, joined

@@ -32,7 +32,7 @@ sudo apt install ./enbu-desktop_vX.Y.Z_linux_amd64.deb  # Desktop app (GTK 4, We
 On Windows, download `enbu-desktop_vX.Y.Z_windows_amd64.exe` (or `_arm64`) from Releases,
 run it and press Install: it installs itself for the current user only, without an
 administrator, opens, and appears in the Start menu and under Settings > Apps, where it
-uninstalls. The installed app keeps itself up to date.
+uninstalls. Settings > About in the app checks for and installs updates.
 
 Check a download before installing it: every release asset is signed and attested by the
 release workflow, and every asset can be rebuilt bit for bit from the tag (a `.dmg` by

@@ -38,6 +38,7 @@ type System interface {
 // another directory is removed once the new one is in place.
 func Install(sys System, l Layout, src io.Reader, version, tempDir string) error {
 	removeMovedAway(tempDir)
+	removeMovedAway(parent(l.Dir))
 	previous, moved := sys.InstallLocation()
 	moved = moved && previous != "" && !strings.EqualFold(clean(previous), clean(l.Dir))
 	if err := os.MkdirAll(l.Dir, 0o755); err != nil { //nolint:gosec // the app directory is the user's own and must be listable.
@@ -50,11 +51,13 @@ func Install(sys System, l Layout, src io.Reader, version, tempDir string) error
 	if err != nil {
 		return err
 	}
-	if err := sys.CreateShortcut(l.Shortcut, l.Executable, l.Dir); err != nil {
-		return fmt.Errorf("creating the Start menu shortcut: %w", err)
-	}
+	// The entry first: it records the copy now in place, and uninstalls it
+	// even if the shortcut fails.
 	if err := sys.WriteEntry(Entry(l, version, info.Size())); err != nil {
 		return fmt.Errorf("registering the app with Windows: %w", err)
+	}
+	if err := sys.CreateShortcut(l.Shortcut, l.Executable, l.Dir); err != nil {
+		return fmt.Errorf("creating the Start menu shortcut: %w", err)
 	}
 	if moved {
 		// The old copy may still run; what cannot go now stays.
@@ -79,12 +82,26 @@ func Refresh(sys System, l Layout, version string) error {
 
 // Uninstall removes what Install created and the enbu:// handler the
 // installed app registered. self is the running executable: when it is the
-// installed app, it first moves into a new directory under tempDir, since
-// Windows cannot delete a running program but can move it. The user's data
+// installed app, it first moves into a new directory under tempDir (or,
+// when tempDir is on another volume, beside the installation directory),
+// since Windows cannot delete a running program but can move it. The
+// uninstall entry, shortcut and handler go only once the app is gone, so a
+// failed uninstall can be retried from Settings > Apps. The user's data
 // (identities, workspaces, settings) lives elsewhere and stays, and so does
 // any file in the installation directory that enbu did not write.
 func Uninstall(sys System, l Layout, self, tempDir string) error {
-	var errs []error
+	// An earlier uninstall's moved app has stopped running by now.
+	removeMovedAway(tempDir)
+	removeMovedAway(parent(l.Dir))
+	if l.Holds(self) {
+		if err := moveAway(self, tempDir, parent(l.Dir)); err != nil {
+			return fmt.Errorf("moving the running app away: %w", err)
+		}
+	}
+	errs := removeFiles(l)
+	if _, err := os.Lstat(l.Executable); err == nil {
+		return errors.Join(append(errs, errors.New("the app is still in place"))...)
+	}
 	if err := sys.DeleteEntry(); err != nil {
 		errs = append(errs, fmt.Errorf("removing the uninstall entry: %w", err))
 	}
@@ -96,47 +113,55 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 			errs = append(errs, fmt.Errorf("removing the enbu:// handler: %w", err))
 		}
 	}
-	// An earlier uninstall's moved app has stopped running by now.
-	removeMovedAway(tempDir)
-	if l.Holds(self) {
-		if err := moveAway(self, tempDir); err != nil {
-			errs = append(errs, fmt.Errorf("moving the running app away: %w", err))
-		}
-	}
-	errs = append(errs, removeFiles(l)...)
 	return errors.Join(errs...)
 }
 
 // movedAwayPattern matches the directories moveAway creates.
-const movedAwayPattern = "enbu-uninstall-*"
+const movedAwayPattern = ".enbu-uninstall-*"
 
-// moveAway moves the running executable into a new directory under tempDir.
-// Windows cleans the temporary folder only when Storage Sense or Disk
-// Cleanup runs, so the next install or uninstall removes it (see
-// removeMovedAway); it cannot be deleted while it runs, and scheduling the
-// delete for the next restart needs an administrator.
-func moveAway(self, tempDir string) error {
-	dir, err := os.MkdirTemp(tempDir, strings.TrimSuffix(movedAwayPattern, "*"))
-	if err != nil {
-		return err
+// moveAway moves the running executable into a new directory under the
+// first of dirs it can: a rename cannot cross volumes. Windows cleans the
+// temporary folder only when Storage Sense or Disk Cleanup runs, so the next
+// install or uninstall removes it (see removeMovedAway); it cannot be
+// deleted while it runs, and scheduling the delete for the next restart
+// needs an administrator.
+func moveAway(self string, dirs ...string) error {
+	var errs []error
+	for _, parent := range dirs {
+		dir, err := os.MkdirTemp(parent, strings.TrimSuffix(movedAwayPattern, "*"))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := os.Rename(self, filepath.Join(dir, ExecutableName)); err != nil {
+			_ = os.Remove(dir)
+			errs = append(errs, err)
+			continue
+		}
+		return nil
 	}
-	if err := os.Rename(self, filepath.Join(dir, ExecutableName)); err != nil {
-		_ = os.Remove(dir)
-		return err
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
-// removeMovedAway deletes the apps earlier uninstalls moved under tempDir.
-// One still running stays until a later run.
-func removeMovedAway(tempDir string) {
-	dirs, err := filepath.Glob(filepath.Join(tempDir, movedAwayPattern))
+// removeMovedAway deletes the apps earlier uninstalls moved under dir. One
+// still running stays until a later run.
+func removeMovedAway(dir string) {
+	dirs, err := filepath.Glob(filepath.Join(dir, movedAwayPattern))
 	if err != nil {
 		return
 	}
-	for _, dir := range dirs {
-		_ = os.RemoveAll(dir)
+	for _, moved := range dirs {
+		_ = os.RemoveAll(moved)
 	}
+}
+
+// parent is the directory holding dir; a drive's root keeps its backslash.
+func parent(dir string) string {
+	up := dir[:max(strings.LastIndexAny(dir, `\/`), 0)]
+	if strings.HasSuffix(up, ":") {
+		up += `\`
+	}
+	return up
 }
 
 // removeFiles deletes what enbu writes into the installation directory: the
@@ -149,18 +174,9 @@ func removeFiles(l Layout) []error {
 			errs = append(errs, err)
 		}
 	}
-	entries, err := os.ReadDir(l.Dir)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
+	for _, staging := range selfupdate.StagingPaths(l.Executable) {
+		if err := os.RemoveAll(staging); err != nil {
 			errs = append(errs, err)
-		}
-		return errs
-	}
-	for _, entry := range entries {
-		if entry.IsDir() && isStaging(entry.Name()) {
-			if err := os.RemoveAll(filepath.Join(l.Dir, entry.Name())); err != nil {
-				errs = append(errs, err)
-			}
 		}
 	}
 	if len(errs) == 0 {
@@ -168,11 +184,6 @@ func removeFiles(l Layout) []error {
 		_ = os.Remove(l.Dir)
 	}
 	return errs
-}
-
-// isStaging matches the directories selfupdate stages an update in.
-func isStaging(name string) bool {
-	return strings.HasPrefix(name, "."+ExecutableName+".update-") && strings.HasSuffix(name, "-stage")
 }
 
 func removeIfExists(path string) error {

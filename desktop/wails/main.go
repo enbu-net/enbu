@@ -262,9 +262,11 @@ func appWindow() application.WebviewWindowOptions {
 }
 
 // appOptions configures the app around core. A second launch brings
-// *mainWindow forward once it exists; shutting down calls cancel. The setup
-// program takes no single-instance lock, so it never hands itself to a
-// running app.
+// *mainWindow forward once it exists, or, when the setup program just
+// replaced the app, restarts into the new copy; shutting down calls cancel.
+// The setup program takes its own single-instance lock instead of the
+// app's, so it never hands itself to a running app and two never install
+// at once.
 func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **application.WebviewWindow, setup bool) application.Options {
 	options := application.Options{
 		Name:        appName,
@@ -276,10 +278,14 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		},
 		MarshalError: marshalError,
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(web.FrontendFS()),
+			Handler: frontendHandler(application.AssetFileServerFS(web.FrontendFS())),
 		},
 		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(os.Getenv), config.DefaultDataDir(os.Getenv), func(data application.SecondInstanceData) {
 			slog.Info("second instance launch", "args", data.Args, "cwd", data.WorkingDir)
+			if replaceRequested(data.Args) {
+				makeWay(application.Get().Quit)
+				return
+			}
 			if *mainWindow != nil {
 				activate(*mainWindow)
 			}
@@ -299,7 +305,8 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		},
 	}
 	if setup {
-		options.SingleInstance = nil
+		// One setup program at a time, apart from the app's own lock.
+		options.SingleInstance = &application.SingleInstanceOptions{UniqueID: desktopID + setupInstanceSuffix}
 	}
 	return options
 }

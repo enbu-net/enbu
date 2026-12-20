@@ -14,3 +14,7 @@ func refreshInstallation(string) {}
 func uninstallRequested([]string) bool { return false }
 
 func uninstall() int { return 0 }
+
+func replaceRequested([]string) bool { return false }
+
+func makeWay(func()) {}

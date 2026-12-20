@@ -136,7 +136,9 @@ func prepareStaging(target string) (string, error) {
 	return os.MkdirTemp(filepath.Dir(target), stagingPrefix(target)+"*-stage")
 }
 
-func stagingPaths(target string) []string {
+// StagingPaths lists the directories beside target where updates were
+// staged and abandoned.
+func StagingPaths(target string) []string {
 	dir := filepath.Dir(target)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -157,7 +159,7 @@ func stagingPaths(target string) []string {
 }
 
 func cleanStaging(target string) {
-	for _, staging := range stagingPaths(target) {
+	for _, staging := range StagingPaths(target) {
 		_ = os.RemoveAll(staging)
 	}
 }
@@ -166,7 +168,7 @@ func cleanStaging(target string) {
 // running. The installation lock also protects an update currently staging.
 func CleanUp(target string) {
 	_, oldErr := os.Lstat(target + ".old")
-	if os.IsNotExist(oldErr) && len(stagingPaths(target)) == 0 {
+	if os.IsNotExist(oldErr) && len(StagingPaths(target)) == 0 {
 		return
 	}
 	target, lock, err := lockTarget(target)

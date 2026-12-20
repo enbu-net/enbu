@@ -178,7 +178,7 @@ func TestUninstallRunningApp(t *testing.T) {
 	if sys.hasEntry || !sys.deletedProt {
 		t.Fatalf("entry %v, protocol deleted %v", sys.hasEntry, sys.deletedProt)
 	}
-	moved, err := filepath.Glob(filepath.Join(temp, "enbu-uninstall-*", ExecutableName))
+	moved, err := filepath.Glob(filepath.Join(temp, ".enbu-uninstall-*", ExecutableName))
 	if err != nil || len(moved) != 1 {
 		t.Fatalf("the running app was not moved to the temporary directory: %v %v", moved, err)
 	}
@@ -265,7 +265,7 @@ func TestInstallElsewhereRemovesTheOldCopy(t *testing.T) {
 func TestInstallRemovesAppsEarlierUninstallsMovedAway(t *testing.T) {
 	t.Parallel()
 	temp := t.TempDir()
-	left := filepath.Join(temp, "enbu-uninstall-1", ExecutableName)
+	left := filepath.Join(temp, ".enbu-uninstall-1", ExecutableName)
 	other := filepath.Join(temp, "other", "keep.txt")
 	for _, name := range []string{left, other} {
 		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
@@ -283,5 +283,80 @@ func TestInstallRemovesAppsEarlierUninstallsMovedAway(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Fatalf("an unrelated temporary file went: %v", err)
+	}
+}
+
+func TestUninstallKeepsTheEntryWhileTheAppStays(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	// A path Remove cannot delete stands in for a program Windows keeps.
+	if err := os.Remove(l.Executable); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(l.Executable, "busy"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(sys, l, "", t.TempDir()); err == nil {
+		t.Fatal("Uninstall succeeded with the app still in place")
+	}
+	if !sys.hasEntry {
+		t.Fatal("the entry went, so Settings > Apps cannot retry")
+	}
+	if _, err := os.Stat(l.Shortcut); err != nil {
+		t.Fatalf("the shortcut went before the app: %v", err)
+	}
+}
+
+func TestUninstallKeepsDirectoriesSelfupdateDidNotStage(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(l.Dir, ".enbu-desktop.exe.update-backup-stage")
+	staged := filepath.Join(l.Dir, ".enbu-desktop.exe.update-42-stage")
+	for _, dir := range []string{kept, staged} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Uninstall(sys, l, "", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("a directory enbu did not write went: %v", err)
+	}
+	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("abandoned staging remains: %v", err)
+	}
+}
+
+func TestMoveAwayFallsBackToTheNextDirectory(t *testing.T) {
+	t.Parallel()
+	self := filepath.Join(t.TempDir(), ExecutableName)
+	if err := os.WriteFile(self, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	beside := t.TempDir()
+	if err := moveAway(self, filepath.Join(t.TempDir(), "missing"), beside); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := filepath.Glob(filepath.Join(beside, movedAwayPattern, ExecutableName))
+	if err != nil || len(moved) != 1 {
+		t.Fatalf("moved = %v, %v", moved, err)
+	}
+}
+
+func TestParent(t *testing.T) {
+	t.Parallel()
+	for dir, want := range map[string]string{`C:\L\enbu`: `C:\L`, `D:\enbu`: `D:\`, "/tmp/a/enbu": "/tmp/a"} {
+		if got := parent(dir); got != want {
+			t.Errorf("parent(%q) = %q, want %q", dir, got, want)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 
 	"sync"
@@ -15,6 +16,22 @@ import (
 
 // setupRoute is the frontend screen of the setup program.
 const setupRoute = "/setup"
+
+// setupInstanceSuffix names the setup program's single-instance lock.
+const setupInstanceSuffix = ".setup"
+
+// frontendHandler serves the embedded frontend. The setup route exists only
+// in the frontend's router, so it gets index.html, which routes it; the
+// file server alone answers 404.
+func frontendHandler(files http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == setupRoute {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/"
+		}
+		files.ServeHTTP(w, r)
+	})
+}
 
 // isSetup reports whether this binary runs as the setup program: a release
 // download that is not the installed copy. On Windows the release asset is

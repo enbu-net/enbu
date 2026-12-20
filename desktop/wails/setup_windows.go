@@ -61,7 +61,7 @@ func newInstaller(version string, quit func()) desktop.AppInstaller {
 		self:    self,
 		version: version,
 		tempDir: os.TempDir(),
-		launch:  selfupdate.Relaunch,
+		launch:  launchInstalled,
 		quit:    quit,
 	}
 }
@@ -80,6 +80,33 @@ func refreshInstallation(version string) {
 	if err := wininstall.Refresh(wininstall.Windows{}, layout, version); err != nil {
 		slog.Warn("updating the uninstall entry", logKeyError, err)
 	}
+}
+
+// launchInstalled starts the installed app after the setup program exits,
+// asking a copy that still runs to make way for it.
+func launchInstalled(executable string) error {
+	return selfupdate.Relaunch(executable, wininstall.ReplaceFlag)
+}
+
+// replaceRequested reports whether a second launch came from the setup
+// program, which just replaced the app on disk.
+func replaceRequested(args []string) bool {
+	return slices.Contains(args, wininstall.ReplaceFlag)
+}
+
+// makeWay restarts the running app as the one now installed, as an update
+// does; quit asks before discarding an open edit.
+func makeWay(quit func()) {
+	layout, err := installation()
+	if err != nil {
+		slog.Warn("no installation to restart into", logKeyError, err)
+		return
+	}
+	if err := selfupdate.Relaunch(layout.Executable); err != nil {
+		slog.Warn("restarting into the installed app", logKeyError, err)
+		return
+	}
+	quit()
 }
 
 // uninstallRequested reports whether Settings > Apps started the app to

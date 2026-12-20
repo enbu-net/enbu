@@ -31,7 +31,9 @@ export function SetupScreen() {
         </styled.h1>
       </VStack>
       <styled.main display="flex" flexDirection="column" gap="4">
-        {setup.error && <ErrorAlert error={setup.error} onDismiss={setup.dismissError} />}
+        <div role="alert">
+          {setup.error && <ErrorAlert error={setup.error} onDismiss={setup.dismissError} />}
+        </div>
         {setup.status ? (
           <SetupBody
             status={setup.status}
@@ -63,12 +65,18 @@ type BodyProps = {
 function SetupBody({ status, phase, onInstall, onOpen, onChangeDirectory }: BodyProps) {
   if (phase === "installed" || phase === "launching") {
     return (
-      <Button size="lg" loading={phase === "launching"} onClick={onOpen}>
+      <Button
+        size="lg"
+        loading={phase === "launching"}
+        loadingText={m.setup_open()}
+        onClick={onOpen}
+      >
         {m.setup_open()}
       </Button>
     );
   }
   const installing = phase === "installing";
+  const label = buttons[setupAction(status)]();
   return (
     <>
       <Flex
@@ -92,9 +100,9 @@ function SetupBody({ status, phase, onInstall, onOpen, onChangeDirectory }: Body
           {m.setup_change()}
         </Button>
       </Flex>
-      <Button size="lg" loading={installing} onClick={onInstall}>
+      <Button size="lg" loading={installing} loadingText={label} onClick={onInstall}>
         <Download size={18} aria-hidden="true" />
-        {buttons[setupAction(status)]()}
+        {label}
       </Button>
     </>
   );
