@@ -421,6 +421,20 @@ func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
     return new
 }
 
+func fontSizeFromSettingsDocument(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
+    struct SettingsFont: Decodable { let fontSize: Int }
+    let openJSON = try wait("owned Open as JSON button") {
+        find(ax, owner: pid) { matches($0, [kAXButtonRole], ["Open as JSON"]) }
+    }
+    try press(openJSON, "open Settings JSON from the native Settings view")
+    return try wait("Font size in the visible Settings document") {
+        guard let editor = find(ax, owner: pid, {
+            text($0, [kAXRoleAttribute]).contains(kAXTextAreaRole)
+        }), let value = attr(editor, kAXValueAttribute) as? String else { return nil }
+        return (try? JSONDecoder().decode(SettingsFont.self, from: Data(value.utf8)))?.fontSize
+    }
+}
+
 func resize(_ ax: AXUIElement) throws {
     let window = try mainWindow(ax)
     var size = CGSize(width: 680, height: 560)
@@ -662,6 +676,11 @@ func run(_ bundle: URL) throws {
     _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
     let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
     output("Native Settings: live compact Font size changed to \(editedFontSize)")
+    let committedFontSize = try fontSizeFromSettingsDocument(ax, app.processIdentifier)
+    guard committedFontSize == editedFontSize else {
+        throw Failure("font size edit did not reach Settings before restart: expected \(editedFontSize), saw \(committedFontSize)")
+    }
+    output("Native Settings: Settings document confirmed Font size \(committedFontSize) before restart")
     stop(app)
 
     let restarted = try launch()
@@ -686,8 +705,9 @@ func run(_ bundle: URL) throws {
     try press(settings, "reopen Settings from the restarted app's sidebar")
     _ = try wait("Settings route after restart") { heading(newAX, "Settings") ? true : nil }
     let reopenedFont = try fontControl(newAX, pid, stage: "app-owned Font size control after restart")
-    guard fontValue(reopenedFont) == editedFontSize else {
-        throw Failure("font size did not persist across the existing macOS app restart")
+    let restartedFontSize = fontValue(reopenedFont)
+    guard restartedFontSize == editedFontSize else {
+        throw Failure("font size did not persist across the existing macOS app restart: expected \(editedFontSize), saw \(String(describing: restartedFontSize))")
     }
     print("PASS macOS native Settings: real number control change persisted in WKWebView after restart")
     if let relaunchFailure { throw relaunchFailure }
