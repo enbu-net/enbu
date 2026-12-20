@@ -773,7 +773,7 @@ function Check-NativeRelaunch([IntPtr]$hwnd) {
         if ($second.ExitCode -ne 0) { throw "second launch exited with $($second.ExitCode)" }
         Write-Output 'Native relaunch: duplicate child exited 0 without an observed window'
 
-        $logs = Join-Path $env:LOCALAPPDATA enbu
+        $logs = Join-Path $env:LOCALAPPDATA 'enbu\logs'
         Wait-For 'original app receives second-launch event' {
             $own = Get-ChildItem -LiteralPath $logs -Filter "enbu-*-$pid1.log" -File -ErrorAction SilentlyContinue |
                 Select-Object -First 1
@@ -1242,7 +1242,7 @@ function Show-StartupDiagnostics {
     }
     # The process uses this run's LOCALAPPDATA. Never read another user
     # profile, and keep the bounded output to the synthetic app's own files.
-    $appLogs = Join-Path $env:LOCALAPPDATA enbu
+    $appLogs = Join-Path $env:LOCALAPPDATA 'enbu\logs'
     $latest = Get-ChildItem -LiteralPath $appLogs -Filter 'enbu-*.log' -File -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $stderr = Join-Path $root "launch-$script:launchNumber.stderr.txt"

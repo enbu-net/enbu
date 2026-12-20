@@ -97,3 +97,42 @@ func TestDefaultDataDirIgnoresXDGDataHome(t *testing.T) {
 		t.Fatalf("defaultDataDir with XDG_DATA_HOME = %q, want %q", got, want)
 	}
 }
+
+func TestLogDirFollowsEachOS(t *testing.T) {
+	t.Parallel()
+	homePath := abs(t, "/home/kota")
+	home := func() string { return homePath }
+	tests := []struct {
+		name string
+		goos string
+		vars map[string]string
+		want string
+	}{
+		{"linux", "linux", nil, "/home/kota/.local/state/enbu/logs"},
+		{"linux xdg state", "linux", map[string]string{"XDG_STATE_HOME": abs(t, "/state")}, "/state/enbu/logs"},
+		// The XDG Base Directory specification says relative paths are invalid.
+		{"linux relative xdg state", "linux", map[string]string{"XDG_STATE_HOME": "state"}, "/home/kota/.local/state/enbu/logs"},
+		{"freebsd", "freebsd", nil, "/home/kota/.local/state/enbu/logs"},
+		{"linux ignores xdg data", "linux", map[string]string{"XDG_DATA_HOME": abs(t, "/data")}, "/home/kota/.local/state/enbu/logs"},
+		{"darwin", "darwin", map[string]string{"XDG_STATE_HOME": abs(t, "/state")}, "/home/kota/Library/Logs/enbu"},
+		{"windows", "windows", map[string]string{"LOCALAPPDATA": abs(t, "/local")}, "/local/enbu/logs"},
+		{"windows ignores xdg data", "windows", map[string]string{"LOCALAPPDATA": abs(t, "/local"), "XDG_DATA_HOME": abs(t, "/data")}, "/local/enbu/logs"},
+		{"windows without LOCALAPPDATA", "windows", nil, "/home/kota/AppData/Local/enbu/logs"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := logDir(tt.goos, func(k string) string { return tt.vars[k] }, home)
+			if want := abs(t, tt.want); got != want {
+				t.Fatalf("logDir = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestLogDirIsAbsoluteWithoutHOME(t *testing.T) {
+	t.Parallel()
+	if got := LogDir(nil); !filepath.IsAbs(got) {
+		t.Fatalf("LogDir = %q, want an absolute path", got)
+	}
+}

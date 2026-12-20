@@ -5,7 +5,6 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -35,7 +34,7 @@ var Version string
 // directory.
 const desktopID = "net.enbu.desktop"
 
-// appName names the app window, its log and cache folders.
+// appName names the app window and its cache folder.
 const appName = "enbu"
 
 // logKeyError is the attribute that carries a failure in log records.
@@ -88,34 +87,6 @@ func resolvedDir(dir string) string {
 		missing = append([]string{filepath.Base(dir)}, missing...)
 		dir = parent
 	}
-}
-
-func setupLogger() *os.File {
-	// The log never goes to a shared temporary directory: without a private
-	// cache directory the app logs to stderr only.
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		slog.Warn("no log file: the cache directory is unknown", logKeyError, err)
-		return nil
-	}
-	dir = filepath.Join(dir, appName)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		slog.Warn("no log file: the log directory cannot be created", logKeyError, err)
-		return nil
-	}
-	name := filepath.Join(dir, fmt.Sprintf("enbu-%s-%d.log", clock.New().Now().Format("20060102-150405"), os.Getpid()))
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		slog.Warn("no log file", logKeyError, err)
-		return nil
-	}
-	h := slog.NewTextHandler(f, &slog.HandlerOptions{
-		Level:     slog.LevelDebug,
-		AddSource: true,
-	})
-	slog.SetDefault(slog.New(h))
-	slog.Info("enbu desktop starting", "log", name)
-	return f
 }
 
 // minLevel drops records below min, whatever the wrapped handler accepts.
@@ -177,7 +148,7 @@ func main() {
 // start runs the app with its log file open, closes the file, and returns the
 // exit code. hardened is what process.Harden returned.
 func start(hardened error) int {
-	logFile := setupLogger()
+	logFile := setupLogger(config.LogDir(os.Getenv))
 	if hardened != nil {
 		slog.Warn("other processes of this user may read the app's memory", logKeyError, hardened)
 	}

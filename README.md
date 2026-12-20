@@ -224,13 +224,25 @@ the wrapped key is kept in the metadata instead and works with unsigned builds.
 Secure Enclave identities created by earlier versions (a Keychain reference) are not
 loaded; create the identity again.
 
-Version 1 metadata is stored under `identities/` in enbu's local data directory
-(`$XDG_DATA_HOME/enbu` when set; otherwise the platform's application data directory).
+Version 1 metadata is stored under `identities/` in enbu's local data directory.
 Old identities are not migrated or loaded. Plaintext Identity storage is removed.
 See [GitHub credentials](#github-credentials) for token storage and migration.
 
+enbu keeps its files where each OS expects them. The data directory holds identity
+metadata, encrypted replicas, workspace state and the desktop app's repository list;
+it stays on this device (Local, not Roaming, on Windows), because the keys are bound
+to it. Pulled files go only to the working copy you chose.
+
+| | Linux and other Unix | macOS | Windows |
+|---|---|---|---|
+| Data | `$XDG_DATA_HOME/enbu` (`~/.local/share/enbu`) | `~/Library/Application Support/enbu` | `%LOCALAPPDATA%\enbu` |
+| Desktop logs | `$XDG_STATE_HOME/enbu/logs` (`~/.local/state/enbu/logs`) | `~/Library/Logs/enbu` | `%LOCALAPPDATA%\enbu\logs` |
+| Update downloads | `$XDG_CACHE_HOME/enbu/update` (`~/.cache/enbu/update`) | `~/Library/Caches/enbu/update` | `%LOCALAPPDATA%\enbu\update` |
+
+The desktop app keeps the newest 20 logs.
+
 Each data directory is its own device. The desktop app runs once per data directory:
-started with another `XDG_DATA_HOME`, it opens a second window beside the first, with
+started with another absolute `XDG_DATA_HOME` (on every OS), it opens a second window beside the first, with
 that directory's identity, for example to try a two-member workspace on one computer.
 
 Identity E2E runs on Linux, Windows and macOS with a pinned test-only vTPM SDK and

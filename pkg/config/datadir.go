@@ -24,7 +24,7 @@ func dataDir(goos string, getenv func(string) string, home func() string) string
 	switch goos {
 	case "darwin":
 		return filepath.Join(home(), "Library", "Application Support", appDir)
-	case "windows":
+	case goosWindows:
 		if local := getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
 			return filepath.Join(local, appDir)
 		}
@@ -46,7 +46,7 @@ var unresolvedHome = filepath.VolumeName(os.TempDir()) + string(filepath.Separat
 // which cron jobs, some services and `env -i` still have when HOME is unset.
 func homeDir(goos string, getenv func(string) string) string {
 	name := "HOME"
-	if goos == "windows" {
+	if goos == goosWindows {
 		name = "USERPROFILE"
 	}
 	if home := getenv(name); filepath.IsAbs(home) {
@@ -72,13 +72,52 @@ func orEmpty(getenv func(string) string) func(string) string {
 }
 
 func defaultDataDir(goos string, getenv func(string) string) string {
-	return dataDir(goos, func(name string) string {
+	return dataDir(goos, withoutXDGData(getenv), func() string { return homeDir(goos, getenv) })
+}
+
+// withoutXDGData is getenv with XDG_DATA_HOME unset.
+func withoutXDGData(getenv func(string) string) func(string) string {
+	return func(name string) string {
 		if name == "XDG_DATA_HOME" {
 			return ""
 		}
 		return getenv(name)
-	}, func() string { return homeDir(goos, getenv) })
+	}
 }
+
+// LogDir is where the desktop app writes its logs, in each OS's place for
+// them: $XDG_STATE_HOME/enbu/logs (~/.local/state/enbu/logs) on Linux and
+// other Unix systems, where the XDG Base Directory specification puts logs;
+// ~/Library/Logs/enbu on macOS, where Console.app finds them; and the logs
+// folder of the data directory on Windows (%LOCALAPPDATA%\enbu\logs), which
+// has no separate place. Like the data directory it is always absolute.
+// XDG_DATA_HOME does not move it: logs of every data directory share it, and
+// their names carry the process ID.
+func LogDir(getenv func(string) string) string {
+	getenv = orEmpty(getenv)
+	return logDir(runtime.GOOS, getenv, func() string { return homeDir(runtime.GOOS, getenv) })
+}
+
+func logDir(goos string, getenv func(string) string, home func() string) string {
+	switch goos {
+	case "darwin":
+		return filepath.Join(home(), "Library", "Logs", appDir)
+	case goosWindows:
+		return filepath.Join(dataDir(goos, withoutXDGData(getenv), home), logsDir)
+	default:
+		if state := getenv("XDG_STATE_HOME"); filepath.IsAbs(state) {
+			return filepath.Join(state, appDir, logsDir)
+		}
+		return filepath.Join(home(), ".local", "state", appDir, logsDir)
+	}
+}
+
+// logsDir names the folder that holds the logs where the OS has no folder
+// for logs of its own.
+const logsDir = "logs"
+
+// goosWindows is runtime.GOOS on Windows.
+const goosWindows = "windows"
 
 // appDir names enbu's folder in the OS data directory.
 const appDir = "enbu"
