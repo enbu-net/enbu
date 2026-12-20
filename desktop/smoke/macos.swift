@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CoreServices
 import Darwin
 import Foundation
 
@@ -585,6 +586,51 @@ func run(_ bundle: URL) throws {
         print("PASS native relaunch (\(elapsed) ms): same minimised window restored and focused; second process exited")
     }
 
+    func checkNativeOpenURL(_ app: Process, _ ax: AXUIElement, _ window: AXUIElement) throws {
+        let workspace = NSWorkspace.shared
+        let pid = app.processIdentifier
+        // Register only the staged bundle in a disposable hosted session.
+        // This does not change the preferred handler for the scheme.
+        guard LSRegisterURL(bundle as CFURL, true) == noErr,
+              let url = URL(string: "enbu://native-smoke/\(UUID().uuidString)"),
+              let handler = workspace.urlForApplication(toOpen: url),
+              handler.standardizedFileURL.resolvingSymlinksInPath() ==
+                  bundle.standardizedFileURL.resolvingSymlinksInPath() else {
+            throw Failure("Launch Services does not resolve enbu links to the staged app")
+        }
+        let dataBefore = try settingsSnapshot()
+        let logs = root.appendingPathComponent("Library/Caches/enbu")
+        func received() -> Int? {
+            guard let names = try? fm.contentsOfDirectory(atPath: logs.path),
+                  let own = names.first(where: { $0.hasSuffix("-\(pid).log") }),
+                  let raw = try? String(contentsOf: logs.appendingPathComponent(own), encoding: .utf8) else { return nil }
+            return raw.split(separator: "\n").filter { $0.contains("URL opened") }.count
+        }
+        let initialCount = try wait("original process URL log available", received)
+        guard let minimise = elementAttribute(window, kAXMinimizeButtonAttribute),
+              ownerPID(minimise) == pid else { throw Failure("no owned native minimise button before URL test") }
+        try press(minimise, "minimise enbu before opening link through Launch Services")
+        _ = try wait("enbu window minimised before opening link") {
+            attr(window, kAXMinimizedAttribute) as? Bool == true ? true : nil
+        }
+        guard workspace.open(url) else { throw Failure("Launch Services could not open the enbu link") }
+        _ = try wait("running enbu receives the URL and restores its own window") { () -> Bool? in
+            guard app.isRunning, received() == initialCount + 1,
+                  workspace.frontmostApplication?.processIdentifier == pid,
+                  attr(window, kAXMinimizedAttribute) as? Bool == false,
+                  let focused = elementAttribute(ax, kAXFocusedWindowAttribute),
+                  ownerPID(focused) == pid, CFEqual(focused, window) else { return nil }
+            return true
+        }
+        let bundleID = Bundle(url: bundle)?.bundleIdentifier
+        guard let bundleID,
+              NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier) == [pid],
+              try settingsSnapshot() == dataBefore else {
+            throw Failure("opening the native URL replaced the app or changed workspace selection")
+        }
+        print("PASS macOS URL handler: Launch Services delivered to the running enbu and restored its window")
+    }
+
     let app = try launch()
     defer { stop(app) }
     let ax = AXUIElementCreateApplication(app.processIdentifier)
@@ -691,6 +737,8 @@ func run(_ bundle: URL) throws {
     }
     print("PASS macOS native Settings: real number control change persisted in WKWebView after restart")
     if let relaunchFailure { throw relaunchFailure }
+    let window = try mainWindow(newAX)
+    try checkNativeOpenURL(restarted, newAX, window)
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
