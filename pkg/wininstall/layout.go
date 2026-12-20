@@ -26,8 +26,9 @@ const (
 	aboutURL      = "https://enbu.net"
 )
 
-// Layout is where an installation lives. Paths are Windows paths, so they
-// are joined with backslashes whatever OS builds them.
+// Layout is where an installation lives. Paths are Windows paths, joined
+// with backslashes whatever OS builds them, unless a path uses only forward
+// slashes (a test's temporary directory on another OS).
 type Layout struct {
 	// Dir holds the app and nothing else enbu writes.
 	Dir string
@@ -41,12 +42,45 @@ type Layout struct {
 // itself installs per-user apps, and its shortcut in programs, the user's
 // Start menu Programs folder.
 func NewLayout(localAppData, programs string) Layout {
-	dir := join(localAppData, "Programs", dirName)
+	return LayoutIn(join(localAppData, "Programs", dirName), programs)
+}
+
+// LayoutIn places the app in dir, a folder the person chose.
+func LayoutIn(dir, programs string) Layout {
+	dir = strings.TrimRight(dir, `\/`)
 	return Layout{
 		Dir:        dir,
 		Executable: join(dir, ExecutableName),
 		Shortcut:   join(programs, shortcutName),
 	}
+}
+
+// Moved is l with the app in dir and the same shortcut.
+func (l Layout) Moved(dir string) Layout {
+	moved := LayoutIn(dir, "")
+	moved.Shortcut = l.Shortcut
+	return moved
+}
+
+// ChosenDir is the installation directory for a folder the person picked:
+// an enbu folder inside it, unless it is one already, so the app never
+// shares a folder with other files.
+func ChosenDir(picked string) string {
+	picked = strings.TrimRight(picked, `\/`)
+	base := picked[strings.LastIndexAny(picked, `\/`)+1:]
+	if strings.EqualFold(base, dirName) {
+		return picked
+	}
+	return join(picked, dirName)
+}
+
+// Registered is the installation the uninstall entry records, or def when
+// there is none: the person may have installed the app elsewhere.
+func Registered(sys System, def Layout) Layout {
+	if dir, ok := sys.InstallLocation(); ok && dir != "" {
+		return def.Moved(dir)
+	}
+	return def
 }
 
 // Holds reports whether executable is the installed app. Windows paths
@@ -135,7 +169,16 @@ func join(parts ...string) string {
 		}
 		trimmed = append(trimmed, p)
 	}
-	return strings.Join(trimmed, `\`)
+	return strings.Join(trimmed, separator(parts[0]))
+}
+
+// separator is how path separates its names: a backslash, unless it uses
+// only forward slashes.
+func separator(path string) string {
+	if strings.Contains(path, "/") && !strings.Contains(path, `\`) {
+		return "/"
+	}
+	return `\`
 }
 
 func clean(path string) string {

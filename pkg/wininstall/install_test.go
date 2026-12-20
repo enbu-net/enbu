@@ -29,6 +29,15 @@ func (f *fakeSystem) EntryVersion() (string, bool) {
 	return "", f.hasEntry
 }
 
+func (f *fakeSystem) InstallLocation() (string, bool) {
+	for _, v := range f.entry {
+		if v.Name == "InstallLocation" {
+			return v.Text, f.hasEntry
+		}
+	}
+	return "", false
+}
+
 func (f *fakeSystem) WriteEntry(values []Value) error {
 	if f.failEntry != nil {
 		return f.failEntry
@@ -88,7 +97,7 @@ func TestInstallThenReinstall(t *testing.T) {
 	t.Parallel()
 	l := testLayout(t)
 	sys := &fakeSystem{}
-	if err := Install(sys, l, strings.NewReader("app v1"), "v1.0.0"); err != nil {
+	if err := Install(sys, l, strings.NewReader("app v1"), "v1.0.0", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, l.Executable); got != "app v1" {
@@ -100,7 +109,7 @@ func TestInstallThenReinstall(t *testing.T) {
 	if v, ok := sys.EntryVersion(); !ok || v != "1.0.0" {
 		t.Fatalf("entry version = %q, %v", v, ok)
 	}
-	if err := Install(sys, l, strings.NewReader("app v2"), "v2.0.0"); err != nil {
+	if err := Install(sys, l, strings.NewReader("app v2"), "v2.0.0", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, l.Executable); got != "app v2" {
@@ -115,7 +124,7 @@ func TestInstallReportsRegistryFailure(t *testing.T) {
 	t.Parallel()
 	l := testLayout(t)
 	boom := errors.New("access denied")
-	err := Install(&fakeSystem{failEntry: boom}, l, strings.NewReader("app"), "v1.0.0")
+	err := Install(&fakeSystem{failEntry: boom}, l, strings.NewReader("app"), "v1.0.0", t.TempDir())
 	if !errors.Is(err, boom) {
 		t.Fatalf("Install = %v, want the registry failure", err)
 	}
@@ -129,7 +138,7 @@ func TestRefresh(t *testing.T) {
 	if err := Refresh(sys, l, "v1.0.0"); err != nil || sys.hasEntry {
 		t.Fatalf("Refresh without an entry = %v, entry %v", err, sys.hasEntry)
 	}
-	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if err := Refresh(sys, l, "v1.1.0"); err != nil {
@@ -144,7 +153,7 @@ func TestUninstallRunningApp(t *testing.T) {
 	t.Parallel()
 	l := testLayout(t)
 	sys := &fakeSystem{}
-	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	sys.protocol = `"` + l.Executable + `" "%1"`
@@ -179,7 +188,7 @@ func TestUninstallKeepsForeignFilesAndHandler(t *testing.T) {
 	t.Parallel()
 	l := testLayout(t)
 	sys := &fakeSystem{}
-	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	other := `"C:\Downloads\enbu-desktop.exe" "%1"`
@@ -208,7 +217,7 @@ func TestUninstallContinuesPastFailures(t *testing.T) {
 	l := testLayout(t)
 	boom := errors.New("registry locked")
 	sys := &fakeSystem{failDelete: boom}
-	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	err := Uninstall(sys, l, "", t.TempDir())
@@ -225,5 +234,54 @@ func TestUninstallWithoutInstallation(t *testing.T) {
 	l := testLayout(t)
 	if err := Uninstall(&fakeSystem{}, l, "", t.TempDir()); err != nil {
 		t.Fatalf("Uninstall of nothing = %v", err)
+	}
+}
+
+func TestInstallElsewhereRemovesTheOldCopy(t *testing.T) {
+	t.Parallel()
+	old := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, old, strings.NewReader("app v1"), "v1.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	moved := old.Moved(ChosenDir(t.TempDir()))
+	if got := Registered(sys, moved); got != old {
+		t.Fatalf("Registered = %+v, want the first installation %+v", got, old)
+	}
+	if err := Install(sys, moved, strings.NewReader("app v2"), "v2.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, moved.Executable); got != "app v2" {
+		t.Fatalf("new copy = %q", got)
+	}
+	if _, err := os.Stat(old.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the old installation remains: %v", err)
+	}
+	if got := Registered(sys, old); got != moved {
+		t.Fatalf("Registered = %+v, want %+v", got, moved)
+	}
+}
+
+func TestInstallRemovesAppsEarlierUninstallsMovedAway(t *testing.T) {
+	t.Parallel()
+	temp := t.TempDir()
+	left := filepath.Join(temp, "enbu-uninstall-1", ExecutableName)
+	other := filepath.Join(temp, "other", "keep.txt")
+	for _, name := range []string{left, other} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Install(&fakeSystem{}, testLayout(t), strings.NewReader("app"), "v1.0.0", temp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(left)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the moved-away app remains: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("an unrelated temporary file went: %v", err)
 	}
 }

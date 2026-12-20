@@ -5,57 +5,73 @@ import (
 	"errors"
 	"os"
 
+	"sync"
+
 	"github.com/enbu-net/enbu/desktop"
+	"github.com/enbu-net/enbu/pkg/selfupdate"
 	"github.com/enbu-net/enbu/pkg/wininstall"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// Mode is "setup" in the Windows setup program (enbu-setup_*.exe): the same
-// app, built with -X main.Mode=setup, that offers to install itself. Once
-// installed, the copy runs as the app.
-var Mode string
-
-const setupMode = "setup"
-
 // setupRoute is the frontend screen of the setup program.
 const setupRoute = "/setup"
 
-// isSetup reports whether this binary runs as the setup program: built as
-// one, and not the installed copy.
-func isSetup(mode string, layout wininstall.Layout, self string) bool {
-	return mode == setupMode && !layout.Holds(self)
+// isSetup reports whether this binary runs as the setup program: a release
+// download that is not the installed copy. On Windows the release asset is
+// the app itself, and it offers to install itself until it runs from its
+// installation; a development build always runs as the app.
+func isSetup(version string, installed wininstall.Layout, self string) bool {
+	return selfupdate.IsRelease(version) && !installed.Holds(self)
 }
 
 // installer installs the running setup program for this user.
 type installer struct {
 	sys     wininstall.System
-	layout  wininstall.Layout
 	self    string
 	version string
+	tempDir string
 	// launch starts the installed app (selfupdate.Relaunch in the app).
 	launch func(executable string) error
 	quit   func()
+
+	mu sync.Mutex
+	// layout is where Install puts the app: the current installation, the
+	// default, or the folder the person picked.
+	layout wininstall.Layout
 }
 
 var _ desktop.AppInstaller = (*installer)(nil)
 
 func (i *installer) Status() (desktop.SetupStatus, error) {
-	_, err := os.Stat(i.layout.Executable)
-	installed := err == nil
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return desktop.SetupStatus{}, err
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.status()
+}
+
+func (i *installer) status() (desktop.SetupStatus, error) {
+	version, installed := i.sys.EntryVersion()
+	if installed {
+		_, err := os.Stat(wininstall.Registered(i.sys, i.layout).Executable)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return desktop.SetupStatus{}, err
+		}
+		installed = err == nil
 	}
-	version, _ := i.sys.EntryVersion()
 	if !installed {
 		version = ""
 	}
 	return desktop.SetupStatus{
-		Action:           string(wininstall.Plan(installed, version, i.version)),
-		Version:          i.version,
-		InstalledVersion: version,
-		Directory:        i.layout.Dir,
-		Installed:        installed,
+		Action:    string(wininstall.Plan(installed, version, i.version)),
+		Directory: i.layout.Dir,
+		Installed: installed,
 	}, nil
+}
+
+func (i *installer) SetDirectory(dir string) (desktop.SetupStatus, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.layout = i.layout.Moved(wininstall.ChosenDir(dir))
+	return i.status()
 }
 
 // Install copies the running program, which is the app itself, into place.
@@ -68,14 +84,19 @@ func (i *installer) Install(ctx context.Context) (desktop.SetupStatus, error) {
 		return desktop.SetupStatus{}, err
 	}
 	defer func() { _ = self.Close() }()
-	if err := wininstall.Install(i.sys, i.layout, self, i.version); err != nil {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if err := wininstall.Install(i.sys, i.layout, self, i.version, i.tempDir); err != nil {
 		return desktop.SetupStatus{}, err
 	}
-	return i.Status()
+	return i.status()
 }
 
 func (i *installer) Launch() error {
-	if err := i.launch(i.layout.Executable); err != nil {
+	i.mu.Lock()
+	executable := i.layout.Executable
+	i.mu.Unlock()
+	if err := i.launch(executable); err != nil {
 		return err
 	}
 	i.quit()

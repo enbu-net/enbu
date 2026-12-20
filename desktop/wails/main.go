@@ -192,7 +192,7 @@ func start(hardened error) int {
 	// After an update, the app that installed it may still hold the
 	// single-instance lock for a moment.
 	selfupdate.WaitForPrevious(clock.New(), 15*time.Second)
-	setup := runsAsSetup()
+	setup := runsAsSetup(Version)
 	// The setup program runs from the download folder; only the installed
 	// app handles enbu:// links.
 	if !setup {

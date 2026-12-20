@@ -227,17 +227,7 @@ export class SetupStatus {
     "action": string;
 
     /**
-     * Version is the release the setup program carries.
-     */
-    "version": string;
-
-    /**
-     * InstalledVersion is the installed release, "" when none or unknown.
-     */
-    "installedVersion": string;
-
-    /**
-     * Directory is where the app is installed.
+     * Directory is where installing puts the app.
      */
     "directory": string;
 
@@ -250,12 +240,6 @@ export class SetupStatus {
     constructor($$source: Partial<SetupStatus> = {}) {
         if (!("action" in $$source)) {
             this["action"] = "";
-        }
-        if (!("version" in $$source)) {
-            this["version"] = "";
-        }
-        if (!("installedVersion" in $$source)) {
-            this["installedVersion"] = "";
         }
         if (!("directory" in $$source)) {
             this["directory"] = "";

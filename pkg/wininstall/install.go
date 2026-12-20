@@ -17,6 +17,9 @@ type System interface {
 	// EntryVersion is the DisplayVersion of the uninstall entry; ok is false
 	// without an entry.
 	EntryVersion() (version string, ok bool)
+	// InstallLocation is the InstallLocation of the uninstall entry; ok is
+	// false without one.
+	InstallLocation() (dir string, ok bool)
 	WriteEntry(values []Value) error
 	// DeleteEntry removes the uninstall entry; a missing one is no error.
 	DeleteEntry() error
@@ -31,8 +34,12 @@ type System interface {
 // Install places the executable read from src at l.Executable (replacing an
 // installed copy the way an update does), and creates the Start menu
 // shortcut and the uninstall entry. It is safe to run again: a second run
-// repairs an installation or changes its version.
-func Install(sys System, l Layout, src io.Reader, version string) error {
+// repairs an installation or changes its version. An installation in
+// another directory is removed once the new one is in place.
+func Install(sys System, l Layout, src io.Reader, version, tempDir string) error {
+	removeMovedAway(tempDir)
+	previous, moved := sys.InstallLocation()
+	moved = moved && previous != "" && !strings.EqualFold(clean(previous), clean(l.Dir))
 	if err := os.MkdirAll(l.Dir, 0o755); err != nil { //nolint:gosec // the app directory is the user's own and must be listable.
 		return fmt.Errorf("creating the installation directory: %w", err)
 	}
@@ -48,6 +55,10 @@ func Install(sys System, l Layout, src io.Reader, version string) error {
 	}
 	if err := sys.WriteEntry(Entry(l, version, info.Size())); err != nil {
 		return fmt.Errorf("registering the app with Windows: %w", err)
+	}
+	if moved {
+		// The old copy may still run; what cannot go now stays.
+		_ = removeFiles(l.Moved(previous))
 	}
 	return nil
 }
@@ -85,6 +96,8 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 			errs = append(errs, fmt.Errorf("removing the enbu:// handler: %w", err))
 		}
 	}
+	// An earlier uninstall's moved app has stopped running by now.
+	removeMovedAway(tempDir)
 	if l.Holds(self) {
 		if err := moveAway(self, tempDir); err != nil {
 			errs = append(errs, fmt.Errorf("moving the running app away: %w", err))
@@ -94,10 +107,16 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 	return errors.Join(errs...)
 }
 
-// moveAway moves the running executable into a new directory under tempDir,
-// where the system's temporary file cleanup deletes it later.
+// movedAwayPattern matches the directories moveAway creates.
+const movedAwayPattern = "enbu-uninstall-*"
+
+// moveAway moves the running executable into a new directory under tempDir.
+// Windows cleans the temporary folder only when Storage Sense or Disk
+// Cleanup runs, so the next install or uninstall removes it (see
+// removeMovedAway); it cannot be deleted while it runs, and scheduling the
+// delete for the next restart needs an administrator.
 func moveAway(self, tempDir string) error {
-	dir, err := os.MkdirTemp(tempDir, "enbu-uninstall-")
+	dir, err := os.MkdirTemp(tempDir, strings.TrimSuffix(movedAwayPattern, "*"))
 	if err != nil {
 		return err
 	}
@@ -106,6 +125,18 @@ func moveAway(self, tempDir string) error {
 		return err
 	}
 	return nil
+}
+
+// removeMovedAway deletes the apps earlier uninstalls moved under tempDir.
+// One still running stays until a later run.
+func removeMovedAway(tempDir string) {
+	dirs, err := filepath.Glob(filepath.Join(tempDir, movedAwayPattern))
+	if err != nil {
+		return
+	}
+	for _, dir := range dirs {
+		_ = os.RemoveAll(dir)
+	}
 }
 
 // removeFiles deletes what enbu writes into the installation directory: the

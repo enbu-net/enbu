@@ -63,8 +63,9 @@ func latestFrom(ctx context.Context, client *http.Client, url string) (Release, 
 	return release, nil
 }
 
-// AssetName is the desktop archive a release builds for one platform; the
-// names come from .github/workflows/release-build.yaml.
+// AssetName is the desktop asset a release builds for one platform: an
+// archive, or on Windows the executable itself; the names come from
+// .github/workflows/release-build.yaml.
 func AssetName(version, goos, goarch string) (string, bool) {
 	var ext string
 	switch goos {
@@ -73,7 +74,7 @@ func AssetName(version, goos, goarch string) (string, bool) {
 	case goosDarwin:
 		ext = "dmg"
 	case goosWindows:
-		ext = "zip"
+		ext = "exe"
 	default:
 		return "", false
 	}

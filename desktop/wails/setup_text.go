@@ -12,15 +12,15 @@ type uninstallText struct {
 var uninstallTextsByLanguage = map[string]uninstallText{
 	"en": {
 		title:   "Uninstall enbu",
-		confirm: "Remove enbu from this computer?\n\nYour workspaces, device keys and settings stay on this computer, so reinstalling enbu picks up where you left off.",
-		done:    "enbu was removed.\n\nYour workspaces, device keys and settings are still on this computer.",
-		failed:  "Some of enbu could not be removed. Close enbu if it is running and try again from Settings > Apps.",
+		confirm: "Uninstall enbu?",
+		done:    "enbu was uninstalled.",
+		failed:  "enbu could not be fully uninstalled. Close enbu and try again.",
 	},
 	"ja": {
 		title:   "enbu のアンインストール",
-		confirm: "この PC から enbu を削除しますか?\n\nワークスペース、デバイスの鍵、設定はこの PC に残るので、入れ直せば続きから使えます。",
-		done:    "enbu を削除しました。\n\nワークスペース、デバイスの鍵、設定はこの PC に残っています。",
-		failed:  "enbu の一部を削除できませんでした。enbu が起動していれば閉じてから、[設定] > [アプリ] でもう一度試してください。",
+		confirm: "enbu をアンインストールしますか?",
+		done:    "enbu をアンインストールしました。",
+		failed:  "enbu を削除しきれませんでした。enbu を閉じてからもう一度試してください。",
 	},
 }
 

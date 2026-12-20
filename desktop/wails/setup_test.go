@@ -24,6 +24,15 @@ func (f *fakeSystem) EntryVersion() (string, bool) {
 	return "", f.values != nil
 }
 
+func (f *fakeSystem) InstallLocation() (string, bool) {
+	for _, v := range f.values {
+		if v.Name == "InstallLocation" {
+			return v.Text, true
+		}
+	}
+	return "", false
+}
+
 func (f *fakeSystem) WriteEntry(values []wininstall.Value) error {
 	f.values = values
 	return nil
@@ -45,7 +54,7 @@ func (f *fakeSystem) DeleteProtocol() error { return nil }
 func testInstaller(t *testing.T) *installer {
 	t.Helper()
 	root := t.TempDir()
-	self := filepath.Join(root, "Downloads", "enbu-setup.exe")
+	self := filepath.Join(root, "Downloads", "enbu-desktop_v1.2.0_windows_amd64.exe")
 	if err := os.MkdirAll(filepath.Dir(self), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +71,7 @@ func testInstaller(t *testing.T) *installer {
 		},
 		self:    self,
 		version: "v1.2.0",
+		tempDir: t.TempDir(),
 	}
 }
 
@@ -76,12 +86,29 @@ func TestInstallerInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !status.Installed || status.InstalledVersion != "1.2.0" || status.Action != string(wininstall.ActionReinstall) {
+	if !status.Installed || status.Action != string(wininstall.ActionReinstall) {
 		t.Fatalf("Install() = %+v", status)
 	}
 	data, err := os.ReadFile(i.layout.Executable)
 	if err != nil || string(data) != "the app" {
 		t.Fatalf("installed app = %q, %v", data, err)
+	}
+}
+
+func TestInstallerInstallsWhereThePersonPicked(t *testing.T) {
+	t.Parallel()
+	i := testInstaller(t)
+	picked := t.TempDir()
+	status, err := i.SetDirectory(picked)
+	want := filepath.Join(picked, "enbu")
+	if err != nil || status.Directory != want {
+		t.Fatalf("SetDirectory() = %+v, %v; want %s", status, err, want)
+	}
+	if _, err := i.Install(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(want, wininstall.ExecutableName)); err != nil {
+		t.Fatalf("the app is not in the picked folder: %v", err)
 	}
 }
 
@@ -130,14 +157,15 @@ func TestInstallerKeepsRunningWhenLaunchFails(t *testing.T) {
 func TestIsSetup(t *testing.T) {
 	t.Parallel()
 	layout := wininstall.NewLayout(`C:\L`, `C:\P`)
-	if !isSetup(setupMode, layout, `C:\Users\u\Downloads\enbu-setup.exe`) {
-		t.Error("the downloaded setup program is not the setup program")
+	download := `C:\Users\u\Downloads\enbu-desktop_v1.2.0_windows_amd64.exe`
+	if !isSetup("v1.2.0", layout, download) {
+		t.Error("the downloaded release does not offer to install itself")
 	}
-	if isSetup(setupMode, layout, layout.Executable) {
+	if isSetup("v1.2.0", layout, layout.Executable) {
 		t.Error("the installed copy runs as the setup program")
 	}
-	if isSetup("", layout, `C:\Users\u\Downloads\enbu-desktop.exe`) {
-		t.Error("the app from the archive runs as the setup program")
+	if isSetup("v1.2.0-3-gabc", layout, download) || isSetup("", layout, download) {
+		t.Error("a development build runs as the setup program")
 	}
 }
 

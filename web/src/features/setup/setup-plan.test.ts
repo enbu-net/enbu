@@ -6,8 +6,6 @@ import { setupAction, setupReducer, type SetupEvent, type SetupPhase } from "./s
 function status(action: string): SetupStatus {
   return {
     action,
-    version: "v1.0.0",
-    installedVersion: "",
     directory: "C:\\enbu",
     installed: false,
   };
@@ -27,14 +25,16 @@ describe("setupAction", () => {
 });
 
 describe("setupReducer", () => {
-  it("installs, then launches", () => {
+  it("installs, then opens the app right away", () => {
     let phase: SetupPhase = "ready";
     phase = setupReducer(phase, { type: "install" });
     expect(phase).toBe("installing");
     phase = setupReducer(phase, { type: "installed" });
-    expect(phase).toBe("installed");
-    phase = setupReducer(phase, { type: "launch" });
     expect(phase).toBe("launching");
+  });
+
+  it("opens the app again after a failed launch", () => {
+    expect(setupReducer("installed", { type: "launch" })).toBe("launching");
   });
 
   it("goes back to the start after a failed install, and stays installed after a failed launch", () => {

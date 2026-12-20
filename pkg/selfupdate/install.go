@@ -2,7 +2,6 @@ package selfupdate
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -22,16 +21,11 @@ import (
 // archive cannot fill the disk. The desktop binary is about 60 MB.
 const maxBinarySize = 512 << 20
 
-// binaryName is the desktop binary inside the Linux and Windows archives.
-func binaryName(goos string) string {
-	if goos == goosWindows {
-		return "enbu-desktop.exe"
-	}
-	return "enbu-desktop"
-}
+// linuxBinaryName is the desktop binary inside the Linux archive.
+const linuxBinaryName = "enbu-desktop"
 
 // Install replaces target (see Target) with the app in a verified release
-// archive. It reads the archive through the handle that was verified, not by
+// asset: the archive on Linux and macOS, the executable itself on Windows. It reads the archive through the handle that was verified, not by
 // its name, so the file cannot be swapped in between (the disk image, which
 // hdiutil opens by name, lives in the user's private cache directory). The
 // new copy is written beside target first and then renamed into place, so a
@@ -42,9 +36,9 @@ func Install(ctx context.Context, goos string, archive *os.File, target string) 
 	}
 	switch goos {
 	case goosLinux:
-		return installBinary(target, func(w io.Writer) error { return extractTarGz(archive, binaryName(goos), w) }, false)
+		return installBinary(target, func(w io.Writer) error { return extractTarGz(archive, linuxBinaryName, w) }, false)
 	case goosWindows:
-		return installBinary(target, func(w io.Writer) error { return extractZip(archive, binaryName(goos), w) }, true)
+		return installBinary(target, func(w io.Writer) error { return copyLimited(w, archive) }, true)
 	case goosDarwin:
 		return installApp(ctx, archive.Name(), target)
 	default:
@@ -219,29 +213,6 @@ func extractTarGz(archive io.Reader, name string, w io.Writer) error {
 			return copyLimited(w, tr)
 		}
 	}
-}
-
-func extractZip(archive *os.File, name string, w io.Writer) error {
-	info, err := archive.Stat()
-	if err != nil {
-		return err
-	}
-	zr, err := zip.NewReader(archive, info.Size())
-	if err != nil {
-		return err
-	}
-	for _, file := range zr.File {
-		if path.Clean(file.Name) != name || file.FileInfo().IsDir() {
-			continue
-		}
-		r, err := file.Open()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = r.Close() }() //nolint:gocritic // the loop returns right after this defer.
-		return copyLimited(w, r)
-	}
-	return fmt.Errorf("%s is not in the archive", name)
 }
 
 // installApp mounts the disk image, copies the app bundle in it beside

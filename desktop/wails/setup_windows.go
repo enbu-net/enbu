@@ -14,34 +14,44 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// installation is the app's installation: where the uninstall entry says,
+// or the default folder.
+func installation() (wininstall.Layout, error) {
+	layout, err := wininstall.Locate()
+	if err != nil {
+		return wininstall.Layout{}, err
+	}
+	return wininstall.Registered(wininstall.Windows{}, layout), nil
+}
+
 // setupLayout is where the setup program installs the app; ok is false
-// when this binary is no setup program, or is the installed copy.
-func setupLayout() (layout wininstall.Layout, self string, ok bool) {
-	if Mode != setupMode {
+// when this binary is a development build or the installed copy.
+func setupLayout(version string) (layout wininstall.Layout, self string, ok bool) {
+	if !selfupdate.IsRelease(version) {
 		return wininstall.Layout{}, "", false
 	}
-	layout, err := wininstall.Locate()
+	layout, err := installation()
 	if err != nil {
 		slog.Warn("no installer: the installation folder is unknown", logKeyError, err)
 		return wininstall.Layout{}, "", false
 	}
 	self, err = os.Executable()
-	if err != nil || !isSetup(Mode, layout, self) {
+	if err != nil || !isSetup(version, layout, self) {
 		return wininstall.Layout{}, "", false
 	}
 	return layout, self, true
 }
 
 // runsAsSetup reports whether this binary runs as the setup program.
-func runsAsSetup() bool {
-	_, _, ok := setupLayout()
+func runsAsSetup(version string) bool {
+	_, _, ok := setupLayout(version)
 	return ok
 }
 
 // newInstaller is the installer when this binary runs as the setup
 // program, and nil otherwise.
 func newInstaller(version string, quit func()) desktop.AppInstaller {
-	layout, self, ok := setupLayout()
+	layout, self, ok := setupLayout(version)
 	if !ok {
 		return nil
 	}
@@ -50,6 +60,7 @@ func newInstaller(version string, quit func()) desktop.AppInstaller {
 		layout:  layout,
 		self:    self,
 		version: version,
+		tempDir: os.TempDir(),
 		launch:  selfupdate.Relaunch,
 		quit:    quit,
 	}
@@ -58,7 +69,7 @@ func newInstaller(version string, quit func()) desktop.AppInstaller {
 // refreshInstallation keeps the entry under Settings > Apps at the version
 // that runs, after the installed app updated itself.
 func refreshInstallation(version string) {
-	layout, err := wininstall.Locate()
+	layout, err := installation()
 	if err != nil {
 		return
 	}
@@ -77,14 +88,14 @@ func uninstallRequested(args []string) bool {
 	return slices.Contains(args, wininstall.UninstallFlag)
 }
 
-// uninstall asks before removing the installed app, and tells the person
-// what stayed. It returns the process exit code.
+// uninstall asks before removing the installed app. It returns the process
+// exit code.
 func uninstall() int {
 	text := uninstallTexts(preferredLanguage())
 	if !confirm(text.title, text.confirm) {
 		return 1
 	}
-	layout, err := wininstall.Locate()
+	layout, err := installation()
 	if err == nil {
 		var self string
 		if self, err = os.Executable(); err == nil {

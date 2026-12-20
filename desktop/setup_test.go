@@ -13,11 +13,18 @@ type fakeInstaller struct {
 	err      error
 	installs int
 	launched bool
+	picked   string
 	started  chan struct{}
 	block    chan struct{}
 }
 
 func (f *fakeInstaller) Status() (SetupStatus, error) { return f.status, f.err }
+
+func (f *fakeInstaller) SetDirectory(dir string) (SetupStatus, error) {
+	f.picked = dir
+	f.status.Directory = dir + `\enbu`
+	return f.status, f.err
+}
 
 func (f *fakeInstaller) Install(context.Context) (SetupStatus, error) {
 	f.installs++
@@ -42,6 +49,9 @@ func TestSetupWithoutInstaller(t *testing.T) {
 	if _, err := s.InstallApp(); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Errorf("InstallApp() = %v, want invalid_argument", err)
 	}
+	if _, err := s.ChangeSetupDirectory(); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Errorf("ChangeSetupDirectory() = %v, want invalid_argument", err)
+	}
 	if err := s.LaunchInstalledApp(); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Errorf("LaunchInstalledApp() = %v, want invalid_argument", err)
 	}
@@ -50,19 +60,39 @@ func TestSetupWithoutInstaller(t *testing.T) {
 func TestSetupInstallsAndLaunches(t *testing.T) {
 	t.Parallel()
 	s := NewService(newTestApp(t))
-	installer := &fakeInstaller{status: SetupStatus{Action: "install", Version: "v1.0.0", Directory: `C:\enbu`}}
+	installer := &fakeInstaller{status: SetupStatus{Action: "install", Directory: `C:\enbu`}}
 	Attach(t.Context(), s, Host{Installer: installer})
 	status, err := s.GetSetupStatus()
 	if err != nil || status.Action != "install" {
 		t.Fatalf("GetSetupStatus() = %+v, %v", status, err)
 	}
-	installer.status = SetupStatus{Action: "reinstall", Version: "v1.0.0", InstalledVersion: "1.0.0", Installed: true}
+	installer.status = SetupStatus{Action: "reinstall", Installed: true}
 	status, err = s.InstallApp()
 	if err != nil || !status.Installed || installer.installs != 1 {
 		t.Fatalf("InstallApp() = %+v, %v after %d installs", status, err, installer.installs)
 	}
 	if err := s.LaunchInstalledApp(); err != nil || !installer.launched {
 		t.Fatalf("LaunchInstalledApp() = %v, launched %v", err, installer.launched)
+	}
+}
+
+func TestSetupChangesDirectory(t *testing.T) {
+	t.Parallel()
+	s := NewService(newTestApp(t))
+	installer := &fakeInstaller{status: SetupStatus{Action: "install", Directory: `C:\enbu`}}
+	picked := ""
+	Attach(t.Context(), s, Host{
+		Installer:     installer,
+		PickDirectory: func(context.Context) (string, error) { return picked, nil },
+	})
+	status, err := s.ChangeSetupDirectory()
+	if err != nil || status.Directory != `C:\enbu` || installer.picked != "" {
+		t.Fatalf("cancelled ChangeSetupDirectory() = %+v, %v; picked %q", status, err, installer.picked)
+	}
+	picked = `D:\Apps`
+	status, err = s.ChangeSetupDirectory()
+	if err != nil || status.Directory != `D:\Apps\enbu` || installer.picked != picked {
+		t.Fatalf("ChangeSetupDirectory() = %+v, %v; picked %q", status, err, installer.picked)
 	}
 }
 

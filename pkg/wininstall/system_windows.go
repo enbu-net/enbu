@@ -40,12 +40,23 @@ func Locate() (Layout, error) {
 }
 
 // Windows is the System of this user's Windows session.
-type Windows struct{}
+type Windows struct {
+	// prefix places every key below another key of HKEY_CURRENT_USER, so a
+	// test writes to a throwaway key; empty in the app.
+	prefix string
+}
 
 var _ System = Windows{}
 
-func (Windows) EntryVersion() (string, bool) {
-	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE)
+func (w Windows) key(name string) string {
+	if w.prefix == "" {
+		return name
+	}
+	return w.prefix + `\` + name
+}
+
+func (w Windows) EntryVersion() (string, bool) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, w.key(uninstallKey), registry.QUERY_VALUE)
 	if err != nil {
 		return "", false
 	}
@@ -57,8 +68,18 @@ func (Windows) EntryVersion() (string, bool) {
 	return version, true
 }
 
-func (Windows) WriteEntry(values []Value) error {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, uninstallKey, registry.SET_VALUE)
+func (w Windows) InstallLocation() (string, bool) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, w.key(uninstallKey), registry.QUERY_VALUE)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = k.Close() }()
+	dir, _, err := k.GetStringValue("InstallLocation")
+	return dir, err == nil
+}
+
+func (w Windows) WriteEntry(values []Value) error {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, w.key(uninstallKey), registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
@@ -76,12 +97,12 @@ func (Windows) WriteEntry(values []Value) error {
 	return nil
 }
 
-func (Windows) DeleteEntry() error {
-	return deleteKey(uninstallKey)
+func (w Windows) DeleteEntry() error {
+	return deleteKey(w.key(uninstallKey))
 }
 
-func (Windows) ProtocolCommand() (string, bool) {
-	k, err := registry.OpenKey(registry.CURRENT_USER, protocolCommandKey, registry.QUERY_VALUE)
+func (w Windows) ProtocolCommand() (string, bool) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, w.key(protocolCommandKey), registry.QUERY_VALUE)
 	if err != nil {
 		return "", false
 	}
@@ -92,10 +113,10 @@ func (Windows) ProtocolCommand() (string, bool) {
 
 // DeleteProtocol removes the handler's keys from the deepest up: the
 // registry deletes only keys without subkeys.
-func (Windows) DeleteProtocol() error {
+func (w Windows) DeleteProtocol() error {
 	key := protocolCommandKey
 	for {
-		if err := deleteKey(key); err != nil {
+		if err := deleteKey(w.key(key)); err != nil {
 			return err
 		}
 		if strings.EqualFold(key, protocolKey) {

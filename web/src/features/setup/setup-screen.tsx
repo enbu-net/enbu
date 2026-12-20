@@ -1,18 +1,11 @@
-import { CircleCheck, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import { Flex, VStack, styled } from "styled-system/jsx";
 import { ErrorAlert } from "../../components/error-alert";
-import { Button, Heading, Spinner, Text } from "../../components/ui";
+import { Button, Spinner, Text } from "../../components/ui";
 import type { SetupStatus } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { setupAction, type SetupAction, type SetupPhase } from "./setup-plan";
 import { useSetup } from "./use-setup";
-
-const headings: Record<SetupAction, () => string> = {
-  install: m.setup_installTitle,
-  update: m.setup_updateTitle,
-  reinstall: m.setup_reinstallTitle,
-  downgrade: m.setup_downgradeTitle,
-};
 
 const buttons: Record<SetupAction, () => string> = {
   install: m.setup_install,
@@ -22,44 +15,34 @@ const buttons: Record<SetupAction, () => string> = {
 };
 
 /**
- * The Windows setup program's only screen: one button installs enbu for this
- * user, without an administrator, and a second opens it.
+ * The Windows setup program's only screen: where enbu goes, and one button
+ * that installs it for this user and opens it.
  */
 export function SetupScreen() {
   const setup = useSetup();
   return (
     <Flex direction="column" minH="100vh" p="8" gap="6">
-      <VStack gap="2" pt="6">
-        <Text as="span" fontSize="5xl" aria-hidden="true">
+      <VStack gap="2" pt="10" flex="1" justify="center">
+        <Text as="span" fontSize="6xl" aria-hidden="true">
           💃
         </Text>
-        <Text fontWeight="extrabold" fontSize="3xl" letterSpacing="tight">
+        <styled.h1 fontWeight="extrabold" fontSize="3xl" letterSpacing="tight">
           enbu
-        </Text>
+        </styled.h1>
       </VStack>
-      <styled.main
-        flex="1"
-        display="flex"
-        flexDirection="column"
-        gap="5"
-        p="6"
-        borderRadius="xl"
-        borderWidth="1px"
-        borderColor="border.default"
-        bg="bg.surface"
-        boxShadow="dropdown"
-      >
+      <styled.main display="flex" flexDirection="column" gap="4">
         {setup.error && <ErrorAlert error={setup.error} onDismiss={setup.dismissError} />}
         {setup.status ? (
           <SetupBody
             status={setup.status}
             phase={setup.phase}
             onInstall={() => void setup.install()}
-            onLaunch={() => void setup.launch()}
+            onOpen={() => void setup.open()}
+            onChangeDirectory={() => void setup.changeDirectory()}
           />
         ) : (
           setup.loading && (
-            <Flex flex="1" align="center" justify="center">
+            <Flex justify="center" py="6">
               <Spinner aria-label={m.setup_loading()} />
             </Flex>
           )
@@ -73,60 +56,45 @@ type BodyProps = {
   status: SetupStatus;
   phase: SetupPhase;
   onInstall: () => void;
-  onLaunch: () => void;
+  onOpen: () => void;
+  onChangeDirectory: () => void;
 };
 
-function SetupBody({ status, phase, onInstall, onLaunch }: BodyProps) {
+function SetupBody({ status, phase, onInstall, onOpen, onChangeDirectory }: BodyProps) {
   if (phase === "installed" || phase === "launching") {
-    return <SetupDone launching={phase === "launching"} onLaunch={onLaunch} />;
+    return (
+      <Button size="lg" loading={phase === "launching"} onClick={onOpen}>
+        {m.setup_open()}
+      </Button>
+    );
   }
-  const action = setupAction(status);
   const installing = phase === "installing";
   return (
     <>
-      <VStack alignItems="stretch" gap="2" flex="1">
-        <Heading as="h1" size="xl">
-          {headings[action]()}
-        </Heading>
-        <Text color="fg.muted">{m.setup_description()}</Text>
-        <Text fontSize="sm" color="fg.muted">
-          {status.installedVersion
-            ? m.setup_versions({ version: status.version, installed: status.installedVersion })
-            : m.setup_version({ version: status.version })}
-        </Text>
-        <Text fontSize="sm" color="fg.muted">
-          {m.setup_directory()}
-        </Text>
-        <styled.code fontFamily="mono" fontSize="xs" wordBreak="break-all">
-          {status.directory}
-        </styled.code>
-      </VStack>
-      <Text fontSize="sm" color="fg.muted" role="status" aria-live="polite">
-        {installing ? m.setup_installing() : m.setup_dataStays()}
-      </Text>
+      <Flex
+        align="center"
+        gap="3"
+        p="3"
+        borderRadius="lg"
+        borderWidth="1px"
+        borderColor="border.default"
+        bg="bg.surface"
+      >
+        <VStack alignItems="stretch" gap="1" flex="1" minW="0">
+          <Text fontSize="sm" color="fg.muted">
+            {m.setup_directory()}
+          </Text>
+          <styled.code fontFamily="mono" fontSize="xs" wordBreak="break-all">
+            {status.directory}
+          </styled.code>
+        </VStack>
+        <Button variant="outline" size="sm" disabled={installing} onClick={onChangeDirectory}>
+          {m.setup_change()}
+        </Button>
+      </Flex>
       <Button size="lg" loading={installing} onClick={onInstall}>
         <Download size={18} aria-hidden="true" />
-        {buttons[action]()}
-      </Button>
-    </>
-  );
-}
-
-function SetupDone({ launching, onLaunch }: { launching: boolean; onLaunch: () => void }) {
-  return (
-    <>
-      <VStack alignItems="stretch" gap="3" flex="1" role="status" aria-live="polite">
-        <Flex align="center" gap="2">
-          <CircleCheck size={24} color="var(--colors-status-success)" aria-hidden="true" />
-          <Heading as="h1" size="xl">
-            {m.setup_doneTitle()}
-          </Heading>
-        </Flex>
-        <Text color="fg.muted">{m.setup_doneStartMenu()}</Text>
-        <Text color="fg.muted">{m.setup_donePin()}</Text>
-      </VStack>
-      <Button size="lg" loading={launching} onClick={onLaunch}>
-        {m.setup_open()}
+        {buttons[setupAction(status)]()}
       </Button>
     </>
   );

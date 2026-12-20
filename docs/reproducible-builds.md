@@ -37,8 +37,7 @@ Every asset of a release is reproducible.
 | Asset | Built on | How |
 | --- | --- | --- |
 | `enbu_*` archives, `.deb`, `.rpm`, `.apk`, `.pkg.tar.zst` | Linux | GoReleaser, `CGO_ENABLED=0`, `-trimpath`, file times, owners and the RPM build host fixed |
-| `enbu-desktop_*_windows_*.zip` | Linux | cross-built without cgo, zipped by `tools/reproarchive` |
-| `enbu-setup_*_windows_*.exe` | Linux | the same cross-build with `-X main.Mode=setup`, not archived |
+| `enbu-desktop_*_windows_*.exe` | Linux | cross-built without cgo, not archived |
 | `enbu-vscode_*.vsix` | Linux | `vsce package`, then rewritten by `tools/reproarchive` |
 | `enbu-desktop_*_linux_*` (`.tar.gz`, `.deb`, `.rpm`) | Linux, same CPU architecture | cgo build inside the pinned image of `tools/release-linux` |
 | `enbu-desktop_*_darwin_*.dmg` | macOS, same CPU architecture | cgo build with the pinned Xcode, signed ad hoc; compared by contents (below) |

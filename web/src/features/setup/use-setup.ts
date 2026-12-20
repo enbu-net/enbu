@@ -6,7 +6,7 @@ import { useQuery } from "../../lib/use-query";
 import { setupReducer } from "./setup-plan";
 
 /**
- * The setup program: what installing would do, installing, and opening the
+ * The setup program: where the app goes, installing it and then opening the
  * installed app (which closes the setup program).
  */
 export function useSetup() {
@@ -14,18 +14,29 @@ export function useSetup() {
   const [phase, dispatch] = useReducer(setupReducer, "ready");
   const action = useAction();
 
+  const launch = async () => {
+    const failed = await action.run(() => backend.LaunchInstalledApp());
+    if (failed) dispatch({ type: "launchFailed" });
+  };
+
   const install = async () => {
     dispatch({ type: "install" });
     const failed = await action.run(async () => {
       status.setData(await backend.InstallApp());
     });
     dispatch({ type: failed ? "failed" : "installed" });
+    if (!failed) await launch();
   };
 
-  const launch = async () => {
+  const open = async () => {
     dispatch({ type: "launch" });
-    const failed = await action.run(() => backend.LaunchInstalledApp());
-    if (failed) dispatch({ type: "launchFailed" });
+    await launch();
+  };
+
+  const changeDirectory = async () => {
+    await action.run(async () => {
+      status.setData(await backend.ChangeSetupDirectory());
+    });
   };
 
   const error = firstError(status, action);
@@ -36,6 +47,7 @@ export function useSetup() {
     error: error.error,
     dismissError: error.dismiss,
     install,
-    launch,
+    open,
+    changeDirectory,
   };
 }

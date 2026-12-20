@@ -17,6 +17,30 @@ func TestNewLayout(t *testing.T) {
 	}
 }
 
+func TestChosenDir(t *testing.T) {
+	t.Parallel()
+	for picked, want := range map[string]string{
+		`D:\Apps`:      `D:\Apps\enbu`,
+		`D:\Apps\`:     `D:\Apps\enbu`,
+		`D:\Apps\ENBU`: `D:\Apps\ENBU`,
+		`D:\`:          `D:\enbu`,
+		"/tmp/x":       "/tmp/x/enbu",
+	} {
+		if got := ChosenDir(picked); got != want {
+			t.Errorf("ChosenDir(%q) = %q, want %q", picked, got, want)
+		}
+	}
+}
+
+func TestMoved(t *testing.T) {
+	t.Parallel()
+	l := NewLayout(`C:\L`, `C:\P`).Moved(`D:\Apps\enbu`)
+	want := Layout{Dir: `D:\Apps\enbu`, Executable: `D:\Apps\enbu\enbu-desktop.exe`, Shortcut: `C:\P\enbu.lnk`}
+	if l != want {
+		t.Fatalf("Moved = %+v, want %+v", l, want)
+	}
+}
+
 func TestLayoutHolds(t *testing.T) {
 	t.Parallel()
 	l := NewLayout(`C:\Users\u\AppData\Local`, `C:\P`)

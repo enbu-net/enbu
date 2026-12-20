@@ -12,7 +12,7 @@ import type {
 import { noRepo, OAuthState, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
-import { mockRepoHistory, mockSignInAccount, mock } from "./mock-state";
+import { defaultSetupDirectory, mockRepoHistory, mockSignInAccount, mock } from "./mock-state";
 
 export const accountMethods = {
   async GetAuthStatus(): Promise<AuthStatus> {
@@ -128,15 +128,18 @@ export const accountMethods = {
     mock.setupInstalled = true;
     return mockSetupStatus();
   },
+  async ChangeSetupDirectory(): Promise<SetupStatus> {
+    mock.setupDirectory =
+      mock.setupDirectory === defaultSetupDirectory ? "D:\\Apps\\enbu" : defaultSetupDirectory;
+    return mockSetupStatus();
+  },
   async LaunchInstalledApp(): Promise<void> {},
 } satisfies Partial<Backend>;
 
 function mockSetupStatus(): SetupStatus {
   return {
     action: mock.setupInstalled ? "reinstall" : "install",
-    version: "v1.0.0",
-    installedVersion: mock.setupInstalled ? "1.0.0" : "",
-    directory: "C:\\Users\\you\\AppData\\Local\\Programs\\enbu",
+    directory: mock.setupDirectory,
     installed: mock.setupInstalled,
   };
 }

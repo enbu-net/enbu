@@ -14,8 +14,11 @@ export function setupAction(status: SetupStatus): SetupAction {
   return isSetupAction(status.action) ? status.action : "reinstall";
 }
 
-/** Where the setup screen is: deciding, installing, installed, or opening the app. */
-export type SetupPhase = "ready" | "installing" | "installed" | "launching";
+/**
+ * Where the setup screen is: ready, installing, opening the installed app
+ * (which closes the setup program), or installed when opening it failed.
+ */
+export type SetupPhase = "ready" | "installing" | "launching" | "installed";
 
 export type SetupEvent =
   | { type: "install" }
@@ -25,15 +28,16 @@ export type SetupEvent =
   | { type: "launchFailed" };
 
 /**
- * The setup screen's steps. A failed install goes back to the start, so the
- * person can try again; a failed launch stays installed.
+ * The setup screen's steps. Installing opens the app right away. A failed
+ * install goes back to the start, so the person can try again; a failed
+ * launch stays installed and offers to open the app.
  */
 export function setupReducer(phase: SetupPhase, event: SetupEvent): SetupPhase {
   switch (event.type) {
     case "install":
       return phase === "ready" ? "installing" : phase;
     case "installed":
-      return phase === "installing" ? "installed" : phase;
+      return phase === "installing" ? "launching" : phase;
     case "failed":
       return phase === "installing" ? "ready" : phase;
     case "launch":

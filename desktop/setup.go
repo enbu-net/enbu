@@ -6,11 +6,14 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-// AppInstaller installs the running app for this user. The Windows setup
-// program (the desktop app built as enbu-setup) sets one; every other build
-// has none.
+// AppInstaller installs the running app for this user. The Windows app sets
+// one when it runs as a release download outside its installation; every
+// other build has none.
 type AppInstaller interface {
 	Status() (SetupStatus, error)
+	// SetDirectory installs into an enbu folder inside dir, a folder the
+	// person picked.
+	SetDirectory(dir string) (SetupStatus, error)
 	Install(ctx context.Context) (SetupStatus, error)
 	// Launch starts the installed app and quits the setup program.
 	Launch() error
@@ -21,11 +24,7 @@ type SetupStatus struct {
 	// Action is what installing does now: install, update, reinstall or
 	// downgrade (see wininstall.Action).
 	Action string `json:"action"`
-	// Version is the release the setup program carries.
-	Version string `json:"version"`
-	// InstalledVersion is the installed release, "" when none or unknown.
-	InstalledVersion string `json:"installedVersion"`
-	// Directory is where the app is installed.
+	// Directory is where installing puts the app.
 	Directory string `json:"directory"`
 	// Installed reports whether the app is installed.
 	Installed bool `json:"installed"`
@@ -43,6 +42,26 @@ func (s *Service) GetSetupStatus() (SetupStatus, error) {
 		return SetupStatus{}, publicError(errNoInstaller())
 	}
 	status, err := s.installer.Status()
+	return status, publicError(apperr.Normalize(err))
+}
+
+// ChangeSetupDirectory lets the person pick where the app is installed.
+// Cancelling the folder dialog changes nothing.
+func (s *Service) ChangeSetupDirectory() (SetupStatus, error) {
+	if s.installer == nil {
+		return SetupStatus{}, publicError(errNoInstaller())
+	}
+	if s.pickDir == nil {
+		return SetupStatus{}, publicError(apperr.New(apperr.CodeInvalidArgument, "directory picker is not available", nil))
+	}
+	dir, err := s.pickDir(s.context())
+	if err != nil {
+		return SetupStatus{}, publicError(apperr.Normalize(err))
+	}
+	if dir == "" {
+		return s.GetSetupStatus()
+	}
+	status, err := s.installer.SetDirectory(dir)
 	return status, publicError(apperr.Normalize(err))
 }
 

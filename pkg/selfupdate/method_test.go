@@ -31,7 +31,7 @@ func TestDetect(t *testing.T) {
 		{"mac app from a Homebrew cask", Installation{GOOS: "darwin", Version: "v1.2.3", Executable: "/Applications/enbu-desktop.app/Contents/MacOS/enbu-desktop", Writable: writable("/Applications"), Exists: exists("/opt/homebrew/Caskroom/enbu-desktop")}, MethodHomebrew},
 		{"mac app where this user may not write", Installation{GOOS: "darwin", Version: "v1.2.3", Executable: "/Applications/enbu-desktop.app/Contents/MacOS/enbu-desktop", Writable: writable(), Exists: exists()}, MethodManual},
 		{"mac binary outside a bundle", Installation{GOOS: "darwin", Version: "v1.2.3", Executable: "/Users/u/bin/enbu-desktop", Writable: writable("/Users/u/bin"), Exists: exists()}, MethodManual},
-		{"windows zip", Installation{GOOS: "windows", Version: "v1.2.3", Executable: `C:\Users\u\enbu\enbu-desktop.exe`, Writable: func(string) bool { return true }}, MethodSelf},
+		{"windows exe", Installation{GOOS: "windows", Version: "v1.2.3", Executable: `C:\Users\u\enbu\enbu-desktop.exe`, Writable: func(string) bool { return true }}, MethodSelf},
 		{"no writable check", Installation{GOOS: "linux", Version: "v1.2.3", Executable: "/home/u/enbu-desktop"}, MethodManual},
 	}
 	for _, tt := range tests {
@@ -96,7 +96,7 @@ func TestAssetName(t *testing.T) {
 		{"linux", "amd64", "enbu-desktop_v0.9.0_linux_amd64.tar.gz"},
 		{"linux", "arm64", "enbu-desktop_v0.9.0_linux_arm64.tar.gz"},
 		{"darwin", "arm64", "enbu-desktop_v0.9.0_darwin_arm64.dmg"},
-		{"windows", "amd64", "enbu-desktop_v0.9.0_windows_amd64.zip"},
+		{"windows", "amd64", "enbu-desktop_v0.9.0_windows_amd64.exe"},
 	}
 	for _, tt := range tests {
 		if got, ok := AssetName("v0.9.0", tt.goos, tt.goarch); !ok || got != tt.want {

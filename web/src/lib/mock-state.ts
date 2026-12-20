@@ -14,6 +14,9 @@ export const mockRepoHistory: RepoInfo[] = [
   { path: "/demo/new", has_remote: false },
 ];
 
+/** The preview's default installation folder. */
+export const defaultSetupDirectory = "C:\\Users\\you\\AppData\\Local\\Programs\\enbu";
+
 export const mock: {
   selectedRepoPath: string;
   accounts: string[];
@@ -21,6 +24,8 @@ export const mock: {
   signIn: { session: string; polls: number } | null;
   signInCount: number;
   setupInstalled: boolean;
+  /** Where the preview's setup program installs. */
+  setupDirectory: string;
 } = {
   selectedRepoPath: mockRepoHistory[0]?.path ?? "",
   accounts: ["octocat", "yashikota"],
@@ -28,4 +33,5 @@ export const mock: {
   signIn: null,
   signInCount: 0,
   setupInstalled: false,
+  setupDirectory: defaultSetupDirectory,
 };

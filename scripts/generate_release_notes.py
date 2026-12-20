@@ -33,8 +33,7 @@ class ReleaseNotesError(ValueError):
 # Each kind of asset is a column of the download table, in this order.
 ASSET_KINDS = (
     ("cli", "CLI", "enbu", r"tar\.gz|zip"),
-    ("desktop", "Desktop", "enbu-desktop", r"tar\.gz|zip|dmg"),
-    ("setup", "Installer", "enbu-setup", r"exe"),
+    ("desktop", "Desktop", "enbu-desktop", r"tar\.gz|zip|dmg|exe"),
     ("vscode", "VS Code", "enbu-vscode", r"vsix"),
 )
 

@@ -19,9 +19,13 @@ failure diagnostics, not assertions.
   pointer click only after the foreground window, UIA hit, and native hit
   agree on the staged enbu control. The owned native dialog's focused
   Folder field must be labelled, writable, and report the exact fixture path
-  before the test uses its Select Folder control. CI runs the production
-  executable extracted from a fresh ZIP made with the release codec. Windows
-  ships a portable ZIP, not an installer.
+  before the test uses its Select Folder control. CI runs a copy of the
+  production executable, which is also the Windows release asset. With
+  `-Install`, the driver takes a release-versioned build instead, installs
+  it through its own setup screen into the runner's profile, checks the
+  files, the Start menu shortcut, the Settings > Apps entry and the enbu://
+  handler, opens the installed app, and uninstalls it through the dialogs
+  Settings > Apps shows, checking that everything is gone.
 - **macOS arm64:** run
   `xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o /tmp/enbu-macos-smoke`,
   then `/tmp/enbu-macos-smoke --preflight` to verify the GUI/Accessibility
