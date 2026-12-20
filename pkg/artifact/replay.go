@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"math"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact/internal/causal"
@@ -10,6 +11,18 @@ import (
 // invalid Commits and their descendants from queue; remaining unapplied
 // entries are genuinely pending and can be retried on a fresher listing.
 func (r *Register) Replay(queue map[Digest]*Changes) error {
+	return r.ReplayWithin(queue, math.MaxInt)
+}
+
+// ReplayWithin is Replay for a register that may hold at most limit
+// receipts. A Commit whose versions would take the register past limit is
+// removed from queue with its descendants, like an invalid one, so it is
+// neither applied nor left pending. Writers check the limit before they
+// publish; this keeps a writer that skips the check (an older client, a
+// modified one or a leaked device) from growing the history past what a cut
+// can carry. The batch is applied in one causal order with ties broken by
+// digest, so devices that replay the same batch keep the same Commits.
+func (r *Register) ReplayWithin(queue map[Digest]*Changes, limit int) error {
 	parents := make(map[Digest][]Digest, len(queue))
 	var invalid []Digest
 	for id, c := range queue {
@@ -31,8 +44,15 @@ func (r *Register) Replay(queue map[Digest]*Changes) error {
 	if !ok {
 		return ErrDependency
 	}
+	refused := make(map[Digest]bool)
 	for _, id := range order {
-		if err := r.applyValidated(id, queue[id]); err != nil {
+		c := queue[id]
+		if r.ReceiptCount()+len(c.Edits) > limit || slices.ContainsFunc(parents[id], func(p Digest) bool { return refused[p] }) {
+			refused[id] = true
+			delete(queue, id)
+			continue
+		}
+		if err := r.applyValidated(id, c); err != nil {
 			return err
 		}
 	}
