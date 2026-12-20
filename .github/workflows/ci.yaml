@@ -151,6 +151,7 @@ jobs:
           if ($LASTEXITCODE -eq 77) {
             'Windows native GUI: **NOT RUN** (no interactive desktop).' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
             'Windows native unsaved close: **NOT RUN** (no interactive desktop).' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            'Windows install and uninstall: **NOT RUN** (no interactive desktop).' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
             exit 0
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -198,7 +199,8 @@ jobs:
           "Windows native GUI: **PASS** ($([int]$elapsed.TotalSeconds) s)." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
       # Reuse the staged Windows package and the verified interactive session.
-      # This exercises real close/discard, not typing or installer coverage.
+      # This exercises real close/discard, not typing; the next step covers
+      # installing.
       - name: Native unsaved editor close (Windows x64)
         if: env.WINDOWS_GUI == 'true' && steps.windows-smoke.outcome == 'success'
         shell: bash
@@ -267,6 +269,31 @@ jobs:
           git diff --exit-code -- go.mod go.sum
           GOPROXY=off MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
             -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture" -UnsavedCloseCLI "$cli"
+
+      # The Windows release asset is the app itself, offering to install
+      # itself when run as a download. A release version turns that on, so
+      # this build carries one; the rest is the build above, unchanged.
+      - name: Native install and uninstall (Windows x64)
+        if: env.WINDOWS_GUI == 'true' && steps.windows-smoke.outcome == 'success'
+        shell: powershell
+        timeout-minutes: 4
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOTOOLCHAIN: local
+        run: |
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $download = Join-Path $env:RUNNER_TEMP 'enbu-install-download'
+          $null = New-Item -ItemType Directory -Path $download
+          $exe = Join-Path $download 'enbu-desktop_v9.9.9_windows_amd64.exe'
+          Push-Location desktop/wails
+          try {
+            & go build -mod=readonly -tags production -trimpath -ldflags '-s -w -X main.Version=v9.9.9 -H windowsgui' -o $exe .
+            if ($LASTEXITCODE -ne 0) { throw 'Could not build the release-versioned app' }
+          } finally { Pop-Location }
+          $details = Join-Path $env:RUNNER_TEMP 'enbu-install-diagnostics'
+          & ./desktop/smoke/windows.ps1 -Install -App $exe -Diagnostics $details | Out-Host
+          "Windows install and uninstall: **PASS** ($([int]$clock.Elapsed.TotalSeconds) s, includes the build)." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
       - name: Native GUI smoke (macOS)
         if: env.DESKTOP == 'true'

@@ -2,7 +2,6 @@ package selfupdate
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"compress/gzip"
 	"context"
 	"io"
@@ -35,30 +34,6 @@ func writeTarGz(t *testing.T, path string, files map[string]string) {
 		if err := c.Close(); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func writeZip(t *testing.T, path string, files map[string]string) {
-	t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	zw := zip.NewWriter(f)
-	for name, body := range files {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write([]byte(body)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -102,7 +77,7 @@ func TestInstallLinuxReplacesTheBinary(t *testing.T) {
 	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
 		t.Errorf("target is not executable: %v %v", info, err)
 	}
-	if paths := stagingPaths(target); len(paths) != 0 {
+	if paths, err := StagingPaths(target); err != nil || len(paths) != 0 {
 		t.Fatalf("staging still exists: %v", paths)
 	}
 }
@@ -123,7 +98,7 @@ func TestInstallKeepsTheAppWhenTheArchiveLacksTheBinary(t *testing.T) {
 	if got := readFile(t, target); got != "old" {
 		t.Errorf("target = %q, want old", got)
 	}
-	if paths := stagingPaths(target); len(paths) != 0 {
+	if paths, err := StagingPaths(target); err != nil || len(paths) != 0 {
 		t.Fatalf("staging still exists: %v", paths)
 	}
 }
@@ -135,8 +110,10 @@ func TestInstallWindowsMovesTheRunningBinaryAside(t *testing.T) {
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	archive := filepath.Join(dir, "update.zip")
-	writeZip(t, archive, map[string]string{"enbu-desktop.exe": "new"})
+	archive := filepath.Join(dir, "update.exe")
+	if err := os.WriteFile(archive, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := Install(context.Background(), "windows", open(t, archive), target); err != nil {
 		t.Fatalf("Install() = %v", err)

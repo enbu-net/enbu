@@ -18,11 +18,20 @@ type appUpdater struct {
 	quit       func()
 }
 
+// updateMethod says who updates here. A development build never updates
+// itself, even one built with a release version.
+func updateMethod(production bool, here selfupdate.Installation) selfupdate.Method {
+	if !production {
+		return selfupdate.MethodDevelopment
+	}
+	return selfupdate.Detect(here)
+}
+
 // newUpdater describes this installation: who updates it, and what an
 // update replaces. It also removes what an earlier update left behind.
 func newUpdater(version string, quit func()) *appUpdater {
 	here := selfupdate.Here(runtime.GOOS, version)
-	method := selfupdate.Detect(here)
+	method := updateMethod(productionBuild, here)
 	target, _ := selfupdate.Target(runtime.GOOS, here.Executable)
 	// Without the user's own cache directory there is nowhere private to
 	// download to, so updates fail instead of using a shared temp directory.

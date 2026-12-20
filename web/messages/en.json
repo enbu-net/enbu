@@ -271,5 +271,15 @@
   "artifact_destination": "Local path for {id}",
   "settings_security": "Security",
   "settings_clipboardClear": "Clear copied values after",
-  "settings_clipboardClearHint": "seconds, 0 keeps them"
+  "settings_clipboardClearHint": "seconds, 0 keeps them",
+  "setup_loading": "Loading…",
+  "setup_install": "Install",
+  "setup_update": "Update",
+  "setup_reinstall": "Reinstall",
+  "setup_downgrade": "Replace",
+  "setup_directory": "Install location",
+  "setup_change": "Change",
+  "setup_open": "Open enbu",
+  "setup_installing": "Installing enbu…",
+  "setup_opening": "Opening enbu…"
 }

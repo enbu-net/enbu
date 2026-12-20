@@ -186,20 +186,30 @@ func start(hardened error) int {
 			_ = logFile.Close()
 		}()
 	}
+	if uninstallRequested(os.Args[1:]) {
+		return uninstall()
+	}
 	// After an update, the app that installed it may still hold the
 	// single-instance lock for a moment.
 	selfupdate.WaitForPrevious(clock.New(), 15*time.Second)
-	if err := registerProtocolHandler(); err != nil {
-		slog.Warn("registering enbu protocol handler", "err", err)
+	setup := runsAsSetup(Version)
+	// The setup program runs from the download folder; only the installed
+	// app handles enbu:// links.
+	if !setup {
+		if err := registerProtocolHandler(); err != nil {
+			slog.Warn("registering enbu protocol handler", "err", err)
+		}
+		refreshInstallation(Version)
 	}
-	if err := run(); err != nil {
+	if err := run(setup); err != nil {
 		slog.Error("desktop app failed", "err", err)
 		return 1
 	}
 	return 0
 }
 
-func run() error {
+// run shows the app, or the setup screen when setup is set.
+func run(setup bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -207,25 +217,23 @@ func run() error {
 	core.AppVersion = Version
 
 	var mainWindow *application.WebviewWindow
-	wailsApp := application.New(appOptions(core, cancel, &mainWindow))
-	desktop.Attach(ctx, core, desktop.Host{
+	wailsApp := application.New(appOptions(core, cancel, &mainWindow, setup))
+	host := desktop.Host{
 		PickDirectory: func(ctx context.Context) (string, error) {
 			return pickDirectory(ctx, wailsApp, mainWindow)
 		},
 		OpenURL: wailsApp.Browser.OpenURL,
-		Updater: newUpdater(Version, wailsApp.Quit),
-	})
+	}
+	window := setupWindow()
+	if setup {
+		host.Installer = newInstaller(Version, wailsApp.Quit)
+	} else {
+		host.Updater = newUpdater(Version, wailsApp.Quit)
+		window = appWindow()
+	}
+	desktop.Attach(ctx, core, host)
 
-	mainWindow = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  appName,
-		Width:  1100,
-		Height: 760,
-		// The sidebar hides below 768px, so half-screen windows can shrink further.
-		MinWidth:         640,
-		MinHeight:        520,
-		URL:              "/",
-		BackgroundColour: application.NewRGB(0xfa, 0xfa, 0xfa),
-	})
+	mainWindow = wailsApp.Window.NewWithOptions(window)
 	mainWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		if desktop.DotenvEditorOpen(core) {
 			event.Cancel()
@@ -239,10 +247,28 @@ func run() error {
 	return wailsApp.Run()
 }
 
+// appWindow is the app's main window.
+func appWindow() application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
+		Title:  appName,
+		Width:  1100,
+		Height: 760,
+		// The sidebar hides below 768px, so half-screen windows can shrink further.
+		MinWidth:         640,
+		MinHeight:        520,
+		URL:              "/",
+		BackgroundColour: application.NewRGB(0xfa, 0xfa, 0xfa),
+	}
+}
+
 // appOptions configures the app around core. A second launch brings
-// *mainWindow forward once it exists; shutting down calls cancel.
-func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **application.WebviewWindow) application.Options {
-	return application.Options{
+// *mainWindow forward once it exists, or, when the setup program just
+// replaced the app, restarts into the new copy; shutting down calls cancel.
+// The setup program takes its own single-instance lock instead of the
+// app's, so it never hands itself to a running app and two never install
+// at once.
+func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **application.WebviewWindow, setup bool) application.Options {
+	options := application.Options{
 		Name:        appName,
 		Description: "End-to-end encrypted file sharing",
 		Icon:        assets.Icon,
@@ -252,10 +278,14 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		},
 		MarshalError: marshalError,
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(web.FrontendFS()),
+			Handler: frontendHandler(application.AssetFileServerFS(web.FrontendFS())),
 		},
 		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(os.Getenv), config.DefaultDataDir(os.Getenv), func(data application.SecondInstanceData) {
 			slog.Info("second instance launch", "args", data.Args, "cwd", data.WorkingDir)
+			if replaceRequested(data.Args) {
+				makeWay(application.Get().Quit)
+				return
+			}
 			if *mainWindow != nil {
 				activate(*mainWindow)
 			}
@@ -274,4 +304,16 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 			}
 		},
 	}
+	if setup {
+		// One setup program at a time, apart from the app's own lock.
+		options.SingleInstance = &application.SingleInstanceOptions{
+			UniqueID: desktopID + setupInstanceSuffix,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if *mainWindow != nil {
+					activate(*mainWindow)
+				}
+			},
+		}
+	}
+	return options
 }

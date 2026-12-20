@@ -13,5 +13,6 @@ export {
     OAuthState,
     OAuthStatus,
     RepoInfo,
+    SetupStatus,
     UpdateStatus
 } from "./models.js";

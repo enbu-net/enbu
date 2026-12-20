@@ -7,7 +7,11 @@ param(
     [string]$App,
     [string]$Diagnostics,
     [string]$UnsavedCloseFixture,
-    [string]$UnsavedCloseCLI
+    [string]$UnsavedCloseCLI,
+    # -App is a release-versioned download: install it with its own setup
+    # screen, open the installed app, then uninstall it the way Settings >
+    # Apps does.
+    [switch]$Install
 )
 
 Set-StrictMode -Version Latest
@@ -183,6 +187,18 @@ public static class EnbuDesktopSmoke {
     static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")]
     static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    // PressDialogButton clicks the message box button with this control ID
+    // (IDOK 1, IDCANCEL 2, IDYES 6) the way the button reports a click.
+    public static bool PressDialogButton(IntPtr dialog, int id) {
+        IntPtr button = GetDlgItem(dialog, id);
+        if (button == IntPtr.Zero || !IsWindowVisible(button))
+            return false;
+        const uint command = 0x0111; // WM_COMMAND, BN_CLICKED in the high word
+        return PostMessage(dialog, command, (IntPtr)id, button);
+    }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, EntryPoint = "SendMessageTimeoutW")]
     static extern IntPtr WriteWindowText(IntPtr window, uint message, UIntPtr max, string text,
         uint flags, uint timeout, out UIntPtr result);
@@ -510,6 +526,9 @@ if (-not [EnbuDesktopSmoke]::HasInteractiveDesktop()) {
 if (-not $App -or -not $Diagnostics) {
     throw 'Specify -App and a fresh runner-local -Diagnostics directory'
 }
+if ($Install -and $UnsavedCloseFixture) {
+    throw 'Run the install proof and the native close fixture separately'
+}
 if ([bool]$UnsavedCloseFixture -ne [bool]$UnsavedCloseCLI) {
     throw 'Specify both native close fixture binaries or neither'
 }
@@ -535,7 +554,7 @@ $env:XDG_DATA_HOME = Join-Path $root profile
 $env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $root roaming)).FullName
 $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $root local)).FullName
 $settings = Join-Path $env:XDG_DATA_HOME 'enbu\gui.toml'
-if (-not $UnsavedCloseFixture) {
+if (-not $UnsavedCloseFixture -and -not $Install) {
     $downloads = [EnbuDesktopSmoke]::DownloadsDirectory()
     if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
         throw 'The hosted runner Downloads folder does not exist'
@@ -1228,6 +1247,99 @@ function Invoke-UnsavedCloseProof {
     }
 }
 
+# The installer writes where Windows keeps per-user apps, as the shell names
+# those folders: this disposable runner's real profile and HKEY_CURRENT_USER,
+# not the redirected LOCALAPPDATA above, which still holds the app's own data.
+$installRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\enbu'
+$installedExe = Join-Path $installRoot 'enbu-desktop.exe'
+$startShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'enbu.lnk'
+$uninstallEntry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\net.enbu.desktop'
+$protocolCommand = 'HKCU:\Software\Classes\enbu\shell\open\command'
+# The English dialog title in desktop/wails/setup_text.go.
+$uninstallTitle = 'Uninstall enbu'
+
+function Press-DialogButton($title, $name, [int[]]$ids) {
+    # Message box buttons are found by control ID, not by their localized
+    # caption, and clicked with the WM_COMMAND they send; UIA did not find
+    # them on the runner. A lone OK button carries IDCANCEL (2), so Esc
+    # closes the box, rather than IDOK (1).
+    Wait-For "$name in the $title dialog" {
+        foreach ($window in [EnbuDesktopSmoke]::WindowsFor($script:process.Id)) {
+            if (-not $window.Visible -or $window.Title -cne $title) { continue }
+            foreach ($id in $ids) {
+                if ([EnbuDesktopSmoke]::PressDialogButton($window.Handle, $id)) { return $true }
+            }
+        }
+    } | Out-Null
+}
+
+function Wait-Exit($process, $description, $seconds = 30) {
+    # Wait-For fails when the watched process exits, so watch none.
+    $script:process = $null
+    Wait-For $description { $process.HasExited } $seconds | Out-Null
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) { throw "$description exited with $($process.ExitCode)" }
+}
+
+function Assert-Uninstalled {
+    foreach ($path in @($installRoot, $startShortcut, $uninstallEntry)) {
+        if (Test-Path -LiteralPath $path) { throw "Left behind: $path" }
+    }
+}
+
+function Invoke-InstallProof {
+    $script:step = 'check for an earlier installation'
+    Assert-Uninstalled
+    $sourceHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+
+    $script:step = 'open the downloaded release'
+    Launch
+    $script:step = 'install'
+    $setup = $script:process
+    Click-WebView (Wait-For 'Install button' { Button $messages.setup_install } 15)
+    Wait-Exit $setup 'setup program after installing'
+
+    $script:step = 'installed app opens'
+    $script:process = Wait-For 'installed enbu process' {
+        Get-Process -Name 'enbu-desktop' -ErrorAction SilentlyContinue | Where-Object {
+            $null -ne $_.Path -and [string]::Equals($_.Path, $installedExe, [StringComparison]::OrdinalIgnoreCase)
+        } | Select-Object -First 1
+    } 15
+    $script:launchProcessHandle = $script:process.SafeHandle
+    $window = Wait-For 'installed enbu window' { Window 'enbu' } 15
+    $script:launchWindow = [IntPtr]$window.Current.NativeWindowHandle
+    Wait-For 'the app, not the setup screen' { Button $messages.welcome_openFolder } 15 | Out-Null
+
+    $script:step = 'check the installation'
+    if ((Get-FileHash -LiteralPath $installedExe -Algorithm SHA256).Hash -cne $sourceHash) {
+        throw 'The installed app differs from the download'
+    }
+    if (-not (Test-Path -LiteralPath $startShortcut -PathType Leaf)) { throw 'No Start menu shortcut' }
+    $entry = Get-ItemProperty -LiteralPath $uninstallEntry
+    if ($entry.DisplayVersion -cne '9.9.9' -or
+        -not [string]::Equals($entry.InstallLocation, $installRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        $entry.UninstallString -cne ('"' + $entry.InstallLocation + '\enbu-desktop.exe" --uninstall')) {
+        throw "Unexpected uninstall entry: $($entry | Out-String)"
+    }
+    $handler = Wait-For 'enbu:// handler of the installed app' {
+        (Get-ItemProperty -LiteralPath $protocolCommand -ErrorAction SilentlyContinue).'(default)'
+    }
+    if (-not $handler.StartsWith('"' + $entry.InstallLocation + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "The enbu:// handler runs another copy: $handler"
+    }
+    Close-App
+
+    $script:step = 'uninstall'
+    $uninstaller = Start-Process -FilePath $installedExe -ArgumentList '--uninstall' -WorkingDirectory $root -PassThru
+    $script:process = $uninstaller
+    Press-DialogButton $uninstallTitle 'Yes' 6
+    Press-DialogButton $uninstallTitle 'OK' 1, 2
+    Wait-Exit $uninstaller 'uninstaller'
+    Assert-Uninstalled
+    if (Test-Path -LiteralPath $protocolCommand) { throw 'The enbu:// handler remains' }
+    Write-Output "PASS Windows install, first launch and uninstall ($([int]$clock.Elapsed.TotalSeconds) sec)"
+}
+
 function Show-StartupDiagnostics {
     if ($null -ne $script:process) {
         $script:process.Refresh()
@@ -1281,6 +1393,10 @@ function Save-Diagnostics {
 try {
     if ($UnsavedCloseFixture) {
         Invoke-UnsavedCloseProof
+        return
+    }
+    if ($Install) {
+        Invoke-InstallProof
         return
     }
     $script:step = 'create isolated Downloads fixture folders'

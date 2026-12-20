@@ -271,5 +271,15 @@
   "artifact_destination": "{id} の保存先",
   "settings_security": "セキュリティ",
   "settings_clipboardClear": "コピーした値を消すまで",
-  "settings_clipboardClearHint": "秒、0 で消さない"
+  "settings_clipboardClearHint": "秒、0 で消さない",
+  "setup_loading": "読み込み中…",
+  "setup_install": "インストール",
+  "setup_update": "更新",
+  "setup_reinstall": "インストールし直す",
+  "setup_downgrade": "置き換える",
+  "setup_directory": "インストール先",
+  "setup_change": "変更",
+  "setup_open": "enbu を開く",
+  "setup_installing": "enbu をインストールしています…",
+  "setup_opening": "enbu を開いています…"
 }

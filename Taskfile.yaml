@@ -208,7 +208,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/...
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/... ./pkg/wininstall/...
 
   identity/test/e2e:
     desc: Run Identity CLI E2E with local OCI and persistent vTPM (real OS keyring required)
@@ -630,19 +630,13 @@ tasks:
     dir: desktop/wails
     vars:
       WAILS3: ../../.tmp/bin/wails3{{exeExt}}
-      STAGE: ../../.tmp/release/windows_{{.GOARCH}}
-    env:
-      # The commit time stands in for the build time in release archives
-      # (https://reproducible-builds.org/specs/source-date-epoch/). Without
-      # Git history the task fails rather than date the archive wrong.
-      SOURCE_DATE_EPOCH:
-        sh: git log -1 --format=%ct
     cmds:
-      - rm -rf {{.STAGE}} && mkdir -p build {{.STAGE}}
+      - mkdir -p build ../../dist
       - '{{.WAILS3}} generate icons -input ../../assets/icon.png -windowsfilename build/icon.ico -macfilename build/icons.icns'
       - '{{.WAILS3}} generate syso -arch {{.GOARCH}} -icon build/icon.ico -manifest packaging/windows/enbu-desktop.exe.manifest -out rsrc_windows_{{.GOARCH}}.syso'
-      - CGO_ENABLED=0 GOOS=windows GOARCH={{.GOARCH}} go build -tags production -trimpath -ldflags "-s -w -X main.Version={{.VERSION}} -H windowsgui" -o {{.STAGE}}/enbu-desktop.exe .
-      - go run ../../tools/reproarchive zip ../../dist/enbu-desktop_{{.VERSION}}_windows_{{.GOARCH}}.zip {{.STAGE}}
+      # The asset is the app itself, not an archive: run as a download, it
+      # offers to install itself (desktop/wails/setup.go).
+      - CGO_ENABLED=0 GOOS=windows GOARCH={{.GOARCH}} go build -tags production -trimpath -ldflags "-s -w -X main.Version={{.VERSION}} -H windowsgui" -o ../../dist/enbu-desktop_{{.VERSION}}_windows_{{.GOARCH}}.exe .
 
   # The Linux app links GTK 4 and WebKitGTK 6.0 through cgo, so it is built in
   # the pinned toolchain image of tools/release-linux, never with the runner's

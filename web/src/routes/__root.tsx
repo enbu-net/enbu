@@ -14,6 +14,16 @@ export const Route = createRootRoute({
 });
 
 function RootWithProviders() {
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  // The Windows setup program shows only its own screen, before any
+  // workspace or account exists.
+  if (path === "/setup") {
+    return (
+      <UserErrorGate>
+        <Outlet />
+      </UserErrorGate>
+    );
+  }
   return (
     <UserErrorGate>
       <SessionProvider>
