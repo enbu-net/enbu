@@ -273,7 +273,11 @@ most 65,536. A device refuses its own writes from 4,096 below that limit, so
 honest writes from several devices still fit. Intake never accepts a Commit
 that would take the count past 65,536: replaying a batch in causal order
 (ties broken by digest), a device drops such a Commit and its descendants as
-it drops an invalid one. A writer that skips the check, such as an older
+it drops an invalid one, also descendants still waiting on another parent.
+A Commit it already accepted stays: it is replayed first and never dropped,
+also on a reload without the local replica. Near the limit, devices that saw
+Commits in a different order may therefore keep different ones until the
+next cut, which carries the cutting device's receipts. A writer that skips the check, such as an older
 client, a modified one or a leaked device, can therefore fill the scope but
 cannot stop an administrator's cut, so its device can still be removed.
 Its Commits past the limit are lost. `enbu status` reports the count and warns from
