@@ -118,13 +118,19 @@ func (a *App) acceptControl(ctx context.Context, where ArtifactLocation, s *arti
 	if controls.Head.ID() != id {
 		return artifact.ErrControlFork
 	}
-	s.Workspace, s.pending, err = openArtifactFor(ctx, s.repo, controls, s.device, s.scope, &s.pin, s.directory, repository.LoadOptions{})
+	var waiting []artifact.Digest
+	s.Workspace, s.pending, waiting, err = openArtifactFor(ctx, s.repo, controls, s.device, s.scope, &s.pin, s.directory, repository.LoadOptions{})
 	if err != nil {
 		return err
 	}
+	// Only the new epoch must be complete. An old-epoch Commit the cut left
+	// out that cannot be kept for recovery yet (its data may never arrive,
+	// as after removing the device that wrote it) keeps waiting and is
+	// retried on every open.
 	if len(s.pending) != 0 {
 		return artifact.ErrDependency
 	}
+	s.pending = append(s.pending, waiting...)
 	s.pin.Management = nil
 	return s.savePin(ctx)
 }

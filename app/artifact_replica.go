@@ -69,10 +69,11 @@ func (s *artifactSession) refresh(ctx context.Context, id artifact.Digest) error
 	if err != nil {
 		return err
 	}
-	view, pending, err := openArtifactFor(ctx, s.repo, controls, s.device, s.scope, &s.pin, s.directory, repository.LoadOptions{Include: []artifact.Digest{id}})
+	view, pending, waiting, err := openArtifactFor(ctx, s.repo, controls, s.device, s.scope, &s.pin, s.directory, repository.LoadOptions{Include: []artifact.Digest{id}})
 	if err != nil {
 		return err
 	}
+	pending = append(pending, waiting...)
 	s.Workspace, s.pending = view, pending
 	return nil
 }
