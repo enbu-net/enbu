@@ -266,18 +266,37 @@ func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool
     throw Failure("\(stage): no writable native selection; AX actions \(offered.joined(separator: ","))")
 }
 
-func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) throws {
-    try press(element(ax, [kAXButtonRole], labels), "open native folder picker")
-    var openPanel = try wait("native folder picker") { panel(ax) }
+func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, stage: String) throws {
+    let chooser = try wait("\(stage): app-owned folder-picker control") {
+        find(ax) { ownerPID($0) == pid && matches($0, [kAXButtonRole], labels) }
+    }
+    try press(chooser, "\(stage): open native folder picker")
+    var openPanel = try wait("\(stage): native folder picker") { () -> AXUIElement? in
+        guard let dialog = panel(ax), ownerPID(dialog) == pid else { return nil }
+        return dialog
+    }
     if let path {
         let fixture = path.lastPathComponent
         var downloadsSelected = false
         var downloadsLocation = false
         var selectionCapabilities = Set<String>()
         do {
-            let initialTarget = fixtureRow(openPanel, pid, fixture, &selectionCapabilities)
-            if initialTarget == nil {
-                let downloads = try wait("owned Downloads sidebar row") { row(openPanel, pid, "Downloads", sidebar: true) }
+            // The sheet's accessibility tree populates asynchronously. On
+            // every poll, fetch the live owned panel and accept either the
+            // exact selectable fixture or the real Downloads sidebar row.
+            let ready = try wait("\(stage): owned fixture or Downloads favorite") { () -> (fixture: AXUIElement?, downloads: AXUIElement?)? in
+                guard let dialog = panel(ax), ownerPID(dialog) == pid else { return nil }
+                openPanel = dialog
+                if let target = fixtureRow(dialog, pid, fixture, &selectionCapabilities) {
+                    return (target, nil)
+                }
+                if let downloads = row(dialog, pid, "Downloads", sidebar: true) {
+                    return (nil, downloads)
+                }
+                return nil
+            }
+            let initialTarget = ready.fixture
+            if let downloads = ready.downloads {
                 try selectRow(downloads, pid, "navigate to Downloads", sidebar: true)
             }
             let target: AXUIElement
@@ -339,7 +358,67 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?) t
         guard ownerPID(cancel) == pid else { throw Failure("cancel control belongs to another app") }
         try press(cancel, "cancel native folder picker")
     }
-    _ = try wait("native folder picker dismissed") { panel(ax) == nil ? true : nil }
+    _ = try wait("\(stage): native folder picker dismissed") { panel(ax) == nil ? true : nil }
+}
+
+
+func fontControl(_ ax: AXUIElement, _ pid: pid_t, stage: String = "app-owned Font size control") throws -> AXUIElement {
+    try wait(stage) {
+        find(ax) { node in
+            guard ownerPID(node) == pid,
+                  text(node, [kAXRoleAttribute]).contains(where: {
+                      [kAXTextFieldRole, kAXIncrementorRole, "AXSpinButton"].contains($0)
+                  }) else { return false }
+            if text(node, [kAXTitleAttribute, kAXDescriptionAttribute]).contains("Font size") {
+                return true
+            }
+            guard let label = elementAttribute(node, kAXTitleUIElementAttribute),
+                  ownerPID(label) == pid else { return false }
+            return text(label, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute])
+                .contains("Font size")
+        }
+    }
+}
+
+func fontValue(_ node: AXUIElement) -> Int? {
+    let value = attr(node, kAXValueAttribute)
+    if let raw = value as? String { return Int(raw) }
+    return (value as? NSNumber)?.intValue
+}
+
+func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
+    let field = try fontControl(ax, pid)
+    guard let old = fontValue(field), (10...24).contains(old) else {
+        throw Failure("font size is not an in-range numeric control")
+    }
+    let new = old < 24 ? old + 1 : old - 1
+    // AXIncrement may report success without dispatching a WKWebView input
+    // event. Use the owned field's real keyboard route instead.
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
+        throw Failure("could not focus the owned font size field")
+    }
+    _ = try wait("focused font size input belongs to the staged application") { () -> Bool? in
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+              ownerPID(focused) == pid, CFEqual(focused, field) else { return nil }
+        return true
+    }
+    let arrow: CGKeyCode = old < 24 ? 126 : 125
+    guard let down = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: arrow, keyDown: false) else {
+        throw Failure("could not construct the native arrow key event")
+    }
+    down.postToPid(pid)
+    up.postToPid(pid)
+    _ = try wait("changed font size \(old) → \(new) in the live WKWebView") { () -> Bool? in
+        guard let current = elementAttribute(ax, kAXFocusedUIElementAttribute),
+              ownerPID(current) == pid, fontValue(current) == new else { return nil }
+        return true
+    }
+    let live = try fontControl(ax, pid)
+    guard fontValue(live) == new else { throw Failure("the labeled field did not retain the keyboard edit") }
+    return new
 }
 
 func resize(_ ax: AXUIElement) throws {
@@ -543,14 +622,13 @@ func run(_ bundle: URL) throws {
         }
     }
 
-    try choose(ax, app.processIdentifier, ["Open folder…"], folders[0])
+    try choose(ax, app.processIdentifier, ["Open folder…"], folders[0], stage: "initial workspace")
     let initial = try checkedConfig(config, folders[0])
     _ = try wait("setup visible for initial folder") { heading(ax, "Set up enbu") ? true : nil }
     try resize(ax)
     try press(element(ax, [NSAccessibility.Role.link.rawValue], ["Settings"]), "open compact settings")
     _ = try wait("Settings route") { heading(ax, "Settings") ? true : nil }
-
-    try choose(ax, app.processIdentifier, ["Open folder…"], nil)
+    try choose(ax, app.processIdentifier, ["Open folder…"], nil, stage: "cancel from Settings")
     // Wait for a complete frontend↔native picker cycle, not just dismissal.
     _ = try wait("picker action complete after cancel") {
         find(ax) {
@@ -562,16 +640,28 @@ func run(_ bundle: URL) throws {
         throw Failure("cancel changed Settings or the persisted selection")
     }
 
-    try choose(ax, app.processIdentifier, ["Open folder…"], folders[2])
+    try choose(ax, app.processIdentifier, ["Open folder…"], folders[2], stage: "malformed workspace")
     _ = try element(ax, [kAXStaticTextRole], ["An unexpected error occurred.", "The input is invalid."])
     guard heading(ax, "Settings"), try Data(contentsOf: config) == initial,
           try Data(contentsOf: descriptor) == malformed else {
         throw Failure("invalid workspace changed Settings, selection, or descriptor")
     }
 
-    try choose(ax, app.processIdentifier, ["Open folder…"], folders[1])
+    try choose(ax, app.processIdentifier, ["Open folder…"], folders[1], stage: "switch to workspace B")
     let saved = try checkedConfig(config, folders[1])
     _ = try wait("successful switch closed Settings") { heading(ax, "Set up enbu") ? true : nil }
+
+    // Finish the initial picker checks before sending the native preference input.
+    let compactSettings = try wait("compact Settings link before editing Font size") {
+        find(ax) {
+            ownerPID($0) == app.processIdentifier &&
+                matches($0, [NSAccessibility.Role.link.rawValue], ["Settings"])
+        }
+    }
+    try press(compactSettings, "reopen compact Settings for the preference edit")
+    _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
+    let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
+    output("Native Settings: live compact Font size changed to \(editedFontSize)")
     stop(app)
 
     let restarted = try launch()
@@ -583,10 +673,23 @@ func run(_ bundle: URL) throws {
     }
     guard try Data(contentsOf: config) == saved else { throw Failure("restart changed the saved selection") }
     try checkedCurrentWorkspace(newAX, folders[1], folders[0])
-    try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0])
+    try choose(newAX, restarted.processIdentifier, ["Add folder", "Open folder…"], folders[0], stage: "switch back after restart")
     _ = try checkedConfig(config, folders[0])
     try checkedCurrentWorkspace(newAX, folders[0], folders[1])
     print("PASS macOS native picker: select A, cancel, reject invalid, select B, restart B, switch A")
+    // The checked workspace buttons above establish the wide sidebar layout.
+    // Unlike the compact toolbar, the wide sidebar exposes Settings as a button.
+    let pid = restarted.processIdentifier
+    let settings = try wait("Settings button in the restarted app's wide sidebar") {
+        find(newAX) { ownerPID($0) == pid && matches($0, [kAXButtonRole], ["Settings"]) }
+    }
+    try press(settings, "reopen Settings from the restarted app's sidebar")
+    _ = try wait("Settings route after restart") { heading(newAX, "Settings") ? true : nil }
+    let reopenedFont = try fontControl(newAX, pid, stage: "app-owned Font size control after restart")
+    guard fontValue(reopenedFont) == editedFontSize else {
+        throw Failure("font size did not persist across the existing macOS app restart")
+    }
+    print("PASS macOS native Settings: real number control change persisted in WKWebView after restart")
     if let relaunchFailure { throw relaunchFailure }
 }
 
