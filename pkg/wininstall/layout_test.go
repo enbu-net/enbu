@@ -63,10 +63,10 @@ func TestLayoutHolds(t *testing.T) {
 func TestLayoutContains(t *testing.T) {
 	t.Parallel()
 	l := NewLayout(`C:\L`, `C:\P`)
-	if !l.Contains(`c:\l\programs\enbu\x.exe`) {
+	if !l.Contains(`c:\l\enbu\x.exe`) {
 		t.Error("a file in the directory is not contained")
 	}
-	if l.Contains(`C:\L\Programs\enbu-other\x.exe`) || l.Contains(`C:\L\Programs\enbu`) {
+	if l.Contains(`C:\L\enbu-other\x.exe`) || l.Contains(`C:\L\enbu`) {
 		t.Error("a sibling or the directory itself is contained")
 	}
 }
@@ -81,9 +81,9 @@ func TestEntry(t *testing.T) {
 	checks := map[string]string{
 		"DisplayName":     "enbu",
 		"DisplayVersion":  "1.2.3",
-		"DisplayIcon":     `C:\L\Programs\enbu\enbu-desktop.exe,0`,
-		"InstallLocation": `C:\L\Programs\enbu`,
-		"UninstallString": `"C:\L\Programs\enbu\enbu-desktop.exe" --uninstall`,
+		"DisplayIcon":     `C:\L\enbu\enbu-desktop.exe,0`,
+		"InstallLocation": `C:\L\enbu`,
+		"UninstallString": `"C:\L\enbu\enbu-desktop.exe" --uninstall`,
 	}
 	for name, want := range checks {
 		if got := values[name]; got.IsNumber || got.Text != want {
@@ -111,9 +111,9 @@ func TestClaimsProtocol(t *testing.T) {
 	t.Parallel()
 	l := NewLayout(`C:\L`, `C:\P`)
 	for command, want := range map[string]bool{
-		`"C:\L\Programs\enbu\enbu-desktop.exe" "%1"`: true,
+		`"C:\L\enbu\enbu-desktop.exe" "%1"`: true,
 		`"C:\Downloads\enbu-desktop.exe" "%1"`:       false,
-		`C:\L\Programs\enbu\enbu-desktop.exe "%1"`:   false,
+		`C:\L\enbu\enbu-desktop.exe "%1"`:   false,
 		`"`:  false,
 		`""`: false,
 		``:   false,
