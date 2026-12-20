@@ -35,6 +35,8 @@ administrator, opens, and appears in the Start menu and under Settings > Apps, w
 uninstalls. Updates are not automatic: in the app, open Settings > About, check for an
 update, install it and restart enbu.
 
+**Switching from the Windows desktop ZIP?** The old in-app updater can't install the EXE. Download the Windows desktop EXE for your PC (x64 or Arm64) from the [official Releases page](https://github.com/enbu-net/enbu/releases) and install it once. For later updates, use Settings > About. This does not apply to the CLI or VS Code extension.
+
 Check a download before installing it: every release asset is signed and attested by the
 release workflow, and every asset can be rebuilt bit for bit from the tag (a `.dmg` by
 its contents). See

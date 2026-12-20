@@ -60,6 +60,10 @@ def test_collects_assets_and_renders_sorted_download_table(tmp_path: Path) -> No
         "| Windows | x64 | [`enbu_v1.2.3_windows_amd64.zip`](https://github.com/yashikota/enbu/releases/download/v1.2.3/enbu_v1.2.3_windows_amd64.zip) | [`enbu-desktop_v1.2.3_windows_amd64.exe`](https://github.com/yashikota/enbu/releases/download/v1.2.3/enbu-desktop_v1.2.3_windows_amd64.exe) | [`enbu-vscode_v1.2.3_windows_amd64.vsix`](https://github.com/yashikota/enbu/releases/download/v1.2.3/enbu-vscode_v1.2.3_windows_amd64.vsix) |",
         "| Windows | arm64 | [`enbu_v1.2.3_windows_arm64.zip`](https://github.com/yashikota/enbu/releases/download/v1.2.3/enbu_v1.2.3_windows_arm64.zip) | [`enbu-desktop_v1.2.3_windows_arm64.exe`](https://github.com/yashikota/enbu/releases/download/v1.2.3/enbu-desktop_v1.2.3_windows_arm64.exe) | [`enbu-vscode_v1.2.3_windows_arm64.vsix`](https://github.com/yashikota/enbu/releases/download/v1.2.3/enbu-vscode_v1.2.3_windows_arm64.vsix) |",
         "",
+        "**Switching from the Windows desktop ZIP?** The old in-app updater can't install the EXE. Download the Windows desktop EXE for your PC (x64 or Arm64) from the table and install it once. For later updates, use Settings > About.",
+        "",
+        "**Windows デスクトップの ZIP 版から切り替える場合:** アプリ内更新では切り替えられません。上の表から PC に合うデスクトップ用 EXE（x64 または Arm64）をダウンロードし、一度だけインストールしてください。以降の更新は［設定］>［情報］から行えます。",
+        "",
         "## What's Changed",
         "",
         "* Add a feature",
@@ -80,6 +84,7 @@ def test_renders_missing_asset_as_dash_and_unknown_labels_verbatim() -> None:
     assert "/enbu%20desktop.zip) | — |" in result
     assert "| freebsd | riscv64 | [`enbu_release-1_freebsd_riscv64.tar.gz`]" in result
     assert "/release%2F1/enbu%20desktop.zip" in result
+    assert "Switching from the Windows desktop ZIP" not in result
 
 
 def test_rejects_directory_without_matching_assets(tmp_path: Path) -> None:

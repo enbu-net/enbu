@@ -136,6 +136,23 @@ def render_release_notes(
             f"| {OS_LABELS.get(os_name, os_name)} | {ARCH_LABELS.get(arch, arch)} | {links} |"
         )
 
+    if any(
+        os_name == "windows" and name.endswith(".exe")
+        for (os_name, _), name in assets.get("desktop", {}).items()
+    ):
+        lines.extend(
+            (
+                "",
+                "**Switching from the Windows desktop ZIP?** The old in-app updater can't "
+                "install the EXE. Download the Windows desktop EXE for your PC (x64 or "
+                "Arm64) from the table and install it once. For later updates, use Settings > About.",
+                "",
+                "**Windows デスクトップの ZIP 版から切り替える場合:** アプリ内更新では切り替えられません。"
+                "上の表から PC に合うデスクトップ用 EXE（x64 または Arm64）をダウンロードし、"
+                "一度だけインストールしてください。以降の更新は［設定］>［情報］から行えます。",
+            )
+        )
+
     if generated_notes.strip():
         lines.extend(("", generated_notes.strip()))
 
