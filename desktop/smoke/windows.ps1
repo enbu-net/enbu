@@ -191,7 +191,7 @@ public static class EnbuDesktopSmoke {
     static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     // PressDialogButton clicks the message box button with this control ID
-    // (IDOK 1, IDYES 6) the way the button itself reports a click.
+    // (IDOK 1, IDCANCEL 2, IDYES 6) the way the button reports a click.
     public static bool PressDialogButton(IntPtr dialog, int id) {
         IntPtr button = GetDlgItem(dialog, id);
         if (button == IntPtr.Zero || !IsWindowVisible(button))
@@ -1258,15 +1258,16 @@ $protocolCommand = 'HKCU:\Software\Classes\enbu\shell\open\command'
 # The English dialog title in desktop/wails/setup_text.go.
 $uninstallTitle = 'Uninstall enbu'
 
-function Press-DialogButton($title, $name, $id) {
+function Press-DialogButton($title, $name, [int[]]$ids) {
     # Message box buttons are found by control ID, not by their localized
     # caption, and clicked with the WM_COMMAND they send; UIA did not find
-    # them on the runner.
+    # them on the runner. A lone OK button carries IDCANCEL (2), so Esc
+    # closes the box, rather than IDOK (1).
     Wait-For "$name in the $title dialog" {
         foreach ($window in [EnbuDesktopSmoke]::WindowsFor($script:process.Id)) {
-            if ($window.Visible -and $window.Title -ceq $title -and
-                [EnbuDesktopSmoke]::PressDialogButton($window.Handle, $id)) {
-                return $true
+            if (-not $window.Visible -or $window.Title -cne $title) { continue }
+            foreach ($id in $ids) {
+                if ([EnbuDesktopSmoke]::PressDialogButton($window.Handle, $id)) { return $true }
             }
         }
     } | Out-Null
@@ -1332,7 +1333,7 @@ function Invoke-InstallProof {
     $uninstaller = Start-Process -FilePath $installedExe -ArgumentList '--uninstall' -WorkingDirectory $root -PassThru
     $script:process = $uninstaller
     Press-DialogButton $uninstallTitle 'Yes' 6
-    Press-DialogButton $uninstallTitle 'OK' 1
+    Press-DialogButton $uninstallTitle 'OK' 1, 2
     Wait-Exit $uninstaller 'uninstaller'
     Assert-Uninstalled
     if (Test-Path -LiteralPath $protocolCommand) { throw 'The enbu:// handler remains' }
