@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"context"
 	"crypto/sha512"
 	"errors"
 	"slices"
@@ -19,21 +18,12 @@ import (
 func TestRemovalDoesNotWaitForPendingCommits(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		publish func(t *testing.T, ctx context.Context, store storage.Store, w *Workspace, p *Publication) storage.Store
+		name     string
+		observed []artifact.Version
+		changes  bool // whether the changes are published with the Commit
 	}{
-		{"phantom parent", func(t *testing.T, ctx context.Context, store storage.Store, _ *Workspace, p *Publication) storage.Store {
-			if _, err := p.Publish(ctx, store); err != nil {
-				t.Fatal(err)
-			}
-			return store
-		}},
-		{"absent changes", func(t *testing.T, ctx context.Context, store storage.Store, _ *Workspace, p *Publication) storage.Store {
-			if err := store.Publish(ctx, storage.Object{Kind: storage.ArtifactCommit, Rev: address(artifact.Digest(sha512.Sum384(p.Commit))), Head: p.Commit}); err != nil {
-				t.Fatal(err)
-			}
-			return store
-		}},
+		{"phantom parent", []artifact.Version{{Commit: artifact.Digest{0xee}, Artifact: artifact.ID{7}}}, true},
+		{"absent changes", []artifact.Version{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -50,16 +40,19 @@ func TestRemovalDoesNotWaitForPendingCommits(t *testing.T) {
 				t.Fatal(err)
 			}
 			writer := cutWorkspace(t, ctx, repo, other.Device, otherKey.Identity)
-			observed := []artifact.Version{}
-			if tc.name == "phantom parent" {
-				observed = []artifact.Version{{Commit: artifact.Digest{0xee}, Artifact: artifact.ID{7}}}
-			}
-			edits := []artifact.Change{{Artifact: artifact.ID{7}, Observed: observed, Value: inline([]byte("v"))}}
+			edits := []artifact.Change{{Artifact: artifact.ID{7}, Observed: tc.observed, Value: inline([]byte("v"))}}
 			pub, err := writer.epoch.Prepare(ctx, store, writer.ControlID(), otherSigner, &artifact.Changes{Kind: artifact.ChangesKind, Edits: edits})
 			if err != nil {
 				t.Fatal(err)
 			}
-			tc.publish(t, ctx, store, writer, pub)
+			if tc.changes {
+				_, err = pub.Publish(ctx, store)
+			} else {
+				err = store.Publish(ctx, storage.Object{Kind: storage.ArtifactCommit, Rev: address(sha512.Sum384(pub.Commit)), Head: pub.Commit})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			controls, err := repo.OpenControls(ctx, artifact.Digest{})
 			if err != nil {
