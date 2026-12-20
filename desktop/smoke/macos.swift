@@ -292,25 +292,41 @@ func goToRunnerDownloads(_ ax: AXUIElement, _ openPanel: AXUIElement, _ pid: pid
         up.postToPid(pid)
     }
 
+    let priorFocus = elementAttribute(ax, kAXFocusedUIElementAttribute)
+    var observed = Set<String>()
     func focusedPathField() -> AXUIElement? {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
-              ownerPID(focused) == pid,
-              text(focused, [kAXRoleAttribute]).contains(where: { [kAXTextFieldRole, "AXComboBox"].contains($0) }) else { return nil }
+              ownerPID(focused) == pid else { return nil }
+        let role = text(focused, [kAXRoleAttribute]).first ?? "unknown"
         var node = focused
-        var nestedSheet = false
+        var roles = [role]
+        var newSheet = false
         for _ in 0..<20 {
-            if CFEqual(node, openPanel) { return nestedSheet ? focused : nil }
-            if text(node, [kAXRoleAttribute]).contains(kAXSheetRole) { nestedSheet = true }
+            if text(node, [kAXRoleAttribute]).contains(kAXSheetRole), !CFEqual(node, openPanel) {
+                newSheet = true
+            }
             guard let parent = elementAttribute(node, kAXParentAttribute),
-                  ownerPID(parent) == pid else { return nil }
+                  ownerPID(parent) == pid, !CFEqual(parent, node) else { break }
+            roles += text(parent, [kAXRoleAttribute])
             node = parent
         }
-        return nil
+        observed.insert(roles.joined(separator: ">"))
+        guard [kAXTextFieldRole, "AXComboBox"].contains(role),
+              newSheet, !roles.contains("AXWebArea"),
+              priorFocus.map({ !CFEqual($0, focused) }) ?? true else { return nil }
+        return focused
     }
 
     try send(5, [.maskCommand, .maskShift]) // G
-    let input = try wait("app-owned Go to Folder field inside the native picker") { focusedPathField() }
+    let input: AXUIElement
+    do {
+        input = try wait("app-owned Go to Folder field in the native modal sheet") { focusedPathField() }
+    } catch {
+        // Role names only: no control values, paths, window titles, or user content.
+        output("Native Go to Folder focused roles: \(observed.sorted().prefix(8).joined(separator: ","))")
+        throw error
+    }
     try send(0, .maskCommand) // A
     guard let focused = focusedPathField(), CFEqual(focused, input) else {
         throw Failure("Go to Folder no longer owns keyboard focus")
