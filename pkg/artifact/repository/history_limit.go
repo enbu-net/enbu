@@ -5,13 +5,15 @@ import "errors"
 // MaxReceipts is how many accepted Artifact updates one cut can carry. Every
 // cut copies the causal receipt of each update ever accepted in the scope,
 // including superseded ones, into one page tree of at most pageLimit entries.
-// The count only grows: a scope that reaches it can no longer admit or
-// remove a device, rotate keys or prune.
+// The count only grows. Intake never accepts past it (see Register.ReplayWithin),
+// even from a writer that skips the check before publishing, so a cut always
+// fits and an administrator can still admit or remove a device, rotate keys
+// or prune.
 const MaxReceipts = pageLimit
 
 // receiptReserve keeps room under MaxReceipts for writes accepted
-// concurrently on other devices, so that an administrator can still cut
-// after local writes stop.
+// concurrently on other devices, so that honest writes from several devices
+// are not dropped at intake after local writes stop.
 const receiptReserve = 1 << 12
 
 // ReceiptWarning is the share of MaxReceipts, in percent, from which callers

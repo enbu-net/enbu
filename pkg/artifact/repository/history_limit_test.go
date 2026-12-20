@@ -103,3 +103,48 @@ func TestReceiptLimitAppliesToResentEdits(t *testing.T) {
 		t.Fatalf("published %d Commits, %v", len(sent), err)
 	}
 }
+
+// A writer that skips the check before publishing (an older client, a
+// modified one or a leaked device) cannot grow the accepted history past a
+// cut: intake keeps at most MaxReceipts, so the device can still be removed.
+func TestReceiptLimitHoldsAgainstWritersThatSkipIt(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := storagetest.NewMemory()
+	owner, key, signer := cutDevice(t, 0)
+	repo, err := Initialize(ctx, store, artifact.ID{1}, artifact.ID{2}, signer, owner.Recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, otherKey, otherSigner := cutDevice(t, 1)
+	if _, err := cutWorkspace(t, ctx, repo, owner.Device, key.Identity).Admit(ctx, signer, key.Identity, &other); err != nil {
+		t.Fatal(err)
+	}
+	writer := cutWorkspace(t, ctx, repo, other.Device, otherKey.Identity)
+	var n uint32
+	const maxEdits = 4096 // the most edits one Commit may carry
+	for range MaxReceipts/maxEdits + 1 {
+		edits := make([]artifact.Change, 0, maxEdits)
+		for range maxEdits {
+			n++
+			var id artifact.ID
+			binary.BigEndian.PutUint32(id[:], n)
+			edits = append(edits, artifact.Change{Artifact: id, Observed: []artifact.Version{}, Value: inline([]byte("v"))})
+		}
+		// Prepare and Publish skip the room check that StageEdit makes.
+		pub, err := writer.epoch.Prepare(ctx, store, writer.ControlID(), otherSigner, &artifact.Changes{Kind: artifact.ChangesKind, Edits: edits})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pub.Publish(ctx, store); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
+	if w.Receipts() != MaxReceipts {
+		t.Fatalf("receipts = %d, want %d", w.Receipts(), MaxReceipts)
+	}
+	if _, err := w.Remove(ctx, signer, key.Identity, other.Device); err != nil {
+		t.Fatalf("removing the writer: %v", err)
+	}
+}
