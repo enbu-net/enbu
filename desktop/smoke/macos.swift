@@ -324,7 +324,7 @@ func goToRunnerDownloads(_ ax: AXUIElement, _ openPanel: AXUIElement, _ pid: pid
     try send(36) // Return; this closes the nested sheet, not the file chooser.
 }
 
-func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, stage: String) throws {
+func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, stage: String, exerciseGoToFolder: Bool = false) throws {
     let chooser = try wait("\(stage): app-owned folder-picker control") {
         find(ax) { ownerPID($0) == pid && matches($0, [kAXButtonRole], labels) }
     }
@@ -336,8 +336,11 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, s
         var downloadsLocation = false
         var selectionCapabilities = Set<String>()
         do {
-            let initialTarget = fixtureRow(openPanel, pid, fixture, &selectionCapabilities)
-            if initialTarget == nil {
+            let initialTarget = exerciseGoToFolder ? nil : fixtureRow(openPanel, pid, fixture, &selectionCapabilities)
+            if exerciseGoToFolder {
+                output("\(stage): exercising native Go to Folder before selecting the fixture")
+                try goToRunnerDownloads(ax, openPanel, pid, path.deletingLastPathComponent())
+            } else if initialTarget == nil {
                 if let downloads = try? wait("\(stage): Downloads favorite", timeout: 2, {
                     guard let current = panel(ax), ownerPID(current) == pid else { return nil as AXUIElement? }
                     openPanel = current
@@ -697,7 +700,7 @@ func run(_ bundle: URL) throws {
         throw Failure("invalid workspace changed Settings, selection, or descriptor")
     }
 
-    try choose(ax, app.processIdentifier, ["Open folder…"], folders[1], stage: "switch to workspace B")
+    try choose(ax, app.processIdentifier, ["Open folder…"], folders[1], stage: "switch to workspace B", exerciseGoToFolder: true)
     let saved = try checkedConfig(config, folders[1])
     _ = try wait("successful switch closed Settings") { heading(ax, "Set up enbu") ? true : nil }
 
