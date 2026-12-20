@@ -614,13 +614,26 @@ func run(_ bundle: URL) throws {
             attr(window, kAXMinimizedAttribute) as? Bool == true ? true : nil
         }
         guard workspace.open(url) else { throw Failure("Launch Services could not open the enbu link") }
-        _ = try wait("running enbu receives the URL and restores its own window") { () -> Bool? in
-            guard app.isRunning, received() == initialCount + 1,
-                  workspace.frontmostApplication?.processIdentifier == pid,
-                  attr(window, kAXMinimizedAttribute) as? Bool == false,
-                  let focused = elementAttribute(ax, kAXFocusedWindowAttribute),
-                  ownerPID(focused) == pid, CFEqual(focused, window) else { return nil }
-            return true
+        do {
+            _ = try wait("running enbu receives the URL and restores its own window") { () -> Bool? in
+                guard app.isRunning, received() == initialCount + 1,
+                      workspace.frontmostApplication?.processIdentifier == pid,
+                      attr(window, kAXMinimizedAttribute) as? Bool == false,
+                      let focused = elementAttribute(ax, kAXFocusedWindowAttribute),
+                      ownerPID(focused) == pid, CFEqual(focused, window) else { return nil }
+                return true
+            }
+        } catch {
+            // Do not print the URL, settings, or raw app logs. Separate
+            // successful OS dispatch from delivery and native window state.
+            let delta = received().map { String($0 - initialCount) } ?? "unavailable"
+            let isFrontmost = workspace.frontmostApplication?.processIdentifier == pid
+            let minimized = (attr(window, kAXMinimizedAttribute) as? Bool).map { String($0) } ?? "unavailable"
+            let sameFocus = elementAttribute(ax, kAXFocusedWindowAttribute).map {
+                ownerPID($0) == pid && CFEqual($0, window)
+            } ?? false
+            output("Native URL diagnostics: dispatch=true callbackDelta=\(delta) appRunning=\(app.isRunning) frontmost=\(isFrontmost) minimized=\(minimized) sameFocusedWindow=\(sameFocus)")
+            throw error
         }
         let bundleID = Bundle(url: bundle)?.bundleIdentifier
         guard let bundleID,
