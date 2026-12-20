@@ -29,6 +29,12 @@ sudo pacman -U ./enbu_vX.Y.Z_linux_amd64.pkg.tar.zst    # Arch
 sudo apt install ./enbu-desktop_vX.Y.Z_linux_amd64.deb  # Desktop app (GTK 4, WebKitGTK 6.0)
 ```
 
+On Windows, run `enbu-setup_vX.Y.Z_windows_amd64.exe` (or `_arm64`) from Releases and
+press Install: it installs the desktop app for the current user only, without an
+administrator, adds it to the Start menu, and lists it under Settings > Apps, where it
+uninstalls. The installed app keeps itself up to date. The `enbu-desktop_*_windows_*.zip`
+stays for a portable copy.
+
 Check a download before installing it: every release asset is signed and attested by the
 release workflow, and every asset can be rebuilt bit for bit from the tag (a `.dmg` by
 its contents). See

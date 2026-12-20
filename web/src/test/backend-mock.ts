@@ -60,5 +60,14 @@ export function createBackendMock() {
     CheckForUpdate: vi.fn(async () => ({ method: "development", current: "", available: false })),
     InstallUpdate: vi.fn(),
     RestartApp: vi.fn(async () => {}),
+    GetSetupStatus: vi.fn(async () => ({
+      action: "install",
+      version: "v1.0.0",
+      installedVersion: "",
+      directory: "C:\\enbu",
+      installed: false,
+    })),
+    InstallApp: vi.fn(),
+    LaunchInstalledApp: vi.fn(async () => {}),
   } satisfies Record<keyof Backend, unknown>;
 }

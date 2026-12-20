@@ -20,10 +20,12 @@ export const mock: {
   currentAccount: string;
   signIn: { session: string; polls: number } | null;
   signInCount: number;
+  setupInstalled: boolean;
 } = {
   selectedRepoPath: mockRepoHistory[0]?.path ?? "",
   accounts: ["octocat", "yashikota"],
   currentAccount: "yashikota",
   signIn: null,
   signInCount: 0,
+  setupInstalled: false,
 };

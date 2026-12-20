@@ -52,6 +52,16 @@ func Install(ctx context.Context, goos string, archive *os.File, target string) 
 	}
 }
 
+// InstallExecutable writes the executable read from src to target the way an
+// update replaces the app: staged beside target, then renamed into place, with
+// a running Windows binary moved to target.old first (see CleanUp). The
+// Windows installer uses it to place the app.
+func InstallExecutable(target string, src io.Reader) error {
+	_, err := os.Lstat(target)
+	moveAside := err == nil && runtime.GOOS == goosWindows
+	return installBinary(target, func(w io.Writer) error { return copyLimited(w, src) }, moveAside)
+}
+
 // installBinary stages a new binary beside target and renames it over
 // target. Windows cannot replace a running executable, but it can rename
 // one, so there the old binary moves to target.old first (see CleanUp).

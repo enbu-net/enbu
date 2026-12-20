@@ -217,6 +217,66 @@ export class RepoInfo {
 }
 
 /**
+ * SetupStatus is what the setup screen shows before and after installing.
+ */
+export class SetupStatus {
+    /**
+     * Action is what installing does now: install, update, reinstall or
+     * downgrade (see wininstall.Action).
+     */
+    "action": string;
+
+    /**
+     * Version is the release the setup program carries.
+     */
+    "version": string;
+
+    /**
+     * InstalledVersion is the installed release, "" when none or unknown.
+     */
+    "installedVersion": string;
+
+    /**
+     * Directory is where the app is installed.
+     */
+    "directory": string;
+
+    /**
+     * Installed reports whether the app is installed.
+     */
+    "installed": boolean;
+
+    /** Creates a new SetupStatus instance. */
+    constructor($$source: Partial<SetupStatus> = {}) {
+        if (!("action" in $$source)) {
+            this["action"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("installedVersion" in $$source)) {
+            this["installedVersion"] = "";
+        }
+        if (!("directory" in $$source)) {
+            this["directory"] = "";
+        }
+        if (!("installed" in $$source)) {
+            this["installed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SetupStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SetupStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SetupStatus($$parsedSource as Partial<SetupStatus>);
+    }
+}
+
+/**
  * UpdateStatus is what the settings screen shows about updates.
  */
 export const UpdateStatus = selfupdate$0.Status;

@@ -555,7 +555,7 @@ tasks:
         set -eu
         cd dist
         set --
-        for f in enbu_*.tar.gz enbu_*.zip enbu_*.deb enbu_*.rpm enbu_*.apk enbu_*.pkg.tar.zst enbu-desktop_* enbu-vscode_*.vsix; do
+        for f in enbu_*.tar.gz enbu_*.zip enbu_*.deb enbu_*.rpm enbu_*.apk enbu_*.pkg.tar.zst enbu-desktop_* enbu-setup_*.exe enbu-vscode_*.vsix; do
           if [ -f "$f" ]; then set -- "$@" "$f"; fi
         done
         # No pipes: set -e must see a failing helper, never hash its short output.
@@ -643,6 +643,9 @@ tasks:
       - '{{.WAILS3}} generate syso -arch {{.GOARCH}} -icon build/icon.ico -manifest packaging/windows/enbu-desktop.exe.manifest -out rsrc_windows_{{.GOARCH}}.syso'
       - CGO_ENABLED=0 GOOS=windows GOARCH={{.GOARCH}} go build -tags production -trimpath -ldflags "-s -w -X main.Version={{.VERSION}} -H windowsgui" -o {{.STAGE}}/enbu-desktop.exe .
       - go run ../../tools/reproarchive zip ../../dist/enbu-desktop_{{.VERSION}}_windows_{{.GOARCH}}.zip {{.STAGE}}
+      # The installer is the same app built as the setup program: run from
+      # the download folder it offers to install itself (desktop/wails/setup.go).
+      - CGO_ENABLED=0 GOOS=windows GOARCH={{.GOARCH}} go build -tags production -trimpath -ldflags "-s -w -X main.Version={{.VERSION}} -X main.Mode=setup -H windowsgui" -o ../../dist/enbu-setup_{{.VERSION}}_windows_{{.GOARCH}}.exe .
 
   # The Linux app links GTK 4 and WebKitGTK 6.0 through cgo, so it is built in
   # the pinned toolchain image of tools/release-linux, never with the runner's

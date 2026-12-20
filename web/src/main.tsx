@@ -24,6 +24,11 @@ document.documentElement.lang = getLocale();
 // Before the first render, so the page never shows the other theme first.
 startTheme();
 startTextSize();
+// The Windows setup program's window draws the Mica backdrop behind the page
+// (desktop/wails/setup.go), so the page lets it show through (app.css).
+if (host === "desktop" && window.location.pathname === "/setup") {
+  document.documentElement.dataset.window = "setup";
+}
 
 declare module "@tanstack/react-router" {
   interface Register {

@@ -45,7 +45,7 @@ SHARED = re.compile(
 #          nightly run on main covers everything else on macOS.
 #   web: the GUI properties exploration of the browser preview
 #   renovate: the Renovate configuration
-DESKTOP = r"desktop/.*|web/.*|packaging/.*|tools/wails3/.*|pkg/selfupdate/.*"
+DESKTOP = r"desktop/.*|web/.*|packaging/.*|tools/wails3/.*|pkg/selfupdate/.*|pkg/wininstall/.*"
 WINDOWS_ZIP = r"tools/reproarchive/[^/]+(?<!_test)\.go"
 IDENTITY = r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process|fsutil|clock|config)/.*|test/identitye2e/.*"
 AREAS = {

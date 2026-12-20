@@ -34,6 +34,7 @@ class ReleaseNotesError(ValueError):
 ASSET_KINDS = (
     ("cli", "CLI", "enbu", r"tar\.gz|zip"),
     ("desktop", "Desktop", "enbu-desktop", r"tar\.gz|zip|dmg"),
+    ("setup", "Installer", "enbu-setup", r"exe"),
     ("vscode", "VS Code", "enbu-vscode", r"vsix"),
 )
 

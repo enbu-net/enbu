@@ -7,6 +7,7 @@ export type {
   OAuthStart,
   OAuthStatus,
   RepoInfo,
+  SetupStatus,
 } from "../bindings/github.com/enbu-net/enbu/desktop/models";
 export type {
   ArtifactBranch,

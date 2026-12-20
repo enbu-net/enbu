@@ -7,6 +7,7 @@ import type {
   OAuthStatus,
   PublicInfo,
   RepoInfo,
+  SetupStatus,
 } from "./types";
 import { noRepo, OAuthState, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
@@ -119,4 +120,23 @@ export const accountMethods = {
   async RestartApp(): Promise<void> {
     throw createAppError("invalid_argument");
   },
+  // The preview plays the Windows setup program at /setup.
+  async GetSetupStatus(): Promise<SetupStatus> {
+    return mockSetupStatus();
+  },
+  async InstallApp(): Promise<SetupStatus> {
+    mock.setupInstalled = true;
+    return mockSetupStatus();
+  },
+  async LaunchInstalledApp(): Promise<void> {},
 } satisfies Partial<Backend>;
+
+function mockSetupStatus(): SetupStatus {
+  return {
+    action: mock.setupInstalled ? "reinstall" : "install",
+    version: "v1.0.0",
+    installedVersion: mock.setupInstalled ? "1.0.0" : "",
+    directory: "C:\\Users\\you\\AppData\\Local\\Programs\\enbu",
+    installed: mock.setupInstalled,
+  };
+}

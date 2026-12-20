@@ -1,0 +1,135 @@
+//go:build windows
+
+package main
+
+import (
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/enbu-net/enbu/desktop"
+	"github.com/enbu-net/enbu/pkg/selfupdate"
+	"github.com/enbu-net/enbu/pkg/wininstall"
+	"golang.org/x/sys/windows"
+)
+
+// setupLayout is where the setup program installs the app; ok is false
+// when this binary is no setup program, or is the installed copy.
+func setupLayout() (layout wininstall.Layout, self string, ok bool) {
+	if Mode != setupMode {
+		return wininstall.Layout{}, "", false
+	}
+	layout, err := wininstall.Locate()
+	if err != nil {
+		slog.Warn("no installer: the installation folder is unknown", logKeyError, err)
+		return wininstall.Layout{}, "", false
+	}
+	self, err = os.Executable()
+	if err != nil || !isSetup(Mode, layout, self) {
+		return wininstall.Layout{}, "", false
+	}
+	return layout, self, true
+}
+
+// runsAsSetup reports whether this binary runs as the setup program.
+func runsAsSetup() bool {
+	_, _, ok := setupLayout()
+	return ok
+}
+
+// newInstaller is the installer when this binary runs as the setup
+// program, and nil otherwise.
+func newInstaller(version string, quit func()) desktop.AppInstaller {
+	layout, self, ok := setupLayout()
+	if !ok {
+		return nil
+	}
+	return &installer{
+		sys:     wininstall.Windows{},
+		layout:  layout,
+		self:    self,
+		version: version,
+		launch:  selfupdate.Relaunch,
+		quit:    quit,
+	}
+}
+
+// refreshInstallation keeps the entry under Settings > Apps at the version
+// that runs, after the installed app updated itself.
+func refreshInstallation(version string) {
+	layout, err := wininstall.Locate()
+	if err != nil {
+		return
+	}
+	self, err := os.Executable()
+	if err != nil || !layout.Holds(self) {
+		return
+	}
+	if err := wininstall.Refresh(wininstall.Windows{}, layout, version); err != nil {
+		slog.Warn("updating the uninstall entry", logKeyError, err)
+	}
+}
+
+// uninstallRequested reports whether Settings > Apps started the app to
+// uninstall it.
+func uninstallRequested(args []string) bool {
+	return slices.Contains(args, wininstall.UninstallFlag)
+}
+
+// uninstall asks before removing the installed app, and tells the person
+// what stayed. It returns the process exit code.
+func uninstall() int {
+	text := uninstallTexts(preferredLanguage())
+	if !confirm(text.title, text.confirm) {
+		return 1
+	}
+	layout, err := wininstall.Locate()
+	if err == nil {
+		var self string
+		if self, err = os.Executable(); err == nil {
+			err = wininstall.Uninstall(wininstall.Windows{}, layout, self, os.TempDir())
+		}
+	}
+	if err != nil {
+		slog.Error("uninstall failed", logKeyError, err)
+		show(text.title, text.failed, windows.MB_ICONWARNING)
+		return 1
+	}
+	show(text.title, text.done, windows.MB_ICONINFORMATION)
+	return 0
+}
+
+// idYes is MessageBox's answer for the Yes button (winuser.h IDYES).
+const idYes = 6
+
+func confirm(title, text string) bool {
+	return messageBox(title, text, windows.MB_YESNO|windows.MB_ICONQUESTION|windows.MB_DEFBUTTON2) == idYes
+}
+
+func show(title, text string, icon uint32) {
+	messageBox(title, text, windows.MB_OK|icon)
+}
+
+func messageBox(title, text string, style uint32) int32 {
+	t, err := windows.UTF16PtrFromString(text)
+	if err != nil {
+		return 0
+	}
+	c, err := windows.UTF16PtrFromString(title)
+	if err != nil {
+		return 0
+	}
+	answer, _ := windows.MessageBox(0, t, c, style|windows.MB_SETFOREGROUND)
+	return answer
+}
+
+// preferredLanguage is the first display language the user chose, such as
+// "ja-JP".
+func preferredLanguage() string {
+	languages, err := windows.GetUserPreferredUILanguages(windows.MUI_LANGUAGE_NAME)
+	if err != nil || len(languages) == 0 {
+		return ""
+	}
+	return strings.ToLower(languages[0])
+}

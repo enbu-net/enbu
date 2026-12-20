@@ -10,7 +10,7 @@
 go install github.com/enbu-net/enbu@latest
 ```
 
-[Releases](https://github.com/enbu-net/enbu/releases) では CLI、デスクトップアプリ、VS Code 拡張機能を配布しています。[配布物の検証方法](docs/reproducible-builds.md)も参照してください。リリース前の変更を試す場合は、このリポジトリで `task cli/build` を実行します。
+[Releases](https://github.com/enbu-net/enbu/releases) では CLI、デスクトップアプリ、VS Code 拡張機能を配布しています。Windows では `enbu-setup_vX.Y.Z_windows_amd64.exe`（Arm 版は `_arm64`）を実行して［インストール］を押すだけで、管理者権限なしにいまのユーザーへデスクトップアプリを入れられます。スタートメニューに追加され、［設定］>［アプリ］からアンインストールできます。持ち運び用には zip も配布しています。[配布物の検証方法](docs/reproducible-builds.md)も参照してください。リリース前の変更を試す場合は、このリポジトリで `task cli/build` を実行します。
 
 ## ワークスペースを作る
 

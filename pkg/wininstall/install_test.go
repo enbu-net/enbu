@@ -1,0 +1,229 @@
+package wininstall
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeSystem records what an installation writes to the registry and the
+// Start menu.
+type fakeSystem struct {
+	entry       []Value
+	hasEntry    bool
+	protocol    string
+	shortcuts   map[string]string
+	failEntry   error
+	failDelete  error
+	deletedProt bool
+}
+
+func (f *fakeSystem) EntryVersion() (string, bool) {
+	for _, v := range f.entry {
+		if v.Name == "DisplayVersion" {
+			return v.Text, f.hasEntry
+		}
+	}
+	return "", f.hasEntry
+}
+
+func (f *fakeSystem) WriteEntry(values []Value) error {
+	if f.failEntry != nil {
+		return f.failEntry
+	}
+	f.entry, f.hasEntry = values, true
+	return nil
+}
+
+func (f *fakeSystem) DeleteEntry() error {
+	if f.failDelete != nil {
+		return f.failDelete
+	}
+	f.entry, f.hasEntry = nil, false
+	return nil
+}
+
+func (f *fakeSystem) CreateShortcut(shortcut, target, _ string) error {
+	if f.shortcuts == nil {
+		f.shortcuts = map[string]string{}
+	}
+	f.shortcuts[shortcut] = target
+	return os.WriteFile(shortcut, []byte(target), 0o600)
+}
+
+func (f *fakeSystem) ProtocolCommand() (string, bool) { return f.protocol, f.protocol != "" }
+
+func (f *fakeSystem) DeleteProtocol() error {
+	f.protocol, f.deletedProt = "", true
+	return nil
+}
+
+func testLayout(t *testing.T) Layout {
+	t.Helper()
+	root := t.TempDir()
+	programs := filepath.Join(root, "Programs")
+	if err := os.MkdirAll(programs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "Local", "Programs", "enbu")
+	return Layout{
+		Dir:        dir,
+		Executable: filepath.Join(dir, ExecutableName),
+		Shortcut:   filepath.Join(programs, shortcutName),
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestInstallThenReinstall(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app v1"), "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, l.Executable); got != "app v1" {
+		t.Fatalf("installed app = %q", got)
+	}
+	if sys.shortcuts[l.Shortcut] != l.Executable {
+		t.Fatalf("shortcut points at %q", sys.shortcuts[l.Shortcut])
+	}
+	if v, ok := sys.EntryVersion(); !ok || v != "1.0.0" {
+		t.Fatalf("entry version = %q, %v", v, ok)
+	}
+	if err := Install(sys, l, strings.NewReader("app v2"), "v2.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, l.Executable); got != "app v2" {
+		t.Fatalf("reinstalled app = %q", got)
+	}
+	if v, _ := sys.EntryVersion(); v != "2.0.0" {
+		t.Fatalf("entry version after reinstall = %q", v)
+	}
+}
+
+func TestInstallReportsRegistryFailure(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	boom := errors.New("access denied")
+	err := Install(&fakeSystem{failEntry: boom}, l, strings.NewReader("app"), "v1.0.0")
+	if !errors.Is(err, boom) {
+		t.Fatalf("Install = %v, want the registry failure", err)
+	}
+}
+
+func TestRefresh(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	// Without an entry, a copy unpacked from the archive stays unregistered.
+	if err := Refresh(sys, l, "v1.0.0"); err != nil || sys.hasEntry {
+		t.Fatalf("Refresh without an entry = %v, entry %v", err, sys.hasEntry)
+	}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Refresh(sys, l, "v1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := sys.EntryVersion(); v != "1.1.0" {
+		t.Fatalf("refreshed version = %q", v)
+	}
+}
+
+func TestUninstallRunningApp(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	sys.protocol = `"` + l.Executable + `" "%1"`
+	for _, name := range []string{l.Executable + ".old", l.Executable + ".update.lock"} {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(l.Dir, ".enbu-desktop.exe.update-123-stage"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	temp := t.TempDir()
+	if err := Uninstall(sys, l, l.Executable, temp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(l.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("installation directory remains: %v", err)
+	}
+	if _, err := os.Stat(l.Shortcut); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("shortcut remains: %v", err)
+	}
+	if sys.hasEntry || !sys.deletedProt {
+		t.Fatalf("entry %v, protocol deleted %v", sys.hasEntry, sys.deletedProt)
+	}
+	moved, err := filepath.Glob(filepath.Join(temp, "enbu-uninstall-*", ExecutableName))
+	if err != nil || len(moved) != 1 {
+		t.Fatalf("the running app was not moved to the temporary directory: %v %v", moved, err)
+	}
+}
+
+func TestUninstallKeepsForeignFilesAndHandler(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	other := `"C:\Downloads\enbu-desktop.exe" "%1"`
+	sys.protocol = other
+	notes := filepath.Join(l.Dir, "notes.txt")
+	if err := os.WriteFile(notes, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Run from elsewhere (the setup program), so nothing moves away.
+	if err := Uninstall(sys, l, filepath.Join(t.TempDir(), "setup.exe"), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, notes); got != "mine" {
+		t.Fatalf("a foreign file changed: %q", got)
+	}
+	if _, err := os.Stat(l.Executable); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the app remains: %v", err)
+	}
+	if sys.protocol != other {
+		t.Fatal("another copy's enbu:// handler was removed")
+	}
+}
+
+func TestUninstallContinuesPastFailures(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	boom := errors.New("registry locked")
+	sys := &fakeSystem{failDelete: boom}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	err := Uninstall(sys, l, "", t.TempDir())
+	if !errors.Is(err, boom) {
+		t.Fatalf("Uninstall = %v, want the registry failure", err)
+	}
+	if _, err := os.Stat(l.Executable); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the app remains after a registry failure: %v", err)
+	}
+}
+
+func TestUninstallWithoutInstallation(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	if err := Uninstall(&fakeSystem{}, l, "", t.TempDir()); err != nil {
+		t.Fatalf("Uninstall of nothing = %v", err)
+	}
+}
