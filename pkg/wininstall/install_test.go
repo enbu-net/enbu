@@ -2,6 +2,7 @@ package wininstall
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -506,5 +507,32 @@ func TestParent(t *testing.T) {
 		if got := parent(dir); got != want {
 			t.Errorf("parent(%q) = %q, want %q", dir, got, want)
 		}
+	}
+}
+
+func TestRenameNoReplaceMovesOnlyOntoNothing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "from"), filepath.Join(dir, "to")
+	if err := os.WriteFile(from, []byte("app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameNoReplace(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, to); got != "app" {
+		t.Fatalf("moved file = %q, want app", got)
+	}
+	if _, err := os.Lstat(from); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("old name still there: %v", err)
+	}
+	if err := os.WriteFile(from, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameNoReplace(from, to); err == nil {
+		t.Fatal("rename replaced an existing file")
+	}
+	if got := readFile(t, to); got != "app" {
+		t.Fatalf("target = %q, want it untouched", got)
 	}
 }

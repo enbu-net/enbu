@@ -146,9 +146,7 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 // moveBack returns the moved app to target unless an install put a new app
 // there meanwhile, which wins.
 func moveBack(moved, target string) error {
-	// A hard link, unlike a rename, never replaces what is at target. The
-	// moved name stays until removeMovedAway, since the app still runs.
-	if err := os.Link(moved, target); err != nil {
+	if err := renameNoReplace(moved, target); err != nil {
 		if _, statErr := os.Lstat(target); statErr == nil {
 			return nil
 		}

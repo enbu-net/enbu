@@ -179,3 +179,18 @@ func (Windows) CreateShortcut(shortcut, target, dir string) error {
 	_, err = oleutil.CallMethod(link, "Save")
 	return err
 }
+
+// renameNoReplace gives the file at from the name to, failing if to exists:
+// MoveFileEx without MOVEFILE_REPLACE_EXISTING. Unlike a hard link it works
+// on every file system, exFAT and FAT32 included.
+func renameNoReplace(from, to string) error {
+	src, err := windows.UTF16PtrFromString(from)
+	if err != nil {
+		return err
+	}
+	dst, err := windows.UTF16PtrFromString(to)
+	if err != nil {
+		return err
+	}
+	return windows.MoveFileEx(src, dst, 0)
+}
