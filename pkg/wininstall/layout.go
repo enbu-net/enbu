@@ -41,11 +41,11 @@ type Layout struct {
 	Shortcut string
 }
 
-// NewLayout places the app in localAppData\Programs\enbu, where Windows
-// itself installs per-user apps, and its shortcut in programs, the user's
-// Start menu Programs folder.
-func NewLayout(localAppData, programs string) Layout {
-	return LayoutIn(join(localAppData, "Programs", dirName), programs)
+// NewLayout places the app in apps\enbu, apps being the per-user Programs
+// folder where Windows Installer and other installers put per-user apps,
+// and its shortcut in programs, the user's Start menu Programs folder.
+func NewLayout(apps, programs string) Layout {
+	return LayoutIn(join(apps, dirName), programs)
 }
 
 // LayoutIn places the app in dir, a folder the person chose.

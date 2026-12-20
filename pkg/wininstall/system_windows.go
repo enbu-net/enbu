@@ -24,19 +24,21 @@ const (
 	protocolKey        = `Software\Classes\enbu`
 )
 
-// Locate finds this user's installation: %LOCALAPPDATA%\Programs\enbu and
-// the Start menu Programs folder, as the shell names them (not from the
-// environment, which a launcher can change).
+// Locate finds this user's installation: enbu in the per-user Programs
+// folder (FOLDERID_UserProgramFiles, %LOCALAPPDATA%\Programs unless
+// redirected) and the Start menu Programs folder, as the shell names them
+// (not from the environment, which a launcher can change).
 func Locate() (Layout, error) {
-	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, windows.KF_FLAG_DEFAULT)
+	// A user who never installed a per-user app has no such folder yet.
+	apps, err := windows.KnownFolderPath(windows.FOLDERID_UserProgramFiles, windows.KF_FLAG_CREATE)
 	if err != nil {
-		return Layout{}, fmt.Errorf("finding the local app data folder: %w", err)
+		return Layout{}, fmt.Errorf("finding the per-user Programs folder: %w", err)
 	}
 	programs, err := windows.KnownFolderPath(windows.FOLDERID_Programs, windows.KF_FLAG_DEFAULT)
 	if err != nil {
 		return Layout{}, fmt.Errorf("finding the Start menu folder: %w", err)
 	}
-	return NewLayout(local, programs), nil
+	return NewLayout(apps, programs), nil
 }
 
 // Windows is the System of this user's Windows session.

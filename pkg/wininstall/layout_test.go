@@ -6,7 +6,7 @@ import (
 
 func TestNewLayout(t *testing.T) {
 	t.Parallel()
-	l := NewLayout(`C:\Users\kota\AppData\Local\`, `C:\Users\kota\AppData\Roaming\Microsoft\Windows\Start Menu\Programs`)
+	l := NewLayout(`C:\Users\kota\AppData\Local\Programs\`, `C:\Users\kota\AppData\Roaming\Microsoft\Windows\Start Menu\Programs`)
 	want := Layout{
 		Dir:        `C:\Users\kota\AppData\Local\Programs\enbu`,
 		Executable: `C:\Users\kota\AppData\Local\Programs\enbu\enbu-desktop.exe`,
@@ -43,7 +43,7 @@ func TestMoved(t *testing.T) {
 
 func TestLayoutHolds(t *testing.T) {
 	t.Parallel()
-	l := NewLayout(`C:\Users\u\AppData\Local`, `C:\P`)
+	l := NewLayout(`C:\Users\u\AppData\Local\Programs`, `C:\P`)
 	for _, tc := range []struct {
 		path string
 		want bool
