@@ -111,12 +111,12 @@ func TestClaimsProtocol(t *testing.T) {
 	t.Parallel()
 	l := NewLayout(`C:\L`, `C:\P`)
 	for command, want := range map[string]bool{
-		`"C:\L\enbu\enbu-desktop.exe" "%1"`: true,
-		`"C:\Downloads\enbu-desktop.exe" "%1"`:       false,
-		`C:\L\enbu\enbu-desktop.exe "%1"`:   false,
-		`"`:  false,
-		`""`: false,
-		``:   false,
+		`"C:\L\enbu\enbu-desktop.exe" "%1"`:    true,
+		`"C:\Downloads\enbu-desktop.exe" "%1"`: false,
+		`C:\L\enbu\enbu-desktop.exe "%1"`:      false,
+		`"`:                                    false,
+		`""`:                                   false,
+		``:                                     false,
 	} {
 		if got := l.ClaimsProtocol(command); got != want {
 			t.Errorf("ClaimsProtocol(%q) = %v, want %v", command, got, want)
