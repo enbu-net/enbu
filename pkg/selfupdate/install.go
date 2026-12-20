@@ -149,11 +149,14 @@ func prepareStaging(target string) (string, error) {
 
 // StagingPaths lists the directories beside target where updates were
 // staged and abandoned.
-func StagingPaths(target string) []string {
+func StagingPaths(target string) ([]string, error) {
 	dir := filepath.Dir(target)
 	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var paths []string
 	for _, entry := range entries {
@@ -166,11 +169,12 @@ func StagingPaths(target string) []string {
 			paths = append(paths, filepath.Join(dir, entry.Name()))
 		}
 	}
-	return paths
+	return paths, nil
 }
 
 func cleanStaging(target string) {
-	for _, staging := range StagingPaths(target) {
+	paths, _ := StagingPaths(target)
+	for _, staging := range paths {
 		_ = os.RemoveAll(staging)
 	}
 }
@@ -179,7 +183,7 @@ func cleanStaging(target string) {
 // running. The installation lock also protects an update currently staging.
 func CleanUp(target string) {
 	_, oldErr := os.Lstat(target + ".old")
-	if os.IsNotExist(oldErr) && len(StagingPaths(target)) == 0 {
+	if staged, err := StagingPaths(target); os.IsNotExist(oldErr) && err == nil && len(staged) == 0 {
 		return
 	}
 	target, lock, err := lockTarget(target)

@@ -279,5 +279,7 @@
   "setup_downgrade": "Replace",
   "setup_directory": "Install location",
   "setup_change": "Change",
-  "setup_open": "Open enbu"
+  "setup_open": "Open enbu",
+  "setup_installing": "Installing enbu…",
+  "setup_opening": "Opening enbu…"
 }

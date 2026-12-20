@@ -27,7 +27,7 @@ func installation() (wininstall.Layout, error) {
 // setupLayout is where the setup program installs the app; ok is false
 // when this binary is a development build or the installed copy.
 func setupLayout(version string) (layout wininstall.Layout, self string, ok bool) {
-	if !selfupdate.IsRelease(version) {
+	if !productionBuild || !selfupdate.IsRelease(version) {
 		return wininstall.Layout{}, "", false
 	}
 	layout, err := installation()

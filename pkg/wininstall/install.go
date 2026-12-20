@@ -146,10 +146,12 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 // moveBack returns the moved app to target unless an install put a new app
 // there meanwhile, which wins.
 func moveBack(moved, target string) error {
-	if _, err := os.Lstat(target); err == nil {
-		return nil
-	}
-	if err := os.Rename(moved, target); err != nil {
+	// A hard link, unlike a rename, never replaces what is at target. The
+	// moved name stays until removeMovedAway, since the app still runs.
+	if err := os.Link(moved, target); err != nil {
+		if _, statErr := os.Lstat(target); statErr == nil {
+			return nil
+		}
 		return fmt.Errorf("moving the app back: %w", err)
 	}
 	return nil
@@ -234,7 +236,11 @@ func removeFiles(l Layout) []error {
 			errs = append(errs, err)
 		}
 	}
-	for _, staging := range selfupdate.StagingPaths(l.Executable) {
+	staged, err := selfupdate.StagingPaths(l.Executable)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for _, staging := range staged {
 		if err := os.RemoveAll(staging); err != nil {
 			errs = append(errs, err)
 		}

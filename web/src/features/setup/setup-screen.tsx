@@ -7,6 +7,19 @@ import { m } from "../../paraglide/messages";
 import { setupAction, type SetupAction, type SetupPhase } from "./setup-plan";
 import { useSetup } from "./use-setup";
 
+// progressText is what screen readers announce while setup works.
+function progressText(phase: SetupPhase): string {
+  switch (phase) {
+    case "installing":
+      return m.setup_installing();
+    case "launching":
+      return m.setup_opening();
+    case "ready":
+    case "installed":
+      return "";
+  }
+}
+
 const buttons: Record<SetupAction, () => string> = {
   install: m.setup_install,
   update: m.setup_update,
@@ -34,6 +47,9 @@ export function SetupScreen() {
         <div role="alert">
           {setup.error && <ErrorAlert error={setup.error} onDismiss={setup.dismissError} />}
         </div>
+        <styled.p srOnly role="status" aria-live="polite">
+          {progressText(setup.phase)}
+        </styled.p>
         {setup.status ? (
           <SetupBody
             status={setup.status}

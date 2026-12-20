@@ -279,5 +279,7 @@
   "setup_downgrade": "置き換える",
   "setup_directory": "インストール先",
   "setup_change": "変更",
-  "setup_open": "enbu を開く"
+  "setup_open": "enbu を開く",
+  "setup_installing": "enbu をインストールしています…",
+  "setup_opening": "enbu を開いています…"
 }
