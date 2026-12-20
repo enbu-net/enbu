@@ -38,7 +38,13 @@ func (w *Workspace) Remove(ctx context.Context, manager signing.Signer, identity
 	}
 	next.Members = slices.DeleteFunc(next.Members, func(p Principal) bool { return p.Device == device })
 	next.Bindings = slices.DeleteFunc(next.Bindings, func(b Binding) bool { return b.Device == device })
-	return w.rotate(ctx, manager, identity, next, nil)
+	// Removal does not wait for pending Commits. One of them may never
+	// resolve: a writer can observe a version that never existed, or publish
+	// a Commit whose objects are absent, and storage cannot tell that apart
+	// from a slow listing. A Commit left out of the cut is handled like any
+	// other Commit outside a cut: the removed device's is never accepted, and
+	// another writer's own device keeps it for recovery.
+	return w.cut(ctx, manager, identity, next, nil, true)
 }
 
 func (w *Workspace) nextControl() (*Control, error) {
@@ -54,9 +60,14 @@ func (w *Workspace) nextControl() (*Control, error) {
 }
 
 func (w *Workspace) rotate(ctx context.Context, manager signing.Signer, identity agefile.Identity, next *Control, retired []RetiredObject) (artifact.Digest, error) {
-	// A cut replaces the live baseline. A usable partial view is not
-	// complete enough to carry it forward into a new epoch.
-	if w.incompleteReplay {
+	return w.cut(ctx, manager, identity, next, retired, false)
+}
+
+// cut publishes next under a fresh epoch. Unless leavePending is set, a view
+// with pending Commits is refused: a cut replaces the live baseline, and a
+// usable partial view is not complete enough to carry it forward.
+func (w *Workspace) cut(ctx context.Context, manager signing.Signer, identity agefile.Identity, next *Control, retired []RetiredObject, leavePending bool) (artifact.Digest, error) {
+	if w.incompleteReplay && !leavePending {
 		return artifact.Digest{}, artifact.ErrDependency
 	}
 	if err := checkCutRoom(w.register.ReceiptCount()); err != nil {

@@ -94,6 +94,13 @@ every live version in that scope, including concurrent alternatives and delete
 candidates. Re-encrypt all material with the new key, preserving each version's
 ID and byte digest. The Control activates the baseline and Keys together after
 their dependencies are durable. An unavailable candidate blocks the transition.
+A pending Commit blocks it too, except for a cut that removes a device.
+Storage cannot tell a Commit that will never resolve (one observing a version
+that never existed, or one whose changes are absent) from a slow listing, so
+a writer could otherwise keep its own device from ever being removed. A
+removal cut leaves pending Commits out. They become old-epoch edits like any
+other outside a cut: the removed device's are never accepted, and another
+writer's stay discoverable as pending recovery.
 New readers receive this baseline. Earlier epoch identities are accessible only
 through separate administrator-approved, signed history grants to named devices.
 A grant conveys all surviving content encrypted under that epoch key. Loss of a

@@ -336,3 +336,41 @@ func TestArtifactQueueIsLocalUntilPublish(t *testing.T) {
 		t.Fatal("publish did not use the queued bytes")
 	}
 }
+
+// A writer's Commit whose changes never arrive stays pending for good. The
+// administrator can still remove that writer's device: the cut leaves the
+// Commit out, and the app accepts its own new Control although the Commit
+// cannot be kept for recovery.
+func TestArtifactRemovalPastUnresolvableCommit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	backend := storagetest.NewMemory()
+	admin := artifactSimulationApp(t, &Store{Store: backend, Tape: NewTape(16, "artifact-admin")})
+	writer := artifactSimulationApp(t, &Store{Store: backend, Tape: NewTape(16, "artifact-writer")})
+	loc, err := admin.ArtifactInit(ctx, artifactFixtureURL)
+	artifactOK(t, err)
+	_, err = admin.ArtifactApply(ctx, loc, artifactInputs())
+	artifactOK(t, err)
+	device := enrollArtifactActor(t, admin, writer, loc)
+	before, err := backend.Discover(ctx, storage.ArtifactChanges)
+	artifactOK(t, err)
+	seen := map[string]bool{}
+	for _, id := range before {
+		seen[id.String()] = true
+	}
+	_, err = writer.ArtifactApply(ctx, loc, artifactInputs())
+	artifactOK(t, err)
+	after, err := backend.Discover(ctx, storage.ArtifactChanges)
+	artifactOK(t, err)
+	for _, id := range after {
+		if !seen[id.String()] {
+			artifactOK(t, backend.Delete(ctx, storage.ArtifactChanges, id))
+		}
+	}
+	if _, err := admin.ArtifactRemoveMember(ctx, loc, device); err != nil {
+		t.Fatalf("removal past a commit whose changes are absent: %v", err)
+	}
+	if _, err := writer.ArtifactApply(ctx, loc, artifactInputs()); err == nil {
+		t.Fatal("removed writer still published")
+	}
+}
