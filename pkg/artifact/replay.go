@@ -24,10 +24,13 @@ func (r *Register) Replay(queue map[Digest]*Changes) error {
 //
 // Commits in keep, which this device accepted before, are applied first and
 // never dropped, so a reload without its replica keeps what the device's pin
-// already covers. The rest follow in one causal order with ties broken by
-// digest, so devices that replay the same batch onto the same register keep
-// the same Commits. Devices that saw Commits in different batches may keep
-// different ones near the limit; the next cut carries the cutting device's.
+// already covers. The rest follow the causal order of causal.Order, which
+// depends only on the Commits and not on listing order, so devices that
+// replay the same batch onto the same register keep the same Commits.
+// Devices that saw Commits in different batches may keep different ones
+// near the limit. The next cut carries the cutting device's; another device
+// moves a Commit it accepted but the cut left out to its recovery archive,
+// as for any Commit outside a cut.
 func (r *Register) ReplayWithin(queue map[Digest]*Changes, limit int, keep map[Digest]bool) error {
 	parents := make(map[Digest][]Digest, len(queue))
 	var invalid []Digest

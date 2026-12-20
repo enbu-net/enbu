@@ -271,16 +271,23 @@ Every receipt ever accepted in a scope, superseded ones included, goes into
 the receipt tree of each later cut, so the count only grows. A cut holds at
 most 65,536. A device refuses its own writes from 4,096 below that limit, so
 honest writes from several devices still fit. Intake never accepts a Commit
-that would take the count past 65,536: replaying a batch in causal order
-(ties broken by digest), a device drops such a Commit and its descendants as
-it drops an invalid one, also descendants still waiting on another parent.
-A Commit it already accepted stays: it is replayed first and never dropped,
-also on a reload without the local replica. Near the limit, devices that saw
-Commits in a different order may therefore keep different ones until the
-next cut, which carries the cutting device's receipts. A writer that skips the check, such as an older
-client, a modified one or a leaked device, can therefore fill the scope but
-cannot stop an administrator's cut, so its device can still be removed.
-Its Commits past the limit are lost. `enbu status` reports the count and warns from
+that would take the count past 65,536: replaying a batch in one causal order
+that depends only on the Commits, not on listing order, a device drops such
+a Commit and its descendants as it drops an invalid one, also descendants
+still waiting on another parent. A Commit it already accepted stays: it is
+replayed first and never dropped, also on a reload without the local
+replica. A writer that skips the check, such as an older client, a modified
+one or a leaked device, can therefore fill the scope but cannot stop an
+administrator's cut, so its device can still be removed.
+
+Once a scope is full, Commits past the limit are lost whoever wrote them.
+Devices that saw Commits in a different order may keep different ones near
+the limit; the next cut carries the cutting device's receipts, and another
+device moves a Commit it accepted but the cut left out to its recovery
+archive, as for any Commit outside a cut. A full scope accepts no more
+writes, so such an edit can only be redone in a new workspace. Honest
+devices reach this only when more than 4,096 edits arrive concurrently near
+the limit. `enbu status` reports the count and warns from
 80 % of the limit, and the desktop app shows the same warning. A scope near
 the limit is moved to a new workspace; the next protocol drops cumulative
 receipts.
