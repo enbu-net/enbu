@@ -15,6 +15,54 @@ func output(_ message: String) {
     FileHandle.standardError.write(Data((message + "\n").utf8))
 }
 
+// A foreground AppKit caller models a person opening a link in another app.
+final class NativeLinkSource: NSObject {
+    let url: URL
+    private(set) var dispatched = false
+
+    init(_ url: URL) { self.url = url }
+
+    @objc func openLink(_ sender: NSButton) {
+        dispatched = NSWorkspace.shared.open(url)
+    }
+}
+
+func openFromForeground(_ url: URL) throws {
+    let app = NSApplication.shared
+    guard app.setActivationPolicy(.regular) else {
+        throw Failure("native URL source could not become a regular AppKit application")
+    }
+    let source = NativeLinkSource(url)
+    let button = NSButton(title: "Open enbu link", target: source, action: #selector(NativeLinkSource.openLink(_:)))
+    let sender = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 136),
+                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    sender.isReleasedWhenClosed = false
+    sender.title = "enbu smoke link source"
+    sender.contentView = button
+    sender.center()
+    sender.makeKeyAndOrderFront(nil)
+    defer { sender.orderOut(nil) }
+    if #available(macOS 14.0, *) {
+        app.activate()
+    } else {
+        app.activate(ignoringOtherApps: false)
+    }
+    let ownPID = ProcessInfo.processInfo.processIdentifier
+    let deadline = ProcessInfo.processInfo.systemUptime + 8
+    repeat {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == ownPID && sender.isKeyWindow {
+            // Invoke the real visible AppKit button, not the destination's
+            // callback or its activation API. No generated global input.
+            button.performClick(nil)
+            guard source.dispatched else { throw Failure("Launch Services did not accept the foreground app's link") }
+            output("Native URL source: foreground caller opened link from its AppKit control")
+            return
+        }
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    throw Failure("native URL source did not become foreground before dispatch")
+}
+
 func preflight() -> String? {
     guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
           session[kCGSessionOnConsoleKey] as? Bool == true,
@@ -613,7 +661,7 @@ func run(_ bundle: URL) throws {
         _ = try wait("enbu window minimised before opening link") {
             attr(window, kAXMinimizedAttribute) as? Bool == true ? true : nil
         }
-        guard workspace.open(url) else { throw Failure("Launch Services could not open the enbu link") }
+        try openFromForeground(url)
         do {
             _ = try wait("running enbu receives exactly one URL event") { () -> Bool? in
                 app.isRunning && received() == initialCount + 1 ? true : nil
