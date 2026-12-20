@@ -24,8 +24,8 @@ func preflight() -> String? {
     return nil
 }
 
-func wait<T>(_ stage: String, _ probe: () -> T?) throws -> T {
-    let deadline = ProcessInfo.processInfo.systemUptime + 8
+func wait<T>(_ stage: String, timeout: TimeInterval = 8, _ probe: () -> T?) throws -> T {
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
     repeat {
         if let result = probe() { return result }
         Thread.sleep(forTimeInterval: 0.1)
@@ -266,6 +266,64 @@ func selectRow(_ node: AXUIElement, _ pid: pid_t, _ stage: String, sidebar: Bool
     throw Failure("\(stage): no writable native selection; AX actions \(offered.joined(separator: ","))")
 }
 
+// An Open panel can hide the Favorites sidebar. In that case, use the
+// native Go to Folder sheet, then still select the real UUID fixture row.
+func goToRunnerDownloads(_ ax: AXUIElement, _ openPanel: AXUIElement, _ pid: pid_t, _ directory: URL) throws {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          ownerPID(openPanel) == pid, let current = panel(ax), CFEqual(current, openPanel),
+          directory.standardizedFileURL == FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.standardizedFileURL else {
+        throw Failure("Go to Folder requires the frontmost owned picker and runner Downloads")
+    }
+    func send(_ key: CGKeyCode, _ flags: CGEventFlags = [], unicode: String? = nil) throws {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else {
+            throw Failure("could not send a key to the owned picker")
+        }
+        down.flags = flags
+        up.flags = flags
+        if let unicode {
+            let units = Array(unicode.utf16)
+            units.withUnsafeBufferPointer {
+                down.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
+            }
+        }
+        down.postToPid(pid)
+        up.postToPid(pid)
+    }
+
+    func focusedPathField() -> AXUIElement? {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+              ownerPID(focused) == pid,
+              text(focused, [kAXRoleAttribute]).contains(where: { [kAXTextFieldRole, "AXComboBox"].contains($0) }) else { return nil }
+        var node = focused
+        var nestedSheet = false
+        for _ in 0..<20 {
+            if CFEqual(node, openPanel) { return nestedSheet ? focused : nil }
+            if text(node, [kAXRoleAttribute]).contains(kAXSheetRole) { nestedSheet = true }
+            guard let parent = elementAttribute(node, kAXParentAttribute),
+                  ownerPID(parent) == pid else { return nil }
+            node = parent
+        }
+        return nil
+    }
+
+    try send(5, [.maskCommand, .maskShift]) // G
+    let input = try wait("app-owned Go to Folder field inside the native picker") { focusedPathField() }
+    try send(0, .maskCommand) // A
+    guard let focused = focusedPathField(), CFEqual(focused, input) else {
+        throw Failure("Go to Folder no longer owns keyboard focus")
+    }
+    try send(0, unicode: directory.path)
+    _ = try wait("runner Downloads path entered into Go to Folder") { () -> Bool? in
+        guard let focused = focusedPathField(), CFEqual(focused, input),
+              text(focused, [kAXValueAttribute]).contains(directory.path) else { return nil }
+        return true
+    }
+    try send(36) // Return; this closes the nested sheet, not the file chooser.
+}
+
 func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, stage: String) throws {
     let chooser = try wait("\(stage): app-owned folder-picker control") {
         find(ax) { ownerPID($0) == pid && matches($0, [kAXButtonRole], labels) }
@@ -280,8 +338,16 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, s
         do {
             let initialTarget = fixtureRow(openPanel, pid, fixture, &selectionCapabilities)
             if initialTarget == nil {
-                let downloads = try wait("owned Downloads sidebar row") { row(openPanel, pid, "Downloads", sidebar: true) }
-                try selectRow(downloads, pid, "navigate to Downloads", sidebar: true)
+                if let downloads = try? wait("\(stage): Downloads favorite", timeout: 2, {
+                    guard let current = panel(ax), ownerPID(current) == pid else { return nil as AXUIElement? }
+                    openPanel = current
+                    return row(current, pid, "Downloads", sidebar: true)
+                }) {
+                    try selectRow(downloads, pid, "navigate to Downloads", sidebar: true)
+                } else {
+                    output("\(stage): Downloads favorite not exposed; using the native Go to Folder sheet")
+                    try goToRunnerDownloads(ax, openPanel, pid, path.deletingLastPathComponent())
+                }
             }
             let target: AXUIElement
             if let initialTarget {
