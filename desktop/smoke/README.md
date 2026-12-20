@@ -28,8 +28,11 @@ failure diagnostics, not assertions.
   session. The actual scenario runs only on a disposable GitHub-hosted
   runner. It creates and removes uniquely named fixtures in that runner's
   Downloads, then uses NSOpenPanel's own sidebar, selection and Open control.
-  This exercises the real WKWebView, compact window switching and restart
-  without posting keyboard events. CI uses the runner's `hdiutil` to create a
+  Folder selection uses accessibility controls. In compact Settings, the
+  driver confirms the staged app and its Font size field own focus before
+  sending an arrow key to that app's process only. It verifies the new
+  live value and reopens Settings after restart to check persistence.
+  CI uses the runner's `hdiutil` to create a
   fresh UDZO DMG with the release layout (app and Applications link), mounts
   it read-only, copies just the signed bundle, detaches it, and runs the copy.
 
