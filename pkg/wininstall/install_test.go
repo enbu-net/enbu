@@ -311,6 +311,68 @@ func TestUninstallKeepsTheEntryWhileTheAppStays(t *testing.T) {
 	}
 }
 
+func TestUninstallKeepsTheEntryWhileLeftoversStay(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app"), "v1.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	// An update backup Remove cannot delete, while the app itself goes.
+	if err := os.MkdirAll(filepath.Join(l.Executable+".old", "busy"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(sys, l, "", t.TempDir()); err == nil {
+		t.Fatal("Uninstall succeeded with files left behind")
+	}
+	if !sys.hasEntry {
+		t.Fatal("the entry went, so Settings > Apps cannot retry")
+	}
+}
+
+func TestInstallIntoTheSameDirectoryByAnotherPathKeepsTheApp(t *testing.T) {
+	t.Parallel()
+	l := testLayout(t)
+	sys := &fakeSystem{}
+	if err := Install(sys, l, strings.NewReader("app v1"), "v1.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	// A link stands in for a junction to the installed directory.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(l.Dir, link); err != nil {
+		t.Skip("symbolic links unavailable:", err)
+	}
+	again := l.Moved(link)
+	if err := Install(sys, again, strings.NewReader("app v2"), "v2.0.0", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, l.Executable); got != "app v2" {
+		t.Fatalf("installed app = %q, want the new copy", got)
+	}
+}
+
+func TestRemoveMovedAwayKeepsFilesItDidNotMove(t *testing.T) {
+	t.Parallel()
+	temp := t.TempDir()
+	dir := filepath.Join(temp, ".enbu-uninstall-someone-else")
+	keep := filepath.Join(dir, "keep.txt")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{keep, filepath.Join(dir, ExecutableName)} {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeMovedAway(temp)
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("a file moveAway did not write went: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ExecutableName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the moved-away app remains: %v", err)
+	}
+}
+
 func TestUninstallKeepsDirectoriesSelfupdateDidNotStage(t *testing.T) {
 	t.Parallel()
 	l := testLayout(t)

@@ -59,7 +59,7 @@ func Install(sys System, l Layout, src io.Reader, version, tempDir string) error
 	if err := sys.CreateShortcut(l.Shortcut, l.Executable, l.Dir); err != nil {
 		return fmt.Errorf("creating the Start menu shortcut: %w", err)
 	}
-	if moved {
+	if moved && !sameDir(previous, l.Dir) {
 		// The old copy may still run; what cannot go now stays.
 		_ = removeFiles(l.Moved(previous))
 	}
@@ -98,10 +98,14 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 			return fmt.Errorf("moving the running app away: %w", err)
 		}
 	}
-	errs := removeFiles(l)
-	if _, err := os.Lstat(l.Executable); err == nil {
-		return errors.Join(append(errs, errors.New("the app is still in place"))...)
+	// Anything left behind keeps the entry, so Settings > Apps can retry.
+	if errs := removeFiles(l); len(errs) > 0 {
+		return errors.Join(errs...)
 	}
+	if _, err := os.Lstat(l.Executable); err == nil {
+		return errors.New("the app is still in place")
+	}
+	var errs []error
 	if err := sys.DeleteEntry(); err != nil {
 		errs = append(errs, fmt.Errorf("removing the uninstall entry: %w", err))
 	}
@@ -144,15 +148,30 @@ func moveAway(self string, dirs ...string) error {
 }
 
 // removeMovedAway deletes the apps earlier uninstalls moved under dir. One
-// still running stays until a later run.
+// still running stays until a later run. Only the app moveAway put there
+// goes, and its directory only once empty, so a matching directory someone
+// else made keeps its files.
 func removeMovedAway(dir string) {
 	dirs, err := filepath.Glob(filepath.Join(dir, movedAwayPattern))
 	if err != nil {
 		return
 	}
 	for _, moved := range dirs {
-		_ = os.RemoveAll(moved)
+		if removeIfExists(filepath.Join(moved, ExecutableName)) == nil {
+			_ = os.Remove(moved)
+		}
 	}
+}
+
+// sameDir reports whether two paths name one directory, also through a
+// junction or a different spelling.
+func sameDir(a, b string) bool {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	return err == nil && os.SameFile(ai, bi)
 }
 
 // parent is the directory holding dir; a drive's root keeps its backslash.
