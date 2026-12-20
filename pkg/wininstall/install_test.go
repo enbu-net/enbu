@@ -147,6 +147,13 @@ func TestRefresh(t *testing.T) {
 	if v, _ := sys.EntryVersion(); v != "1.1.0" {
 		t.Fatalf("refreshed version = %q", v)
 	}
+	// An older copy that starts late leaves the newer entry alone.
+	if err := Refresh(sys, l, "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := sys.EntryVersion(); v != "1.1.0" {
+		t.Fatalf("an older copy rewrote the entry to %q", v)
+	}
 }
 
 func TestUninstallRunningApp(t *testing.T) {

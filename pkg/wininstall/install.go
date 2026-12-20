@@ -68,9 +68,15 @@ func Install(sys System, l Layout, src io.Reader, version, tempDir string) error
 
 // Refresh updates the uninstall entry after the app updated itself, so
 // Settings > Apps shows the version that runs. Without an entry the app was
-// not installed by the installer, and nothing changes.
+// not installed by the installer, and nothing changes. Updates only move
+// forward, so an entry at this version or a newer one stays: an older copy
+// still starting while setup installs a newer one cannot take it back.
 func Refresh(sys System, l Layout, version string) error {
-	if _, ok := sys.EntryVersion(); !ok {
+	current, ok := sys.EntryVersion()
+	if !ok {
+		return nil
+	}
+	if recorded := "v" + current; selfupdate.IsRelease(recorded) && !selfupdate.Newer(recorded, version) {
 		return nil
 	}
 	info, err := os.Stat(l.Executable)

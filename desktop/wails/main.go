@@ -306,7 +306,14 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 	}
 	if setup {
 		// One setup program at a time, apart from the app's own lock.
-		options.SingleInstance = &application.SingleInstanceOptions{UniqueID: desktopID + setupInstanceSuffix}
+		options.SingleInstance = &application.SingleInstanceOptions{
+			UniqueID: desktopID + setupInstanceSuffix,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if *mainWindow != nil {
+					activate(*mainWindow)
+				}
+			},
+		}
 	}
 	return options
 }
