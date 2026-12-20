@@ -708,7 +708,37 @@ func run(_ bundle: URL) throws {
     _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
     let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
     output("Native Settings: live compact Font size changed to \(editedFontSize)")
-    stop(app)
+    // The field can display an edit before the application has accepted it.
+    // A second real Settings view reads the committed value, without editing
+    // or saving the JSON ourselves.
+    let jsonButton = try wait("app-owned Open as JSON button") {
+        find(ax) { ownerPID($0) == app.processIdentifier && matches($0, [kAXButtonRole], ["Open as JSON"]) }
+    }
+    try press(jsonButton, "check committed Font size through the Settings JSON view")
+    _ = try wait("committed Font size visible in Settings JSON") { () -> Bool? in
+        let editor = find(ax) { node in
+            guard ownerPID(node) == app.processIdentifier,
+                  text(node, [kAXRoleAttribute]).contains(kAXTextAreaRole) else { return false }
+            let direct = text(node, [kAXTitleAttribute, kAXDescriptionAttribute]).contains("settings.json")
+            let label = elementAttribute(node, kAXTitleUIElementAttribute)
+            return direct || (label.map { ownerPID($0) == app.processIdentifier &&
+                text($0, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]).contains("settings.json")
+            } ?? false)
+        }
+        guard let editor, let raw = attr(editor, kAXValueAttribute) as? String,
+              let document = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              let value = document["fontSize"] as? Int, value == editedFontSize else { return nil }
+        return true
+    }
+    output("Native Settings: JSON view sees the committed Font size \(editedFontSize)")
+    // Model a normal macOS quit. A POSIX signal is only for defer cleanup;
+    // it can interrupt WebKit before pending local storage reaches disk.
+    guard let running = NSRunningApplication(processIdentifier: app.processIdentifier),
+          running.terminate() else { throw Failure("macOS refused a normal quit for the staged app") }
+    _ = try wait("staged application quits normally") { app.isRunning ? nil : true }
+    guard app.terminationReason == .exit, app.terminationStatus == 0 else {
+        throw Failure("staged application did not quit normally")
+    }
 
     let restarted = try launch()
     defer { stop(restarted) }
