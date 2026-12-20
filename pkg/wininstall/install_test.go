@@ -382,6 +382,39 @@ func TestFailedUninstallOfTheRunningAppPutsItBack(t *testing.T) {
 	}
 }
 
+func TestRemoveMovedAwayIgnoresLinks(t *testing.T) {
+	t.Parallel()
+	temp, elsewhere := t.TempDir(), t.TempDir()
+	victim := filepath.Join(elsewhere, ExecutableName)
+	if err := os.WriteFile(victim, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(temp, ".enbu-uninstall-planted")); err != nil {
+		t.Skip("symbolic links unavailable:", err)
+	}
+	removeMovedAway(temp)
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatalf("the delete followed a link: %v", err)
+	}
+}
+
+func TestMoveBackKeepsANewerApp(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	moved, target := filepath.Join(dir, "moved.exe"), filepath.Join(dir, ExecutableName)
+	for name, body := range map[string]string{moved: "old", target: "new"} {
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := moveBack(moved, target); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, target); got != "new" {
+		t.Fatalf("app = %q, want the reinstalled copy kept", got)
+	}
+}
+
 func TestInstallIntoTheSameDirectoryByAnotherPathKeepsTheApp(t *testing.T) {
 	t.Parallel()
 	l := testLayout(t)

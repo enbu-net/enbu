@@ -121,9 +121,7 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 	// entry points, so Settings > Apps can retry.
 	if errs := removeFiles(l); len(errs) > 0 {
 		if moved != "" {
-			if err := os.Rename(moved, l.Executable); err != nil {
-				errs = append(errs, fmt.Errorf("moving the app back: %w", err))
-			}
+			errs = append(errs, moveBack(moved, l.Executable))
 		}
 		return errors.Join(errs...)
 	}
@@ -143,6 +141,18 @@ func Uninstall(sys System, l Layout, self, tempDir string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// moveBack returns the moved app to target unless an install put a new app
+// there meanwhile, which wins.
+func moveBack(moved, target string) error {
+	if _, err := os.Lstat(target); err == nil {
+		return nil
+	}
+	if err := os.Rename(moved, target); err != nil {
+		return fmt.Errorf("moving the app back: %w", err)
+	}
+	return nil
 }
 
 // movedAwayPattern matches the directories moveAway creates.
@@ -183,6 +193,11 @@ func removeMovedAway(dir string) {
 		return
 	}
 	for _, moved := range dirs {
+		// moveAway made a plain directory; a link or junction someone else
+		// planted there would lead the delete elsewhere.
+		if info, err := os.Lstat(moved); err != nil || !info.IsDir() {
+			continue
+		}
 		if removeIfExists(filepath.Join(moved, ExecutableName)) == nil {
 			_ = os.Remove(moved)
 		}
