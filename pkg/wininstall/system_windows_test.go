@@ -97,3 +97,36 @@ func TestWindowsInstallAndUninstall(t *testing.T) {
 		}
 	}
 }
+
+func TestExtendedForm(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`C:\Users\a\enbu.exe`:     `\\?\C:\Users\a\enbu.exe`,
+		`\\server\share\enbu.exe`: `\\?\UNC\server\share\enbu.exe`,
+		`\\?\C:\already\enbu.exe`: `\\?\C:\already\enbu.exe`,
+		`\\.\C:\device\enbu.exe`:  `\\.\C:\device\enbu.exe`,
+	} {
+		if got := extendedForm(in); got != want {
+			t.Errorf("extendedForm(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRenameNoReplaceReturnsFromBeyondMaxPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	deep := filepath.Join(dir, strings.Repeat("d", 120), strings.Repeat("e", 120), strings.Repeat("f", 120))
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	from, to := filepath.Join(deep, ExecutableName), filepath.Join(dir, ExecutableName)
+	if err := os.WriteFile(from, []byte("app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameNoReplace(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(to); err != nil || string(got) != "app" {
+		t.Fatalf("restored app = %q, %v", got, err)
+	}
+}

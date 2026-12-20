@@ -5,6 +5,7 @@ package wininstall
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -182,15 +183,40 @@ func (Windows) CreateShortcut(shortcut, target, dir string) error {
 
 // renameNoReplace gives the file at from the name to, failing if to exists:
 // MoveFileEx without MOVEFILE_REPLACE_EXISTING. Unlike a hard link it works
-// on every file system, exFAT and FAT32 included.
+// on every file system, exFAT and FAT32 included. Both paths go in extended
+// form, as os.Rename does, so a moved-away path past MAX_PATH still returns.
 func renameNoReplace(from, to string) error {
-	src, err := windows.UTF16PtrFromString(from)
+	src, err := extendedPath(from)
 	if err != nil {
 		return err
 	}
-	dst, err := windows.UTF16PtrFromString(to)
+	dst, err := extendedPath(to)
 	if err != nil {
 		return err
 	}
 	return windows.MoveFileEx(src, dst, 0)
+}
+
+// extendedPath turns path into the \\?\ form, which skips the MAX_PATH
+// limit and every normalization, so the path is made absolute and clean
+// first.
+func extendedPath(path string) (*uint16, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return windows.UTF16PtrFromString(extendedForm(abs))
+}
+
+// extendedForm gives a clean absolute path its \\?\ form: \\?\UNC\ for a
+// share, nothing to add for a path already in device form.
+func extendedForm(abs string) string {
+	switch {
+	case strings.HasPrefix(abs, `\\?\`), strings.HasPrefix(abs, `\\.\`):
+		return abs
+	case strings.HasPrefix(abs, `\\`):
+		return `\\?\UNC\` + abs[2:]
+	default:
+		return `\\?\` + abs
+	}
 }
