@@ -11,7 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 )
 
-// keptLogs is how many log files of earlier runs stay beside the new one.
+// keptLogs is how many log files stay after a start, the new one included.
 // Every start writes a new file, and the OS's log folders are not cleaned up
 // on their own.
 const keptLogs = 20
@@ -23,15 +23,15 @@ const (
 )
 
 // setupLogger opens a new log file in dir (config.LogDir) and sends the
-// default logger there, after removing all but the newest keptLogs earlier
-// files. Without the folder the app logs to stderr only; it never logs to a
+// default logger there, after removing all but the newest keptLogs-1
+// earlier files. Without the folder the app logs to stderr only; it never logs to a
 // shared temporary directory.
 func setupLogger(dir string) *os.File {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		slog.Warn("no log file: the log directory cannot be created", logKeyError, err)
 		return nil
 	}
-	pruneLogs(dir, keptLogs)
+	pruneLogs(dir, keptLogs-1)
 	name := filepath.Join(dir, fmt.Sprintf("%s%s-%d%s", logPrefix, clock.New().Now().Format("20060102-150405"), os.Getpid(), logSuffix))
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
