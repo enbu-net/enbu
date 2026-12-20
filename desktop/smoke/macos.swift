@@ -615,10 +615,11 @@ func run(_ bundle: URL) throws {
         }
         guard workspace.open(url) else { throw Failure("Launch Services could not open the enbu link") }
         do {
-            _ = try wait("running enbu receives the URL and restores its own window") { () -> Bool? in
-                guard app.isRunning, received() == initialCount + 1,
-                      workspace.frontmostApplication?.processIdentifier == pid,
-                      attr(window, kAXMinimizedAttribute) as? Bool == false,
+            _ = try wait("running enbu receives exactly one URL event") { () -> Bool? in
+                app.isRunning && received() == initialCount + 1 ? true : nil
+            }
+            _ = try wait("URL restores the original enbu window") { () -> Bool? in
+                guard app.isRunning, attr(window, kAXMinimizedAttribute) as? Bool == false,
                       let focused = elementAttribute(ax, kAXFocusedWindowAttribute),
                       ownerPID(focused) == pid, CFEqual(focused, window) else { return nil }
                 return true
@@ -641,7 +642,14 @@ func run(_ bundle: URL) throws {
               try settingsSnapshot() == dataBefore else {
             throw Failure("opening the native URL replaced the app or changed workspace selection")
         }
-        print("PASS macOS URL handler: Launch Services delivered to the running enbu and restored its window")
+        guard received() == initialCount + 1 else {
+            throw Failure("opening the native URL delivered more than one callback")
+        }
+        print("PASS macOS URL delivery: one callback, same process and window, unchanged workspace")
+        _ = try wait("enbu is system-frontmost after opening its native URL") {
+            workspace.frontmostApplication?.processIdentifier == pid ? true : nil
+        }
+        print("PASS macOS URL foreground: restored enbu is system-frontmost")
     }
 
     let app = try launch()
