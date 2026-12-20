@@ -239,7 +239,7 @@ to it. Pulled files go only to the working copy you chose.
 | Desktop logs | `$XDG_STATE_HOME/enbu/logs` (`~/.local/state/enbu/logs`) | `~/Library/Logs/enbu` | `%LOCALAPPDATA%\enbu\logs` |
 | Update downloads | `$XDG_CACHE_HOME/enbu/update` (`~/.cache/enbu/update`) | `~/Library/Caches/enbu/update` | `%LOCALAPPDATA%\enbu\update` |
 
-The desktop app keeps the newest 20 logs.
+The desktop app removes a log 30 days after its last write.
 
 Each data directory is its own device. The desktop app runs once per data directory:
 started with another absolute `XDG_DATA_HOME` (on every OS), it opens a second window beside the first, with

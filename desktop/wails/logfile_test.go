@@ -6,21 +6,28 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
-func TestPruneLogsKeepsTheNewest(t *testing.T) {
+func TestPruneLogsRemovesOnlyOldLogs(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	names := []string{
-		"enbu-20261201-090000-11.log",
-		"enbu-20261202-090000-12.log",
-		"enbu-20261203-090000-13.log",
-		"enbu-20261204-090000-14.log",
-		"notes.txt",
-		"enbu-update.tmp",
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	cutoff := now.Add(-logMaxAge)
+	files := map[string]time.Time{
+		// Started long ago but still written to: another running app's log.
+		"enbu-20261001-090000-11.log": now.Add(-time.Minute),
+		"enbu-20261002-090000-12.log": cutoff.Add(-time.Hour),
+		"enbu-20261219-090000-13.log": now.Add(-24 * time.Hour),
+		"notes.txt":                   cutoff.Add(-time.Hour),
+		"enbu-update.tmp":             cutoff.Add(-time.Hour),
 	}
-	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+	for name, mtime := range files {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -28,7 +35,7 @@ func TestPruneLogsKeepsTheNewest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pruneLogs(dir, 2)
+	pruneLogs(dir, cutoff)
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -39,8 +46,8 @@ func TestPruneLogsKeepsTheNewest(t *testing.T) {
 		got = append(got, e.Name())
 	}
 	want := []string{
-		"enbu-20261203-090000-13.log",
-		"enbu-20261204-090000-14.log",
+		"enbu-20261001-090000-11.log",
+		"enbu-20261219-090000-13.log",
 		"enbu-dir.log",
 		"enbu-update.tmp",
 		"notes.txt",
