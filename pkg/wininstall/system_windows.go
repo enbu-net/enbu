@@ -29,8 +29,9 @@ const (
 // redirected) and the Start menu Programs folder, as the shell names them
 // (not from the environment, which a launcher can change).
 func Locate() (Layout, error) {
-	// A user who never installed a per-user app has no such folder yet.
-	apps, err := windows.KnownFolderPath(windows.FOLDERID_UserProgramFiles, windows.KF_FLAG_CREATE)
+	// Only the path: the folder may not exist yet, and Install creates the
+	// directory the person actually chose.
+	apps, err := windows.KnownFolderPath(windows.FOLDERID_UserProgramFiles, windows.KF_FLAG_DONT_VERIFY)
 	if err != nil {
 		return Layout{}, fmt.Errorf("finding the per-user Programs folder: %w", err)
 	}
