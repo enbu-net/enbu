@@ -2,8 +2,11 @@ package desktop
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/selfupdate"
 )
 
 // AppInstaller installs the running app for this user. The Windows app sets
@@ -76,7 +79,25 @@ func (s *Service) InstallApp() (SetupStatus, error) {
 	}
 	defer s.updateMu.Unlock()
 	status, err := s.installer.Install(s.context())
-	return status, publicError(apperr.Normalize(err))
+	return status, publicError(s.installError(err))
+}
+
+// installError says why installing failed where the person can act on it:
+// another enbu holds the installation, or the chosen folder is not
+// writable. Anything else stays an internal error.
+func (s *Service) installError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, selfupdate.ErrInUse):
+		return apperr.Wrap(apperr.CodeInstallBusy, "installing the app", err, nil)
+	case errors.Is(err, fs.ErrPermission):
+		status, statusErr := s.installer.Status()
+		if statusErr == nil && status.Directory != "" {
+			return apperr.Wrap(apperr.CodeInstallFolderDenied, "installing the app", err, apperr.Params{"path": status.Directory})
+		}
+	}
+	return apperr.Normalize(err)
 }
 
 // LaunchInstalledApp starts the installed app and closes the setup program.

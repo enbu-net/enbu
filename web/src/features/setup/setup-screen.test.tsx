@@ -73,6 +73,19 @@ describe("SetupScreen", () => {
     expect(queryButton("Update")).not.toBeNull();
   });
 
+  it("names the folder enbu cannot write to", async () => {
+    vi.mocked(backend).GetSetupStatus.mockResolvedValue(status());
+    vi.mocked(backend).InstallApp.mockRejectedValueOnce(
+      createAppError("install_folder_denied", { path: "C:\\Program Files\\enbu" }),
+    );
+    await renderAndSettle(<SetupScreen />);
+    await click("Install");
+    expect(container.textContent).toContain(
+      m.error_install_folder_denied({ path: "C:\\Program Files\\enbu" }),
+    );
+    expect(queryButton("Change")).not.toBeNull();
+  });
+
   it("shows a failed install and lets the person try again", async () => {
     vi.mocked(backend).GetSetupStatus.mockResolvedValue(status());
     vi.mocked(backend).InstallApp.mockRejectedValueOnce(createAppError("internal"));

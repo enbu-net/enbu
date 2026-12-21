@@ -4,10 +4,12 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -322,5 +324,27 @@ func TestRetryCanStageBesideAnUnremovableDirectory(t *testing.T) {
 	}
 	if got := readFile(t, target); got != "complete" {
 		t.Fatalf("installed %q", got)
+	}
+}
+
+// Installing while another enbu holds the installation says so, so the
+// setup program can tell the person to close it instead of failing blindly.
+func TestInstallExecutableReportsAHeldInstallation(t *testing.T) {
+	t.Parallel()
+	target := filepath.Join(t.TempDir(), "enbu")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := LockInstallation(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	err = InstallExecutable(target, strings.NewReader("new"))
+	if !errors.Is(err, ErrInUse) {
+		t.Fatalf("InstallExecutable() = %v, want ErrInUse", err)
+	}
+	if body, _ := os.ReadFile(target); string(body) != "old" {
+		t.Fatalf("installation changed to %q", body)
 	}
 }

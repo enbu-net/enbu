@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -45,6 +46,10 @@ func Install(ctx context.Context, goos string, archive *os.File, target string) 
 		return fmt.Errorf("self-update is not supported on %s", goos)
 	}
 }
+
+// ErrInUse reports that another enbu holds this installation: it is
+// installing or updating it, or still runs the copy an update moved aside.
+var ErrInUse = errors.New("another enbu is installing, updating or running this installation")
 
 // InstallExecutable writes the executable read from src to target the way an
 // update replaces the app: staged beside target, then renamed into place, with
@@ -92,8 +97,13 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	}
 	if moveAside {
 		old := target + ".old"
-		_ = os.Remove(old)
+		removed := os.Remove(old)
 		if err := os.Rename(target, old); err != nil {
+			if removed != nil && !errors.Is(removed, fs.ErrNotExist) {
+				// target.old is still running: an update moved the running
+				// app there and it has not restarted yet.
+				return fmt.Errorf("%w: %w", ErrInUse, err)
+			}
 			return err
 		}
 		if err := os.Rename(next, target); err != nil {
@@ -131,6 +141,9 @@ func lockTarget(target string) (string, *fsutil.Lock, error) {
 		// Lock the directory inode so shared Unix installs need no private
 		// marker file, and replacing the target keeps the lock in force.
 		lock, err = fsutil.LockExisting(dir, false)
+	}
+	if fsutil.LockBusy(err) {
+		return "", nil, fmt.Errorf("locking the installation: %w: %w", ErrInUse, err)
 	}
 	if err != nil {
 		return "", nil, fmt.Errorf("locking the installation: %w", err)

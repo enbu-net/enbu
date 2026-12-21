@@ -85,6 +85,16 @@ export enum Code {
     CodeUpdateUnverified = "update_unverified",
 
     /**
+     * the Windows setup cannot write to the folder chosen for the app
+     */
+    CodeInstallFolderDenied = "install_folder_denied",
+
+    /**
+     * another enbu is installing, updating or running the installation
+     */
+    CodeInstallBusy = "install_busy",
+
+    /**
      * an environment file's path is outside the folder or a place enbu never writes
      */
     CodeFilePathInvalid = "file_path_invalid",

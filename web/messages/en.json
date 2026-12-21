@@ -110,6 +110,8 @@
   "error_auth_extra_scopes": "GitHub granted enbu more permissions than it asked for, usually left over from an earlier approval. In GitHub, open Settings, Applications, Authorized OAuth Apps, revoke enbu, then sign in again.",
   "error_keyring_locked": "The OS keyring is locked. Unlock it (for example by logging in to the desktop) and try again.",
   "error_output_unreadable": "{file} is not a dotenv file enbu can read.",
+  "error_install_folder_denied": "enbu cannot write to {path}. Choose another folder, such as one inside your user folder, and install again.",
+  "error_install_busy": "Another enbu is installing, updating or running from this folder. Close every enbu window, start enbu once more if it has just updated, then install again.",
   "error_file_path_invalid": "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.",
   "error_file_too_large": "{path} exceeds the size limit for this operation.",
   "error_update_unverified": "The downloaded update failed signature verification and was not installed.",

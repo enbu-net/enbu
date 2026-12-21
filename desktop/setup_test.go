@@ -3,19 +3,23 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/selfupdate"
 )
 
 type fakeInstaller struct {
-	status   SetupStatus
-	err      error
-	installs int
-	launched bool
-	picked   string
-	started  chan struct{}
-	block    chan struct{}
+	status     SetupStatus
+	err        error
+	installErr error // Install's error, when it differs from err
+	installs   int
+	launched   bool
+	picked     string
+	started    chan struct{}
+	block      chan struct{}
 }
 
 func (f *fakeInstaller) Status() (SetupStatus, error) { return f.status, f.err }
@@ -31,6 +35,9 @@ func (f *fakeInstaller) Install(context.Context) (SetupStatus, error) {
 	if f.block != nil {
 		f.started <- struct{}{}
 		<-f.block
+	}
+	if f.installErr != nil {
+		return SetupStatus{}, f.installErr
 	}
 	return f.status, f.err
 }
@@ -103,6 +110,35 @@ func TestSetupFailureIsInternal(t *testing.T) {
 	_, err := s.InstallApp()
 	if !apperr.Is(err, apperr.CodeInternal) {
 		t.Fatalf("InstallApp() = %v, want internal", err)
+	}
+}
+
+// A failure the person can act on says what to do, and names the folder
+// when it cannot be written.
+func TestSetupExplainsActionableFailures(t *testing.T) {
+	t.Parallel()
+	dir := `C:\Users\kota\AppData\Local\Programs\enbu`
+	for _, tc := range []struct {
+		name string
+		err  error
+		code apperr.Code
+		path string
+	}{
+		{"held", fmt.Errorf("copying the app: %w", selfupdate.ErrInUse), apperr.CodeInstallBusy, ""},
+		{"denied", fmt.Errorf("creating the installation directory: %w", &fs.PathError{Op: "mkdir", Path: dir, Err: fs.ErrPermission}), apperr.CodeInstallFolderDenied, dir},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewService(newTestApp(t))
+			Attach(t.Context(), s, Host{Installer: &fakeInstaller{status: SetupStatus{Directory: dir}, installErr: tc.err}})
+			_, err := s.InstallApp()
+			if !apperr.Is(err, tc.code) {
+				t.Fatalf("InstallApp() = %v, want %s", err, tc.code)
+			}
+			if got := apperr.PayloadOf(err).Params["path"]; got != tc.path {
+				t.Fatalf("path = %q, want %q", got, tc.path)
+			}
+		})
 	}
 }
 
