@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"io/fs"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/selfupdate"
@@ -84,14 +83,15 @@ func (s *Service) InstallApp() (SetupStatus, error) {
 
 // installError says why installing failed where the person can act on it:
 // another enbu holds the installation, or the chosen folder is not
-// writable. Anything else stays an internal error.
+// writable. Anything else, a refused registry entry or shortcut included,
+// stays an internal error: another folder would not help there.
 func (s *Service) installError(err error) error {
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, selfupdate.ErrInUse):
 		return apperr.Wrap(apperr.CodeInstallBusy, "installing the app", err, nil)
-	case errors.Is(err, fs.ErrPermission):
+	case errors.Is(err, selfupdate.ErrNotWritable):
 		status, statusErr := s.installer.Status()
 		if statusErr == nil && status.Directory != "" {
 			return apperr.Wrap(apperr.CodeInstallFolderDenied, "installing the app", err, apperr.Params{"path": status.Directory})

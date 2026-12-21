@@ -51,6 +51,19 @@ func Install(ctx context.Context, goos string, archive *os.File, target string) 
 // installing or updating it, or still runs the copy an update moved aside.
 var ErrInUse = errors.New("another enbu is installing, updating or running this installation")
 
+// ErrNotWritable reports that the folder of the installation cannot be
+// written: its lock or the staging copy beside it could not be created.
+var ErrNotWritable = errors.New("the installation folder cannot be written")
+
+// notWritable marks a permission error creating files in the installation
+// folder.
+func notWritable(err error) error {
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("%w: %w", ErrNotWritable, err)
+	}
+	return err
+}
+
 // InstallExecutable writes the executable read from src to target the way an
 // update replaces the app: staged beside target, then renamed into place, with
 // a running Windows binary moved to target.old first (see CleanUp). The
@@ -67,12 +80,12 @@ func InstallExecutable(target string, src io.Reader) error {
 func installBinary(target string, extract func(io.Writer) error, moveAside bool) error {
 	target, lock, err := lockTarget(target)
 	if err != nil {
-		return err
+		return notWritable(err)
 	}
 	defer func() { _ = lock.Close() }()
 	staging, err := prepareStaging(target)
 	if err != nil {
-		return err
+		return notWritable(err)
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
 	next := filepath.Join(staging, filepath.Base(target))

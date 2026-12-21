@@ -125,7 +125,8 @@ func TestSetupExplainsActionableFailures(t *testing.T) {
 		path string
 	}{
 		{"held", fmt.Errorf("copying the app: %w", selfupdate.ErrInUse), apperr.CodeInstallBusy, ""},
-		{"denied", fmt.Errorf("creating the installation directory: %w", &fs.PathError{Op: "mkdir", Path: dir, Err: fs.ErrPermission}), apperr.CodeInstallFolderDenied, dir},
+		{"denied", fmt.Errorf("creating the installation directory: %w: %w", selfupdate.ErrNotWritable, &fs.PathError{Op: "mkdir", Path: dir, Err: fs.ErrPermission}), apperr.CodeInstallFolderDenied, dir},
+		{"registry refused", fmt.Errorf("registering the app with Windows: %w", fs.ErrPermission), apperr.CodeInternal, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
