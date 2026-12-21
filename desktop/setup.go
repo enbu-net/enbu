@@ -16,6 +16,8 @@ type AppInstaller interface {
 	// SetDirectory installs into an enbu folder inside dir, a folder the
 	// person picked.
 	SetDirectory(dir string) (SetupStatus, error)
+	// Install copies the app into its folder. When it fails, the status it
+	// returns still names the folder it tried.
 	Install(ctx context.Context) (SetupStatus, error)
 	// Launch starts the installed app and quits the setup program.
 	Launch() error
@@ -78,22 +80,21 @@ func (s *Service) InstallApp() (SetupStatus, error) {
 	}
 	defer s.updateMu.Unlock()
 	status, err := s.installer.Install(s.context())
-	return status, publicError(s.installError(err))
+	return status, publicError(installError(status, err))
 }
 
 // installError says why installing failed where the person can act on it:
 // another enbu holds the installation, or the chosen folder is not
 // writable. Anything else, a refused registry entry or shortcut included,
 // stays an internal error: another folder would not help there.
-func (s *Service) installError(err error) error {
+func installError(status SetupStatus, err error) error {
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, selfupdate.ErrInUse):
 		return apperr.Wrap(apperr.CodeInstallBusy, "installing the app", err, nil)
 	case errors.Is(err, selfupdate.ErrNotWritable):
-		status, statusErr := s.installer.Status()
-		if statusErr == nil && status.Directory != "" {
+		if status.Directory != "" {
 			return apperr.Wrap(apperr.CodeInstallFolderDenied, "installing the app", err, apperr.Params{"path": status.Directory})
 		}
 	}

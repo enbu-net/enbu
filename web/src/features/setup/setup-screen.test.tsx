@@ -83,7 +83,7 @@ describe("SetupScreen", () => {
     expect(container.textContent).toContain(
       m.error_install_folder_denied({ path: "C:\\Program Files\\enbu" }),
     );
-    expect(queryButton("Change")).not.toBeNull();
+    expect(queryButton("Change")?.disabled).toBe(false);
   });
 
   it("shows a failed install and lets the person try again", async () => {

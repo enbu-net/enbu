@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -352,16 +353,19 @@ func TestInstallExecutableReportsAHeldInstallation(t *testing.T) {
 // A target.old that cannot be removed (on Windows, the copy an update moved
 // aside and that still runs) reports the installation as in use and leaves
 // the app in place. A non-empty directory stands in for it here.
-func TestInstallWindowsReportsAnOldCopyInTheWay(t *testing.T) {
-	t.Parallel()
+func TestInstallWindowsReportsAnOldCopyInTheWay(t *testing.T) { //nolint:paralleltest // replaces removeOld and renameAside.
 	dir := t.TempDir()
 	target := filepath.Join(dir, "enbu-desktop.exe")
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(target+".old", "running"), 0o755); err != nil {
+	if err := os.WriteFile(target+".old", []byte("running"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Windows refuses to delete or replace the running copy in target.old.
+	removeOld = func(string) error { return fs.ErrPermission }
+	renameAside = func(string, string) error { return fs.ErrPermission }
+	t.Cleanup(func() { removeOld, renameAside = os.Remove, os.Rename })
 	archive := filepath.Join(dir, "update.exe")
 	if err := os.WriteFile(archive, []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
@@ -369,6 +373,29 @@ func TestInstallWindowsReportsAnOldCopyInTheWay(t *testing.T) {
 	err := Install(context.Background(), "windows", open(t, archive), target)
 	if !errors.Is(err, ErrInUse) {
 		t.Fatalf("Install() = %v, want ErrInUse", err)
+	}
+	if got := readFile(t, target); got != "old" {
+		t.Errorf("target = %q, want old", got)
+	}
+}
+
+func TestInstallWindowsTreatsOtherObstructionsAsErrors(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "enbu-desktop.exe")
+	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(target+".old", "something"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "update.exe")
+	if err := os.WriteFile(archive, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Install(context.Background(), "windows", open(t, archive), target)
+	if err == nil || errors.Is(err, ErrInUse) {
+		t.Fatalf("Install() = %v, want an error that is not ErrInUse", err)
 	}
 	if got := readFile(t, target); got != "old" {
 		t.Errorf("target = %q, want old", got)

@@ -77,6 +77,19 @@ func InstallExecutable(target string, src io.Reader) error {
 // installBinary stages a new binary beside target and renames it over
 // target. Windows cannot replace a running executable, but it can rename
 // one, so there the old binary moves to target.old first (see CleanUp).
+// removeOld deletes the copy an earlier update moved aside, and renameAside
+// moves the current copy to its place. Tests replace them to stand in for
+// Windows, which refuses to delete or replace a running program.
+var (
+	removeOld   = os.Remove
+	renameAside = os.Rename
+)
+
+func regularFile(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 func installBinary(target string, extract func(io.Writer) error, moveAside bool) error {
 	target, lock, err := lockTarget(target)
 	if err != nil {
@@ -91,7 +104,7 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	next := filepath.Join(staging, filepath.Base(target))
 	f, err := os.OpenFile(next, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755) //nolint:gosec // the new executable must be runnable.
 	if err != nil {
-		return err
+		return notWritable(err)
 	}
 	if err := f.Chmod(0o755); err != nil {
 		_ = f.Close()
@@ -110,16 +123,18 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	}
 	if moveAside {
 		old := target + ".old"
-		removed := os.Remove(old)
-		if err := os.Rename(target, old); err != nil {
-			if removed != nil && !errors.Is(removed, fs.ErrNotExist) {
+		removed := removeOld(old)
+		if err := renameAside(target, old); err != nil {
+			if removed != nil && !errors.Is(removed, fs.ErrNotExist) && regularFile(old) {
 				// target.old stays and blocks the move. The folder is
 				// writable (the staging copy beside it was just made), so
 				// on Windows this means the copy an update moved there is
 				// still running: it has not restarted yet. Deleting a
 				// running program fails with access denied, the same error
 				// a permission problem gives, so the error kind cannot
-				// tell the two apart; the writable folder does.
+				// tell the two apart; the writable folder does. Anything
+				// other than a file there is no program, so it stays an
+				// ordinary error.
 				return fmt.Errorf("%w: %w", ErrInUse, err)
 			}
 			return err

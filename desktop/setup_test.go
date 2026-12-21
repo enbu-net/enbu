@@ -37,7 +37,7 @@ func (f *fakeInstaller) Install(context.Context) (SetupStatus, error) {
 		<-f.block
 	}
 	if f.installErr != nil {
-		return SetupStatus{}, f.installErr
+		return SetupStatus{Directory: f.status.Directory}, f.installErr
 	}
 	return f.status, f.err
 }
