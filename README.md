@@ -66,6 +66,9 @@ enbu init oci://ghcr.io/OWNER/REPO-enbu
 ```
 
 For another registry or for S3, see [Storage](docs/storage.md).
+
+### Give teammates access (desktop or CLI)
+
 Give teammates access to the storage location. Share the generated
 `enbu.artifact.json` through a trusted channel such as a reviewed Git
 commit. Keep plaintext files out of Git.

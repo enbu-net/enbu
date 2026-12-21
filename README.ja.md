@@ -33,7 +33,11 @@ enbu init oci://ghcr.io/OWNER/REPO-enbu
 
 通常のログインで要求するのは `write:packages` のみです。[GHCR の履歴を削除](docs/storage.md#retention)するときは、同じ GitHub アカウントで別途許可します。アップデートしても発行済みの権限や外部指定の `GITHUB_TOKEN` は変わりません。
 
-ほかのレジストリや S3 の指定方法は[ストレージ設定](docs/storage.md)を参照してください。チームに保存先のアクセス権を付与し、生成された `enbu.artifact.json` をレビュー済みの Git コミットなど信頼できる経路で共有します。平文のファイルや認証情報は Git に含めないでください。
+ほかのレジストリや S3 の指定方法は[ストレージ設定](docs/storage.md)を参照してください。
+
+### チームに共有する（デスクトップ・CLI 共通）
+
+チームに保存先のアクセス権を付与し、生成された `enbu.artifact.json` をレビュー済みの Git コミットなど信頼できる経路で共有します。平文のファイルや認証情報は Git に含めないでください。
 
 Git の作業ツリーでは、`pull` と `checkout` が保存先フォルダーの `.gitignore` に除外ルールを追加します。既に Git が追跡しているファイルや `git add -f` には効きません。共有前に `git status` で確認してください。
 
