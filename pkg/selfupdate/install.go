@@ -100,8 +100,13 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 		removed := os.Remove(old)
 		if err := os.Rename(target, old); err != nil {
 			if removed != nil && !errors.Is(removed, fs.ErrNotExist) {
-				// target.old is still running: an update moved the running
-				// app there and it has not restarted yet.
+				// target.old stays and blocks the move. The folder is
+				// writable (the staging copy beside it was just made), so
+				// on Windows this means the copy an update moved there is
+				// still running: it has not restarted yet. Deleting a
+				// running program fails with access denied, the same error
+				// a permission problem gives, so the error kind cannot
+				// tell the two apart; the writable folder does.
 				return fmt.Errorf("%w: %w", ErrInUse, err)
 			}
 			return err

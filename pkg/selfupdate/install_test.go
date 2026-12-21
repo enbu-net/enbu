@@ -348,3 +348,29 @@ func TestInstallExecutableReportsAHeldInstallation(t *testing.T) {
 		t.Fatalf("installation changed to %q", body)
 	}
 }
+
+// A target.old that cannot be removed (on Windows, the copy an update moved
+// aside and that still runs) reports the installation as in use and leaves
+// the app in place. A non-empty directory stands in for it here.
+func TestInstallWindowsReportsAnOldCopyInTheWay(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "enbu-desktop.exe")
+	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(target+".old", "running"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "update.exe")
+	if err := os.WriteFile(archive, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Install(context.Background(), "windows", open(t, archive), target)
+	if !errors.Is(err, ErrInUse) {
+		t.Fatalf("Install() = %v, want ErrInUse", err)
+	}
+	if got := readFile(t, target); got != "old" {
+		t.Errorf("target = %q, want old", got)
+	}
+}
