@@ -49,6 +49,14 @@ gh attestation verify enbu_vX.Y.Z_linux_amd64.tar.gz --repo enbu-net/enbu \
 
 ## Start a workspace
 
+### Desktop (no CLI or Git required)
+
+1. In the desktop app, select **Open folder…** and choose the folder for the new workspace. To join an existing workspace instead, open the folder containing the `enbu.artifact.json` shared by your team.
+2. If prompted, select **Connect with GitHub** and finish signing in. The app then suggests a GitHub Container Registry (GHCR) URL in **Storage**.
+3. Check that the URL names a package reserved for this new workspace, then select **Create workspace**. You can edit **Storage** before creating it. In particular, folders with no usable GitHub origin and no ASCII letters or digits in their name can all be offered `oci://ghcr.io/OWNER/workspace-enbu`. Give separate workspaces different package names, such as `accounting-enbu` and `sales-enbu`.
+
+### CLI
+
 Build this checkout with `task cli/build` to try the format before release.
 From the project root, choose one storage URL. For GHCR sign in first.
 
