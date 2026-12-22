@@ -662,42 +662,37 @@ func run(_ bundle: URL) throws {
     _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
     let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
     output("Native Settings: live compact Font size changed to \(editedFontSize)")
-    // Opening the JSON view reads the application's committed Settings store.
-    // Do not press Save or return to the form here: either can write the
-    // settings a second time and conceal a lost original edit.
+    // NumberSetting restores the committed value on blur. Move focus with
+    // a real Tab so a DOM-only arrow edit without a React commit is exposed,
+    // without pressing Save or making a second settings write.
     var commitObservationFailure: Error?
     do {
-        let jsonButton = try wait("owned Open as JSON action") {
-            find(ax) {
-                ownerPID($0) == app.processIdentifier &&
-                    matches($0, [kAXButtonRole], ["Open as JSON"])
-            }
+        let pid = app.processIdentifier
+        let field = try fontControl(ax, pid)
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+              ownerPID(focused) == pid, CFEqual(focused, field),
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: 48, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: 48, keyDown: false) else {
+            throw Failure("cannot Tab away from the owned font size control")
         }
-        try press(jsonButton, "inspect committed Settings without saving again")
-        let committedFont: Int = try wait("committed Settings JSON font size") {
-            guard let editor = find(ax, {
-                guard ownerPID($0) == app.processIdentifier,
-                      text($0, [kAXRoleAttribute]).contains(where: {
-                          ["AXTextArea", kAXTextFieldRole].contains($0)
-                      }),
-                      let raw = attr($0, kAXValueAttribute) as? String,
-                      let data = raw.data(using: .utf8),
-                      let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-                return values["fontSize"] is NSNumber && values["sidebarWidth"] is NSNumber
-            }),
-            let raw = attr(editor, kAXValueAttribute) as? String,
-            let data = raw.data(using: .utf8),
-            let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let size = values["fontSize"] as? NSNumber else { return nil }
-            return size.intValue
+        down.postToPid(pid)
+        up.postToPid(pid)
+        _ = try wait("font size field lost focus to the staged application") { () -> Bool? in
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let next = elementAttribute(ax, kAXFocusedUIElementAttribute),
+                  ownerPID(next) == pid, !CFEqual(next, field) else { return nil }
+            return true
         }
-        output("Native Settings: committed JSON Font size before termination = \(committedFont)")
-        if committedFont != editedFontSize {
-            throw Failure("native input changed the field but not the committed Settings store")
+        let blurred = try fontControl(ax, pid)
+        let observed = fontValue(blurred).map { String($0) } ?? "missing"
+        output("Native Settings: Font size after blur before termination = \(observed)")
+        guard fontValue(blurred) == editedFontSize else {
+            throw Failure("font size did not retain the edit after leaving the field")
         }
     } catch {
         commitObservationFailure = error
-        output("FAIL macOS Settings store before termination: \(error)")
+        output("FAIL macOS Settings before termination: \(error)")
     }
     stop(app)
 
