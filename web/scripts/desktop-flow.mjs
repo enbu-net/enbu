@@ -193,7 +193,7 @@ async function run(choice) {
     deadline(async () => {
       const rows = (await result(app, "GetArtifacts", [repo, scope])).files ?? [];
       return rows.length === 1 && rows[0].versions === n && rows[0];
-    }, "one stored artifact with " + n + " visible candidates (not history entries)");
+    }, "one stored artifact with " + n + " visible candidates");
   let scope;
   try {
     await result(app, "initialize");
