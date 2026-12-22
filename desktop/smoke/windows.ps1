@@ -633,6 +633,31 @@ function Text-Visible($name) {
     $null -ne $window -and $null -ne (Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Text))
 }
 
+function Settings-ErrorClose {
+    $window = Window 'enbu'
+    if ($null -eq $window) { return }
+    $label = Find-Control $window $uia::NameProperty $messages.error_invalid_argument ([System.Windows.Automation.ControlType]::Text)
+    if ($null -eq $label) { return }
+    $walk = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $parent = $walk.GetParent($label)
+    $filter = [System.Windows.Automation.AndCondition]::new(
+        (Condition $uia::NameProperty $messages.common_close),
+        (Condition $uia::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button))
+    )
+    $bounds = $label.Current.BoundingRectangle
+    while ($null -ne $parent -and -not [System.Windows.Automation.Automation]::Compare($parent, $window) -and
+        $parent.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) {
+        $closeCandidates = @($parent.FindAll($scope::Descendants, $filter) | Where-Object {
+            $r = $_.Current.BoundingRectangle
+            -not $_.Current.IsOffscreen -and $_.Current.IsEnabled -and -not $r.IsEmpty -and
+                $r.Top -lt $bounds.Bottom -and $r.Bottom -gt $bounds.Top
+        })
+        if ($closeCandidates.Count -gt 1) { throw 'Multiple visible Close controls in the Settings error row' }
+        if ($closeCandidates.Count -eq 1) { return $closeCandidates[0] }
+        $parent = $walk.GetParent($parent)
+    }
+}
+
 function Welcome-PathField {
     $window = Window 'enbu'
     if ($null -ne $window) {
@@ -1467,10 +1492,16 @@ try {
         $edit = Find-Control $window $uia::NameProperty 'settings.json' ([System.Windows.Automation.ControlType]::Edit)
         if ($null -ne $edit -and (Settings-Values $edit).Current.Value -eq '{') { $edit }
     }
-    Click-WebView (Wait-For 'dismiss Settings error' { Button $messages.common_close })
+    Click-WebView (Wait-For 'dismiss the Settings alert-owned Close control' { Settings-ErrorClose })
     Wait-For 'Settings error dismissed without leaving JSON editor' {
         -not (Text-Visible $messages.error_invalid_argument) -and $null -ne (Button $messages.settings_openForm)
     } | Out-Null
+    $editor = Wait-For 'malformed draft still retained after dismissing the error' {
+        $window = Window 'enbu'
+        if ($null -eq $window) { return }
+        $edit = Find-Control $window $uia::NameProperty 'settings.json' ([System.Windows.Automation.ControlType]::Edit)
+        if ($null -ne $edit -and (Settings-Values $edit).Current.Value -eq '{') { $edit }
+    }
     Write-Output 'PASS Windows native Settings: malformed JSON retained, visible error dismissed, editor ready for correction'
 
     $document.fontSize = 18
