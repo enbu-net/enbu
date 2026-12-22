@@ -189,14 +189,15 @@ async function run(choice) {
     await idle();
   };
 
-  const realVersion = async (n) =>
+  const visibleCandidateCount = async (n) =>
     deadline(async () => {
       const rows = (await result(app, "GetArtifacts", [repo, scope])).files ?? [];
       return rows.length === 1 && rows[0].versions === n && rows[0];
-    }, "one real stored artifact at v" + n);
+    }, "one stored artifact with " + n + " visible candidates (not history entries)");
   let scope;
   try {
     await result(app, "initialize");
+    assert.deepEqual((await result(app, "GetAuthStatus")).accounts ?? [], []);
     await result(app, "SelectRepository", [repo]);
     await result(app, "InitArtifact", [repo, "local://" + storage]);
     scope = (await result(app, "GetRepoStatus")).artifact;
@@ -206,7 +207,7 @@ async function run(choice) {
     await button(en.artifact_add).click();
     await button(en.dotenv_edit).waitFor();
     await clickRPC(en.artifact_push, "PushArtifacts");
-    const row = await realVersion(1);
+    const row = await visibleCandidateCount(1);
     const priorHistory = await result(app, "GetArtifactHistory", [repo, scope, row.id]);
     assert.equal(priorHistory.versions.length, 1);
     const before = snapshots(storage);
@@ -270,10 +271,11 @@ async function run(choice) {
     await app.close();
     app = sidecar(data, repo);
     await result(app, "initialize");
+    assert.deepEqual((await result(app, "GetAuthStatus")).accounts ?? [], []);
     assert.equal((await result(app, "GetRepoStatus")).path, repo);
     [ctx, page] = await mount(web, app);
     await idle();
-    await realVersion(1);
+    await visibleCandidateCount(1);
     assert.deepEqual(snapshots(storage), before);
     assert.equal(readFileSync(saved, "utf8"), predicted);
     await button(en.dotenv_edit).click();
@@ -312,7 +314,7 @@ async function run(choice) {
       () => existsSync(path) && readFileSync(path, "utf8") === predicted,
       "restored exact published bytes",
     );
-    await realVersion(1);
+    await visibleCandidateCount(1);
     console.log(
       choice +
         ": conflict + guarded draft choices, no copy until explicit save, no shared write, restart, explicit publish/history order, and exact restore PASS",

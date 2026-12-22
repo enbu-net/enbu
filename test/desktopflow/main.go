@@ -12,6 +12,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/desktop"
 	"github.com/enbu-net/enbu/desktop/rpc"
+	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/identity"
 )
@@ -43,6 +44,13 @@ func main() {
 	c := clock.New()
 	a := app.New(c, home, nil)
 	a.TokenProvider = nil
+	// GetAuthStatus lists saved accounts even with a nil TokenProvider.
+	// Never let this test reach the developer's OS keyring, TPM, or WSL bridge.
+	a.Accounts.Store = &auth.CredentialStore{
+		Mode:    "keyring",
+		Dir:     filepath.Join(home, "fixture-accounts"),
+		Keyring: fixtureVault{filepath.Join(home, "fixture-account-vault")},
+	}
 	a.Identities = &identity.Manager{Dir: filepath.Join(home, "identities"), Mode: identity.ModeKeyring, Vault: fixtureVault{filepath.Join(home, "fixture-vault")}, Clock: c}
 	s := rpc.NewServer(desktop.NewService(a))
 	if err := s.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
