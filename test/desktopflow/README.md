@@ -1,9 +1,9 @@
 # Deterministic Desktop renderer smoke (Linux)
 
-Run `task gui/build/frontend` and `task gui/a11y/browser` to prepare the existing
-production Desktop bundle and Playwright Chromium, then run
-`./test/desktopflow/run.sh`. As with the accessibility tests,
-`ENBU_A11Y_CHROMIUM` can point to an already installed Chromium.
+Run `task gui/test/desktop-flow` to prepare the production Desktop bundle and
+Playwright Chromium and replay the fixture. When CI has already restored
+`web/dist`, the frontend task reuses that bundle. As with the accessibility
+tests, `ENBU_A11Y_CHROMIUM` can point to an already installed Chromium.
 
 This runs the production Desktop renderer against real enbu Go RPC with local
 storage and a private temporary vault containing only generated fixture

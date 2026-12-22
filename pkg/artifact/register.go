@@ -104,6 +104,10 @@ func (r *Register) Commits() iter.Seq[Digest]    { return maps.Keys(r.applied) }
 func (r *Register) IDs() []ID {
 	return slices.SortedFunc(maps.Keys(r.live), func(a, b ID) int { return slices.Compare(a[:], b[:]) })
 }
+
+// ReceiptCount is len(Receipts()) without copying them.
+func (r *Register) ReceiptCount() int { return len(r.observed) }
+
 func (r *Register) Receipts() []Receipt {
 	out := make([]Receipt, 0, len(r.observed))
 	for v, parents := range r.observed {

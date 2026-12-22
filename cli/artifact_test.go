@@ -388,3 +388,22 @@ func TestExportWithholdsPlaintextUntilVerified(t *testing.T) {
 		})
 	}
 }
+
+func TestHistoryPruneWithoutGitHub(t *testing.T) {
+	t.Parallel()
+	a, _, _ := artifactRunProject(t, artifactRunInput(1, ".env", "COLOR=blue\n"))
+	out, stderr, err := run(t, a, "", "history", "prepare-prune")
+	if err != nil || stderr != "" {
+		t.Fatalf("prepare-prune: %v, stderr = %q", err, stderr)
+	}
+	var plan struct {
+		Data struct{ Control string }
+	}
+	if err := json.Unmarshal([]byte(out), &plan); err != nil || plan.Data.Control == "" {
+		t.Fatalf("reading control: %v", err)
+	}
+	_, stderr, err = run(t, a, "", "history", "prune", plan.Data.Control)
+	if err != nil || stderr != "" || a.Runtime.GHCRDeleteToken != nil {
+		t.Fatalf("prune: %v, stderr = %q", err, stderr)
+	}
+}

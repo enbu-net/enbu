@@ -33,7 +33,7 @@ class ReleaseNotesError(ValueError):
 # Each kind of asset is a column of the download table, in this order.
 ASSET_KINDS = (
     ("cli", "CLI", "enbu", r"tar\.gz|zip"),
-    ("desktop", "Desktop", "enbu-desktop", r"tar\.gz|zip|dmg"),
+    ("desktop", "Desktop", "enbu-desktop", r"tar\.gz|zip|dmg|exe"),
     ("vscode", "VS Code", "enbu-vscode", r"vsix"),
 )
 
@@ -134,6 +134,24 @@ def render_release_notes(
         )
         lines.append(
             f"| {OS_LABELS.get(os_name, os_name)} | {ARCH_LABELS.get(arch, arch)} | {links} |"
+        )
+
+    if any(
+        os_name == "windows" and name.endswith(".exe")
+        for (os_name, _), name in assets.get("desktop", {}).items()
+    ):
+        lines.extend(
+            (
+                "",
+                "**Switching from the Windows desktop ZIP?** The old in-app updater can't "
+                "install the EXE. Close the ZIP app, then download the Windows desktop EXE "
+                "for your PC (x64 or Arm64) from the table and install it once. "
+                "For later updates, use Settings > About.",
+                "",
+                "**Windows デスクトップの ZIP 版から切り替える場合:** アプリ内更新では切り替えられません。"
+                "ZIP 版のアプリを終了してから、上の表で PC に合うデスクトップ用 EXE（x64 または Arm64）をダウンロードし、"
+                "一度だけインストールしてください。以降の更新は［設定］>［情報］から行えます。",
+            )
         )
 
     if generated_notes.strip():

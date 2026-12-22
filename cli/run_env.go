@@ -56,7 +56,7 @@ func (f *runFlags) passed(cmd *cobra.Command, a *app.App, pulled *app.PulledEnvi
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since you have not let them pass on this computer: %s (run enbu run at a terminal, or pass --allow NAME)\n", strings.Join(fresh, ", "))
 	}
 	if len(loaders) > 0 {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since they change what programs load: %s (pass --allow NAME for each one you expect)\n", strings.Join(loaders, ", "))
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since they can change what programs load or which settings or account they use: %s (pass --allow NAME for each one you expect)\n", strings.Join(loaders, ", "))
 	}
 	return runenv.Passed(pulled.Variables, allowed, known), nil
 }

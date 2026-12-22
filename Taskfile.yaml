@@ -38,6 +38,13 @@ tasks:
     cmds:
       - go test -count=1 -tags=fixture -timeout=150m -run '^TestWorkspaceAtScale$' -v ./test/perf
 
+  perf/growth:
+    desc: Admit ENBU_PERF_CHANGES devices one by one (default 12, in CI 12 per pull request and 60 nightly) through an OCI registry behind a modeled network (ENBU_PERF_NETWORK home, mobile or office) and fail when a read, write or admission makes more requests or round trips as history grows
+    env:
+      ENBU_PERF_CHANGES: '{{.ENBU_PERF_CHANGES | default "12"}}'
+    cmds:
+      - go test -count=1 -tags=fixture -timeout=60m -run '^TestHistoryGrowth$' -v ./test/perf
+
   simulation/test:
     desc: Run deterministic simulations and strict replays
     env:
@@ -201,7 +208,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/...
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/... ./pkg/wininstall/...
 
   identity/test/e2e:
     desc: Run Identity CLI E2E with local OCI and persistent vTPM (real OS keyring required)
@@ -240,7 +247,8 @@ tasks:
     desc: Run release automation tests
     dir: scripts
     cmds:
-      - uv run pytest
+      # Its transient cache directory can disappear while archlint walks this tree.
+      - uv run pytest -p no:cacheprovider
 
   all/build:
     desc: Build CLI, GUI and the VS Code extension
@@ -460,6 +468,14 @@ tasks:
     cmds:
       - vp exec playwright install chromium
 
+  gui/test/desktop-flow:
+    desc: Replay production Desktop dotenv conflict flows (Linux)
+    platforms: [linux]
+    cmds:
+      - task: gui/build/frontend
+      - task: gui/a11y/browser
+      - ./test/desktopflow/run.sh
+
   vscode/test:
     desc: Run VS Code extension tests
     deps:
@@ -622,19 +638,13 @@ tasks:
     dir: desktop/wails
     vars:
       WAILS3: ../../.tmp/bin/wails3{{exeExt}}
-      STAGE: ../../.tmp/release/windows_{{.GOARCH}}
-    env:
-      # The commit time stands in for the build time in release archives
-      # (https://reproducible-builds.org/specs/source-date-epoch/). Without
-      # Git history the task fails rather than date the archive wrong.
-      SOURCE_DATE_EPOCH:
-        sh: git log -1 --format=%ct
     cmds:
-      - rm -rf {{.STAGE}} && mkdir -p build {{.STAGE}}
+      - mkdir -p build ../../dist
       - '{{.WAILS3}} generate icons -input ../../assets/icon.png -windowsfilename build/icon.ico -macfilename build/icons.icns'
       - '{{.WAILS3}} generate syso -arch {{.GOARCH}} -icon build/icon.ico -manifest packaging/windows/enbu-desktop.exe.manifest -out rsrc_windows_{{.GOARCH}}.syso'
-      - CGO_ENABLED=0 GOOS=windows GOARCH={{.GOARCH}} go build -tags production -trimpath -ldflags "-s -w -X main.Version={{.VERSION}} -H windowsgui" -o {{.STAGE}}/enbu-desktop.exe .
-      - go run ../../tools/reproarchive zip ../../dist/enbu-desktop_{{.VERSION}}_windows_{{.GOARCH}}.zip {{.STAGE}}
+      # The asset is the app itself, not an archive: run as a download, it
+      # offers to install itself (desktop/wails/setup.go).
+      - CGO_ENABLED=0 GOOS=windows GOARCH={{.GOARCH}} go build -tags production -trimpath -ldflags "-s -w -X main.Version={{.VERSION}} -H windowsgui" -o ../../dist/enbu-desktop_{{.VERSION}}_windows_{{.GOARCH}}.exe .
 
   # The Linux app links GTK 4 and WebKitGTK 6.0 through cgo, so it is built in
   # the pinned toolchain image of tools/release-linux, never with the runner's

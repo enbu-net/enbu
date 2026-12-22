@@ -29,6 +29,14 @@ sudo pacman -U ./enbu_vX.Y.Z_linux_amd64.pkg.tar.zst    # Arch
 sudo apt install ./enbu-desktop_vX.Y.Z_linux_amd64.deb  # Desktop app (GTK 4, WebKitGTK 6.0)
 ```
 
+On Windows, download `enbu-desktop_vX.Y.Z_windows_amd64.exe` (or `_arm64`) from Releases,
+run it and press Install: it installs itself for the current user only, without an
+administrator, opens, and appears in the Start menu and under Settings > Apps, where it
+uninstalls. Updates are not automatic: in the app, open Settings > About, check for an
+update, install it and restart enbu.
+
+**Switching from the Windows desktop ZIP?** The old in-app updater can't install the EXE. Close the ZIP app, then download the Windows desktop EXE for your PC (x64 or Arm64) from the [official Releases page](https://github.com/enbu-net/enbu/releases) and install it once. For later updates, use Settings > About. This does not apply to the CLI or VS Code extension.
+
 Check a download before installing it: every release asset is signed and attested by the
 release workflow, and every asset can be rebuilt bit for bit from the tag (a `.dmg` by
 its contents). See
@@ -41,6 +49,14 @@ gh attestation verify enbu_vX.Y.Z_linux_amd64.tar.gz --repo enbu-net/enbu \
 
 ## Start a workspace
 
+### Desktop (no CLI or Git required)
+
+1. In the desktop app, select **Open folder…** and choose the folder for the new workspace. To join an existing workspace instead, open the folder containing the `enbu.artifact.json` shared by your team.
+2. If prompted, select **Connect with GitHub** and finish signing in. The app then suggests a GitHub Container Registry (GHCR) URL in **Storage**.
+3. Check that the URL names a package reserved for this new workspace, then select **Create workspace**. You can edit **Storage** before creating it. In particular, folders with no usable GitHub origin and no ASCII letters or digits in their name can all be offered `oci://ghcr.io/OWNER/workspace-enbu`. Give separate workspaces different package names, such as `accounting-enbu` and `sales-enbu`.
+
+### CLI
+
 Build this checkout with `task cli/build` to try the format before release.
 From the project root, choose one storage URL. For GHCR sign in first.
 
@@ -50,6 +66,9 @@ enbu init oci://ghcr.io/OWNER/REPO-enbu
 ```
 
 For another registry or for S3, see [Storage](docs/storage.md).
+
+### Give teammates access (desktop or CLI)
+
 Give teammates access to the storage location. Share the generated
 `enbu.artifact.json` through a trusted channel such as a reviewed Git
 commit. Keep plaintext files out of Git.
@@ -81,7 +100,9 @@ enbu run -- my-command
 
 `run` reads the verified dotenv view. Use `--file PATH` to select another
 dotenv file. Approvals belong to the device and file. Loader variables
-require `--allow` each time.
+(including Git commands and Lua startup settings), `ENBU_*` and `GITHUB_TOKEN`
+require `--allow NAME` each time, even if approved previously. This filters
+the shared file; it does not clear values inherited from the shell.
 
 ### Edit .env variables in Desktop or VS Code
 
@@ -222,13 +243,25 @@ the wrapped key is kept in the metadata instead and works with unsigned builds.
 Secure Enclave identities created by earlier versions (a Keychain reference) are not
 loaded; create the identity again.
 
-Version 1 metadata is stored under `identities/` in enbu's local data directory
-(`$XDG_DATA_HOME/enbu` when set; otherwise the platform's application data directory).
+Version 1 metadata is stored under `identities/` in enbu's local data directory.
 Old identities are not migrated or loaded. Plaintext Identity storage is removed.
 See [GitHub credentials](#github-credentials) for token storage and migration.
 
+enbu keeps its files where each OS expects them. The data directory holds identity
+metadata, encrypted replicas, workspace state and the desktop app's repository list;
+it stays on this device (Local, not Roaming, on Windows), because the keys are bound
+to it. Pulled files go only to the working copy you chose.
+
+| | Linux and other Unix | macOS | Windows |
+|---|---|---|---|
+| Data | `$XDG_DATA_HOME/enbu` (`~/.local/share/enbu`) | `~/Library/Application Support/enbu` | `%LOCALAPPDATA%\enbu` |
+| Desktop logs | `$XDG_STATE_HOME/enbu/logs` (`~/.local/state/enbu/logs`) | `~/Library/Logs/enbu` | `%LOCALAPPDATA%\enbu\logs` |
+| Update downloads | `$XDG_CACHE_HOME/enbu/update` (`~/.cache/enbu/update`) | `~/Library/Caches/enbu/update` | `%LOCALAPPDATA%\enbu\update` |
+
+The desktop app removes a log 30 days after its last write.
+
 Each data directory is its own device. The desktop app runs once per data directory:
-started with another `XDG_DATA_HOME`, it opens a second window beside the first, with
+started with another absolute `XDG_DATA_HOME` (on every OS), it opens a second window beside the first, with
 that directory's identity, for example to try a two-member workspace on one computer.
 
 Identity E2E runs on Linux, Windows and macOS with a pinned test-only vTPM SDK and
@@ -243,6 +276,10 @@ This uses a production CLI build, temporary repository data and the host TPM,
 covering init/add/pull/edit/push/history and Identity reload between CLI processes.
 
 ### GitHub credentials
+
+Sign-in requests `write:packages`. Only [pruning GHCR history](docs/storage.md#retention)
+requests deletion separately. Existing grants and externally supplied
+`GITHUB_TOKEN` permissions are not changed by upgrading.
 
 | Environment | Default storage | Fallback |
 | --- | --- | --- |

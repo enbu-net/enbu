@@ -38,7 +38,7 @@ func (a *App) ArtifactInit(ctx context.Context, storageURL string) (result Artif
 	}
 	dev, _, _, err := a.Identities.Create(ctx, id)
 	if err != nil {
-		return ArtifactLocation{}, err
+		return ArtifactLocation{}, identityError(err)
 	}
 	defer dev.Close()
 	repo, err := repository.Initialize(ctx, store, workspace, scope, dev.Signer, dev.Identity.Recipient().String())
@@ -165,6 +165,8 @@ func (a *App) openArtifactMode(ctx context.Context, l ArtifactLocation, s *artif
 	}
 	if preview && !freshMetadata && !storage.ArtifactGraph(store) {
 		store = artifactCache(store, s.directory)
+	} else {
+		store = withManagementCache(store, s.directory)
 	}
 	s.repo.Store = store
 	controls, err := s.repo.OpenControls(ctx, s.pin.Control)
@@ -174,7 +176,9 @@ func (a *App) openArtifactMode(ctx context.Context, l ArtifactLocation, s *artif
 	if id := controls.Head.Workspace(); hex.EncodeToString(id[:]) != l.Workspace {
 		return artifact.ErrAuthority
 	}
-	s.Workspace, s.pending, err = openArtifactFor(ctx, s.repo, controls, s.device, s.scope, &s.pin, s.directory, repository.LoadOptions{Preview: preview})
+	var waiting []artifact.Digest
+	s.Workspace, s.pending, waiting, err = openArtifactFor(ctx, s.repo, controls, s.device, s.scope, &s.pin, s.directory, repository.LoadOptions{Preview: preview})
+	s.pending = append(s.pending, waiting...)
 	if err != nil {
 		return err
 	}
@@ -186,17 +190,20 @@ func (a *App) openArtifactMode(ctx context.Context, l ArtifactLocation, s *artif
 	return s.inspectOutbox(ctx, preview)
 }
 
-func openArtifactFor(ctx context.Context, repo *repository.Repository, controls *repository.Controls, dev *identity.Device, scope artifact.ID, pin *artifactPin, dir string, opts repository.LoadOptions) (*repository.Workspace, []artifact.Digest, error) {
+// openArtifactFor returns the Commits of the current epoch that are still
+// pending, and apart from them the old-epoch Commits outside the cut that
+// could not be kept for recovery yet.
+func openArtifactFor(ctx context.Context, repo *repository.Repository, controls *repository.Controls, dev *identity.Device, scope artifact.ID, pin *artifactPin, dir string, opts repository.LoadOptions) (*repository.Workspace, []artifact.Digest, []artifact.Digest, error) {
 	id, err := repository.DeviceAddress(dev.Signer.Public())
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if controls.Head.NeedsEnrollment(scope, id) {
-		return nil, nil, apperr.Wrap(apperr.CodeEnrollmentRequired, "", artifact.ErrInvalid, nil)
+		return nil, nil, nil, apperr.Wrap(apperr.CodeEnrollmentRequired, "", artifact.ErrInvalid, nil)
 	}
 	epoch, err := repo.OpenEpoch(ctx, controls, scope, id, dev.Identity)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	opts.Verified = pin.Accepted
 	opts.LoadBase = func(v artifact.Version) (*repository.Base, error) { return pin.readBase(dir, dev, v) }
@@ -206,7 +213,7 @@ func openArtifactFor(ctx context.Context, repo *repository.Repository, controls 
 	}
 	view, pending, err := repo.Load(ctx, controls, epoch, opts)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	archive := local.New(filepath.Join(dir, "recovery"))
 	preserve := func(d artifact.Digest) error {
@@ -217,25 +224,40 @@ func openArtifactFor(ctx context.Context, repo *repository.Repository, controls 
 	}
 	waiting, err := pin.advance(view, preserve)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return view, append(pending, waiting...), nil
+	return view, pending, waiting, nil
 }
 
 const artifactPinName = "pin.cbor"
 const artifactOutboxDir = "outbox"
 
 type ArtifactQuery struct {
-	Management   string            `json:"management,omitempty"`
-	Files        []ArtifactFile    `json:"files"`
-	MetadataOnly bool              `json:"metadataOnly"`
-	Control      string            `json:"control"`
-	Outbox       []string          `json:"outbox"`
-	Recovery     []string          `json:"recovery"`
-	Keys         string            `json:"keys"`
-	Artifacts    []ArtifactSummary `json:"artifacts"`
-	Pending      []artifact.Digest `json:"pending"`
+	Management   string               `json:"management,omitempty"`
+	Files        []ArtifactFile       `json:"files"`
+	MetadataOnly bool                 `json:"metadataOnly"`
+	Control      string               `json:"control"`
+	Outbox       []string             `json:"outbox"`
+	Recovery     []string             `json:"recovery"`
+	Keys         string               `json:"keys"`
+	Artifacts    []ArtifactSummary    `json:"artifacts"`
+	Pending      []artifact.Digest    `json:"pending"`
+	History      ArtifactHistoryUsage `json:"history"`
 	management   *ArtifactManagement
+}
+
+// ArtifactHistoryUsage is how many accepted file updates the next key change
+// has to carry, against the most it can. Writes stop a little below Limit so
+// that an admin can still add or remove a device.
+type ArtifactHistoryUsage struct {
+	Updates int  `json:"updates"`
+	Limit   int  `json:"limit"`
+	Warning bool `json:"warning"`
+}
+
+func historyUsage(updates int) ArtifactHistoryUsage {
+	limit := repository.MaxReceipts
+	return ArtifactHistoryUsage{Updates: updates, Limit: limit, Warning: updates*100 >= limit*repository.ReceiptWarning}
 }
 
 func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result ArtifactQuery, err error) {
@@ -259,6 +281,7 @@ func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result
 		Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]),
 		Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]),
 		Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending),
+		History:    historyUsage(s.Receipts()),
 		management: artifactManagementStatus(s.pin.Management, where.Selection(), []artifact.Digest{control}),
 	}
 	if result.management != nil {

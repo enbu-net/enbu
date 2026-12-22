@@ -15,8 +15,8 @@ export enum Method {
     $zero = "",
 
     /**
-     * MethodSelf: unpacked from a release archive into a place this user may
-     * write; the app replaces itself.
+     * MethodSelf: a release asset, unpacked or installed, in a place this
+     * user may write; the app replaces itself.
      */
     MethodSelf = "self",
 

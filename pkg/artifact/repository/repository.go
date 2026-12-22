@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"encoding/hex"
+	"sync"
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -20,6 +21,29 @@ type Repository struct {
 	// ControlStage receives every dependency and finally the signed root
 	// when the caller needs to persist a retryable management operation.
 	ControlStage storage.Store
+
+	// verified holds the Controls this Repository already verified, by
+	// address. A Control's verification depends only on its own bytes and
+	// its parents under the same genesis, so an operation that opens the
+	// Controls again (after publishing, to accept, to refresh) verifies
+	// only what is new instead of every Control since genesis.
+	verifiedMu sync.Mutex
+	verified   map[artifact.Digest]*VerifiedControl
+}
+
+func (r *Repository) rememberVerified(v *VerifiedControl) {
+	r.verifiedMu.Lock()
+	defer r.verifiedMu.Unlock()
+	if r.verified == nil {
+		r.verified = map[artifact.Digest]*VerifiedControl{}
+	}
+	r.verified[v.id] = v
+}
+
+func (r *Repository) verifiedControl(id artifact.Digest) *VerifiedControl {
+	r.verifiedMu.Lock()
+	defer r.verifiedMu.Unlock()
+	return r.verified[id]
 }
 
 func (r *Repository) controlOutput() storage.Store {

@@ -23,7 +23,7 @@ func (c *deviceFlowClient) requestDeviceCode(
 	var response deviceCodeResponse
 	if err := c.postForm(ctx, c.deviceCodeURL, url.Values{
 		"client_id": {clientID},
-		"scope":     {deviceScopes},
+		"scope":     {c.scopes()},
 	}, &response); err != nil {
 		return nil, fmt.Errorf("requesting device code: %w", err)
 	}
@@ -105,7 +105,7 @@ func newHTTPClient() *http.Client {
 	}
 }
 
-func validateToken(token deviceTokenResponse) error {
+func validateToken(token deviceTokenResponse, requested string) error {
 	if token.AccessToken == "" || len(token.AccessToken) > 2048 {
 		return errors.New("invalid access token")
 	}
@@ -121,16 +121,27 @@ func validateToken(token deviceTokenResponse) error {
 	}) {
 		got[scope] = true
 	}
-	for _, required := range requiredScopes {
+	// GitHub may normalize read away if write was also granted. Only the
+	// transient prune flow can accept both write and delete.
+	if requested == pruneScopes && got[packageWriteScope] {
+		got[packageReadScope] = true
+		delete(got, packageWriteScope)
+	}
+	for required := range strings.FieldsSeq(requested) {
 		if !got[required] {
 			return fmt.Errorf("missing required scope %q", required)
 		}
+		delete(got, required)
+	}
+	// GitHub may spell out the read permission implied by write.
+	if requested == deviceScopes {
+		delete(got, packageReadScope)
+	}
+	if len(got) != 0 {
+		return apperr.New(apperr.CodeAuthExtraScopes, "GitHub granted unexpected permissions; revoke the previous app grant in GitHub and retry", nil)
 	}
 	return nil
 }
-
-// requiredScopes must all be granted for a token to be used.
-var requiredScopes = []string{"write:packages", "delete:packages"}
 
 func decodeJSON(resp *http.Response, result any) error {
 	defer func() { _ = resp.Body.Close() }()

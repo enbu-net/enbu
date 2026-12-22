@@ -13,6 +13,12 @@ body {
   background: var(--colors-bg-page);
 }
 
+/* The setup program's window: the Mica backdrop shows through a tint of the
+   page color, which keeps text readable where Windows 10 only blurs. */
+:root[data-window="setup"] body {
+  background: color-mix(in srgb, var(--colors-bg-page) 72%, transparent);
+}
+
 button,
 input,
 select,

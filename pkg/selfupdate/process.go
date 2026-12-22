@@ -59,10 +59,10 @@ func writable(dir string) bool {
 	return os.Remove(name) == nil
 }
 
-// Relaunch starts executable again, telling it to wait until this process
-// has exited. The caller quits right after.
-func Relaunch(executable string) error {
-	cmd := exec.Command(executable)
+// Relaunch starts executable again with args, telling it to wait until this
+// process has exited. The caller quits right after.
+func Relaunch(executable string, args ...string) error {
+	cmd := exec.Command(executable, args...)
 	cmd.Env = append(os.Environ(), waitPIDEnv+"="+strconv.Itoa(os.Getpid()))
 	if err := cmd.Start(); err != nil {
 		return err

@@ -325,6 +325,7 @@ it("requires independent device confirmation and keeps the request on failed app
   await click(confirm);
   expect(backend.AdmitArtifact).toHaveBeenCalledWith("/repo", "shown", json, "other");
   expect(request.value).toBe(json);
+  expect(container.textContent).not.toContain(m.artifact_approved({ device: "other" }));
   typeInto(input, " claimed ");
   await click(confirm);
   expect(backend.AdmitArtifact).toHaveBeenLastCalledWith("/repo", "shown", json, "claimed");
@@ -501,3 +502,19 @@ it.each([false, true])(
     expect(backend.PullArtifact).not.toHaveBeenCalled();
   },
 );
+
+it("warns only when the workspace history is near its limit", async () => {
+  const overview = vi.mocked(backend.GetArtifacts);
+  overview.mockResolvedValue({ files: [], pending: 0, outbox: 0, recovery: [] });
+  await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+  expect(container.textContent).not.toContain(m.artifact_historyNearLimit());
+  overview.mockResolvedValue({
+    files: [],
+    pending: 0,
+    outbox: 0,
+    recovery: [],
+    historyNearLimit: true,
+  });
+  await click(queryButton(m.artifact_refresh()));
+  expect(container.textContent).toContain(m.artifact_historyNearLimit());
+});

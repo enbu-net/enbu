@@ -1,10 +1,13 @@
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createAppError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { OAuthState } from "../../lib/types";
 import type { Session } from "../../lib/session";
 import { container, queryButton, root, setupDom, withSession } from "../../test/dom";
+import { defined } from "../../test/must";
 import { SignIn } from "./sign-in";
+import { m } from "../../paraglide/messages";
 import { setLocale } from "../../paraglide/runtime";
 
 vi.mock("../../lib/backend", async () => ({
@@ -96,6 +99,65 @@ describe("SignIn", () => {
     expect(container.textContent).not.toContain("poll failed");
     expect(queryButton("Try again")).toBeTruthy();
   });
+
+  it("starts a fresh OAuth session when retrying an expired login", async () => {
+    mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: OAuthState.OAuthExpired });
+    renderSignIn();
+
+    await connect();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    mocked.StartOAuthLogin.mockResolvedValueOnce({
+      session_id: "retry-session",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      user_code: "EFGH-5678",
+      verification_uri: "https://github.com/login/device",
+    });
+    mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: OAuthState.OAuthPending });
+
+    await act(async () => defined(queryButton("Try again")).click());
+    expect(mocked.StartOAuthLogin).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(mocked.GetOAuthLoginStatus).toHaveBeenLastCalledWith("retry-session");
+  });
+
+  it.each([false, true])(
+    "blocks concurrent retry while cancelling (cancel fails: %s)",
+    async (fails) => {
+      const cancel: { finish?: () => void } = {};
+      mocked.CancelOAuthLogin.mockReturnValueOnce(
+        new Promise<void>((resolve, reject) => {
+          cancel.finish = () => {
+            if (fails) reject(createAppError("network_unreachable"));
+            else resolve();
+          };
+        }),
+      );
+      mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: OAuthState.OAuthExpired });
+      renderSignIn();
+      await connect();
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+
+      const cancelButton = defined(queryButton(m.auth_cancel()));
+      const retry = defined(queryButton(m.auth_tryAgain()));
+      await act(async () => {
+        cancelButton.click();
+        retry.click();
+        cancelButton.click();
+      });
+      expect(mocked.CancelOAuthLogin).toHaveBeenCalledExactlyOnceWith("session");
+      expect(mocked.StartOAuthLogin).toHaveBeenCalledTimes(1);
+      expect(cancelButton.disabled).toBe(true);
+      expect(retry.disabled).toBe(true);
+
+      await act(async () => defined(cancel.finish)());
+      expect(queryButton(m.auth_connect()) !== null).toBe(!fails);
+      expect(container.textContent.includes(m.error_network_unreachable())).toBe(fails);
+      expect(queryButton(m.auth_cancel())?.disabled ?? null).toBe(fails ? false : null);
+      expect(queryButton(m.auth_tryAgain())?.disabled ?? null).toBe(fails ? false : null);
+      if (fails) await act(async () => retry.click());
+      expect(mocked.StartOAuthLogin).toHaveBeenCalledTimes(fails ? 2 : 1);
+    },
+  );
 
   it("cancels and resets a pending OAuth login", async () => {
     mocked.GetOAuthLoginStatus.mockResolvedValue({ state: OAuthState.OAuthPending });

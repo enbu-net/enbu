@@ -15,6 +15,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
@@ -36,7 +37,8 @@ func knob(t *testing.T, name string, def int) int {
 type world struct {
 	t             *testing.T
 	ctx           context.Context
-	store         *meter
+	store         storage.Store
+	counter       counter
 	members       int
 	devices       []*app.App
 	loc           app.ArtifactLocation
@@ -49,14 +51,14 @@ type world struct {
 // and fails the test when it took longer than the budget.
 func (w *world) measure(name string, op func() error) {
 	w.t.Helper()
-	before := w.store.snapshot()
+	before := w.counter.snapshot()
 	start := time.Now()
 	err := op()
 	took := time.Since(start)
-	res := result{Name: name, Members: w.members, Took: took, Usage: w.store.snapshot().since(before)}
+	res := result{Name: name, Members: w.members, Took: took, Usage: w.counter.snapshot().since(before)}
 	w.report = append(w.report, res)
-	w.t.Logf("%-44s %4d members %10v %6d requests (~%v remote) %9s up %9s down", name, res.Members, took.Round(time.Millisecond), res.Usage.Requests,
-		time.Duration(res.Usage.Requests)*requestLatency, human(res.Usage.Up), human(res.Usage.Down))
+	w.t.Logf("%-44s %4d members %10v %6d requests %5d rounds (~%v remote) %9s up %9s down", name, res.Members, took.Round(time.Millisecond), res.Usage.Requests,
+		res.Usage.Rounds, res.Usage.remote().Round(time.Millisecond), human(res.Usage.Up), human(res.Usage.Down))
 	if err != nil {
 		w.t.Fatalf("%s: %v", name, err)
 	}
@@ -93,7 +95,8 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 			t.Fatal(err)
 		}
 	}
-	w := &world{t: t, ctx: t.Context(), members: members, store: &meter{Store: storagetest.NewMemory()}, budget: budget, countRequests: writers == defaultWriters}
+	m := &meter{Store: storagetest.NewMemory()}
+	w := &world{t: t, ctx: t.Context(), members: members, store: m, counter: m, budget: budget, countRequests: writers == defaultWriters}
 	t.Cleanup(func() {
 		if missing := unmeasured(w.report); !t.Failed() && len(missing) > 0 {
 			t.Errorf("missing measurements: %v", missing)
@@ -177,10 +180,6 @@ func (w *world) race(writers int) {
 }
 
 func (w *world) writeReport(members, writers int) {
-	path := os.Getenv("ENBU_PERF_REPORT")
-	if path == "" {
-		return
-	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "### Artifact workspace with %d members and %d writers\n\n", members, writers)
 	b.WriteString("| Operation | Members | Time | Storage requests | Uploaded | Downloaded |\n|---|---:|---:|---:|---:|---:|\n")
@@ -188,13 +187,22 @@ func (w *world) writeReport(members, writers int) {
 		fmt.Fprintf(&b, "| %s | %d | %v | %d | %s | %s |\n", r.Name, r.Members, r.Took.Round(time.Millisecond), r.Usage.Requests, human(r.Usage.Up), human(r.Usage.Down))
 	}
 	b.WriteString("\n")
+	w.appendReport(b.String())
+}
+
+// appendReport adds a Markdown section to ENBU_PERF_REPORT, if set.
+func (w *world) appendReport(section string) {
+	path := os.Getenv("ENBU_PERF_REPORT")
+	if path == "" {
+		return
+	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		w.t.Errorf("report: %v", err)
 		return
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString(b.String()); err != nil {
+	if _, err := f.WriteString(section); err != nil {
 		w.t.Errorf("report: %v", err)
 	}
 }

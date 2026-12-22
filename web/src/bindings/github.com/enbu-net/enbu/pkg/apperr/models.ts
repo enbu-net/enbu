@@ -65,6 +65,16 @@ export enum Code {
     CodeAuthBackendConflict = "auth_backend_conflict",
 
     /**
+     * a history prune was approved by another GitHub account
+     */
+    CodeAuthPruneAccount = "auth_prune_account",
+
+    /**
+     * GitHub granted more permissions than enbu asked for
+     */
+    CodeAuthExtraScopes = "auth_extra_scopes",
+
+    /**
      * the OS keyring exists but is locked; the person must unlock it
      */
     CodeKeyringLocked = "keyring_locked",
@@ -108,6 +118,11 @@ export enum Code {
      * the file was installed but its tracking state was not saved
      */
     CodeArtifactTrackingUnsaved = "artifact_tracking_unsaved",
+
+    /**
+     * the scope's accepted updates leave no room for another key change
+     */
+    CodeHistoryFull = "history_full",
 
     /**
      * Command line mistakes. Their parameters are command names, flag names

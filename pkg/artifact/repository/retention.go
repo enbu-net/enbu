@@ -3,12 +3,14 @@ package repository
 import (
 	"context"
 	"errors"
+	"slices"
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/opencontainers/go-digest"
 )
 
 type RetiredObject struct {
@@ -58,40 +60,12 @@ func (w *Workspace) PreparePrune(ctx context.Context, admin signing.Signer, iden
 // reported missing target is already complete and does not add to it. A
 // backend may acknowledge an idempotent delete even for an absent object.
 func (w *Workspace) PruneAt(ctx context.Context, admin signing.PublicKey, identity agefile.Identity, confirmed artifact.Digest) (int, error) {
-	if err := w.canPrune(admin); err != nil {
-		return 0, err
-	}
-	plan := w.controls.records[confirmed]
-	if plan == nil {
-		return 0, artifact.ErrAuthority
-	}
-	space := plan.control.space(w.epoch.Scope)
-	if space == nil || space.Checkpoint == nil {
-		return 0, artifact.ErrAuthority
-	}
-	epoch := w.epoch
-	if space.Keys != epoch.Keys {
-		id, err := authorID(admin)
-		if err != nil {
-			return 0, err
-		}
-		epoch, err = w.historicalEpoch(ctx, id, space.Keys, identity)
-		if err != nil {
-			return 0, err
-		}
-	}
-	jobs, err := w.retirement(ctx, epoch, *space.Checkpoint)
+	jobs, err := w.pruneJobs(ctx, admin, identity, confirmed)
 	if err != nil {
 		return 0, err
 	}
-	// Verify the same signed inventory on every backend. Only the
-	// transport determines which objects have their own deletion target.
-	graph := storage.ArtifactGraph(w.repo.Store)
 	count := 0
 	for _, job := range jobs {
-		if graph && !job.Kind.ArtifactRoot() {
-			continue
-		}
 		err := w.repo.Store.Delete(ctx, job.Kind, address(job.ID))
 		if errors.Is(err, storage.ErrNotFound) {
 			continue
@@ -102,6 +76,98 @@ func (w *Workspace) PruneAt(ctx context.Context, admin signing.PublicKey, identi
 		count++
 	}
 	return count, nil
+}
+
+// PrunePending verifies the confirmed plan and reports whether any of its
+// targets may still exist, with ordinary read access. It must not grant
+// deletion authority: the caller opens the workspace again and verifies the
+// plan after acquiring consent.
+//
+// A listing that lacks a target does not prove the target is gone: a stale or
+// partial listing would end the prune with objects left behind. A target the
+// listing shows is pending; every other one is looked up by its address
+// (storage.Present), and only a backend that reports it absent counts as
+// deleted. Any other failure is returned, so an unknown state never reads as
+// complete.
+func (w *Workspace) PrunePending(ctx context.Context, admin signing.PublicKey, identity agefile.Identity, confirmed artifact.Digest) (bool, error) {
+	jobs, err := w.pruneJobs(ctx, admin, identity, confirmed)
+	if err != nil || len(jobs) == 0 {
+		return false, err
+	}
+	store := storage.Operation(w.repo.Store)
+	listed, err := listedTargets(ctx, store, jobs)
+	if err != nil || listed {
+		return listed, err
+	}
+	for _, job := range jobs {
+		present, err := storage.Present(ctx, store, job.Kind, address(job.ID))
+		if err != nil || present {
+			return present, err
+		}
+	}
+	return false, nil
+}
+
+// listedTargets reports whether a fresh listing shows any job: a cheap
+// positive answer. A negative one proves nothing on its own.
+func listedTargets(ctx context.Context, store storage.Store, jobs []RetiredObject) (bool, error) {
+	pending := make(map[storage.Kind]map[digest.Digest]bool)
+	for _, job := range jobs {
+		if pending[job.Kind] == nil {
+			pending[job.Kind] = make(map[digest.Digest]bool)
+		}
+		pending[job.Kind][address(job.ID)] = true
+	}
+	for _, kind := range []storage.Kind{storage.ArtifactCommit, storage.ArtifactChanges, storage.ArtifactManifest, storage.ArtifactChunk} {
+		expected := pending[kind]
+		if len(expected) == 0 {
+			continue
+		}
+		revs, err := store.Discover(ctx, kind)
+		if err != nil {
+			return false, err
+		}
+		for _, rev := range revs {
+			if expected[rev] {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (w *Workspace) pruneJobs(ctx context.Context, admin signing.PublicKey, identity agefile.Identity, confirmed artifact.Digest) ([]RetiredObject, error) {
+	if err := w.canPrune(admin); err != nil {
+		return nil, err
+	}
+	plan := w.controls.records[confirmed]
+	if plan == nil {
+		return nil, artifact.ErrAuthority
+	}
+	space := plan.control.space(w.epoch.Scope)
+	if space == nil || space.Checkpoint == nil {
+		return nil, artifact.ErrAuthority
+	}
+	epoch := w.epoch
+	if space.Keys != epoch.Keys {
+		id, err := authorID(admin)
+		if err != nil {
+			return nil, err
+		}
+		epoch, err = w.historicalEpoch(ctx, id, space.Keys, identity)
+		if err != nil {
+			return nil, err
+		}
+	}
+	jobs, err := w.retirement(ctx, epoch, *space.Checkpoint)
+	if err != nil {
+		return nil, err
+	}
+	// Verify the full signed inventory. Graph stores can delete only tagged roots.
+	if storage.ArtifactGraph(w.repo.Store) {
+		jobs = slices.DeleteFunc(jobs, func(job RetiredObject) bool { return !job.Kind.ArtifactRoot() })
+	}
+	return jobs, nil
 }
 
 func (w *Workspace) readCheckpoint(ctx context.Context, epoch *Epoch, ref artifact.Digest) (*Checkpoint, error) {

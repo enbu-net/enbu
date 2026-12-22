@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"math"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact/internal/causal"
@@ -10,6 +11,27 @@ import (
 // invalid Commits and their descendants from queue; remaining unapplied
 // entries are genuinely pending and can be retried on a fresher listing.
 func (r *Register) Replay(queue map[Digest]*Changes) error {
+	return r.ReplayWithin(queue, math.MaxInt, nil)
+}
+
+// ReplayWithin is Replay for a register that may hold at most limit
+// receipts. A Commit whose versions would take the register past limit is
+// removed from queue with its descendants, pending ones included, like an
+// invalid one, so none of them is applied or left pending. Writers check the
+// limit before they publish; this keeps a writer that skips the check (an
+// older client, a modified one or a leaked device) from growing the history
+// past what a cut can carry.
+//
+// Commits in keep, which this device accepted before, are applied first and
+// never dropped, so a reload without its replica keeps what the device's pin
+// already covers. The rest follow the causal order of causal.Order, which
+// depends only on the Commits and not on listing order, so devices that
+// replay the same batch onto the same register keep the same Commits.
+// Devices that saw Commits in different batches may keep different ones
+// near the limit. The next cut carries the cutting device's; another device
+// moves a Commit it accepted but the cut left out to its recovery archive,
+// as for any Commit outside a cut.
+func (r *Register) ReplayWithin(queue map[Digest]*Changes, limit int, keep map[Digest]bool) error {
 	parents := make(map[Digest][]Digest, len(queue))
 	var invalid []Digest
 	for id, c := range queue {
@@ -31,10 +53,32 @@ func (r *Register) Replay(queue map[Digest]*Changes) error {
 	if !ok {
 		return ErrDependency
 	}
+	applied := func(p Digest) bool { return r.applied[p] }
 	for _, id := range order {
+		if keep[id] && !slices.ContainsFunc(parents[id], func(p Digest) bool { return !applied(p) }) {
+			if err := r.applyValidated(id, queue[id]); err != nil {
+				return err
+			}
+		}
+	}
+	refused := make(map[Digest]bool)
+	var dropped []Digest
+	for _, id := range order {
+		if r.applied[id] {
+			continue
+		}
+		if r.ReceiptCount()+len(queue[id].Edits) > limit || slices.ContainsFunc(parents[id], func(p Digest) bool { return refused[p] }) {
+			refused[id] = true
+			dropped = append(dropped, id)
+			continue
+		}
 		if err := r.applyValidated(id, queue[id]); err != nil {
 			return err
 		}
+	}
+	if len(dropped) != 0 {
+		// Also sweeps descendants that wait on another missing parent.
+		discardInvalid(queue, parents, dropped)
 	}
 	return nil
 }

@@ -75,6 +75,11 @@ func TestPayloadAndExitCode(t *testing.T) {
 	if ExitCode(New(CodeInvalidArgument, "bad input", nil)) != 2 {
 		t.Fatal("invalid argument exit code is not 2")
 	}
+	for _, code := range []Code{CodeAuthPruneAccount, CodeAuthExtraScopes} {
+		if got := ExitCode(New(code, "refused", nil)); got != 3 {
+			t.Fatalf("ExitCode(%s) = %d, want 3", code, got)
+		}
+	}
 	if ExitCode(New(CodeAccessDenied, "denied", nil)) != 3 {
 		t.Fatal("access denied exit code is not 3")
 	}

@@ -118,7 +118,7 @@ jobs:
         run: printf 'name=github-pages-%s\n' "${GITHUB_RUN_ATTEMPT:?}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           name: ${{ steps.archive.outputs.name }}
           path: site

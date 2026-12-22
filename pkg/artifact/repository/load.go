@@ -114,7 +114,7 @@ func (w *Workspace) replayCommits(ctx context.Context, ids []digest.Digest) (*Wo
 			queue[id] = changes
 		}
 	}
-	if err := w.register.Replay(queue); err != nil {
+	if err := w.register.ReplayWithin(queue, MaxReceipts, w.verified); err != nil {
 		return nil, nil, err
 	}
 	for id, c := range queue {

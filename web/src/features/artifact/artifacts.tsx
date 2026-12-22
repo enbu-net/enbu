@@ -14,6 +14,7 @@ import { ArtifactHistory } from "./artifact-history";
 
 export function Artifacts({ path, selection }: { path: string; selection: string }) {
   const view = useArtifacts(path, selection);
+  const workspaceKey = JSON.stringify([path, selection]);
   const branches = view.data?.branches;
   const duplicates = collisions(view.data?.files ?? []);
   return (
@@ -35,11 +36,20 @@ export function Artifacts({ path, selection }: { path: string; selection: string
         )}
       </Flex>
       {view.error && <ErrorAlert error={view.error} />}
+      {view.data?.historyNearLimit === true && (
+        <Text role="status" color="status.danger">
+          {m.artifact_historyNearLimit()}
+        </Text>
+      )}
       <ManagementResume view={view} />
       {view.join && <RequestAccess {...view.join} />}
-      {view.data && !branches && (
-        <ApproveDevice busy={view.busy} inspect={view.inspectEnrollment} admit={view.admit} />
-      )}
+      <ApproveDevice
+        key={workspaceKey}
+        available={Boolean(view.data) && !branches}
+        busy={view.busy}
+        inspect={view.inspectEnrollment}
+        admit={view.admit}
+      />
       {branches && (
         <BranchReview
           key={JSON.stringify(branches.map((b) => b.head))}
@@ -55,7 +65,7 @@ export function Artifacts({ path, selection }: { path: string; selection: string
             {m.artifact_summary({ count: view.data.files.length, pending: view.data.pending })}
           </Text>
           <ArtifactHistory
-            key={JSON.stringify([path, selection])}
+            key={workspaceKey}
             path={path}
             selection={selection}
             files={view.data.files}

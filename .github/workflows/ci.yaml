@@ -53,6 +53,7 @@ jobs:
     outputs:
       code: ${{ steps.select.outputs.code }}
       desktop: ${{ steps.select.outputs.desktop }}
+      windows_gui: ${{ steps.select.outputs.windows_gui }}
       identity: ${{ steps.select.outputs.identity }}
       web: ${{ steps.select.outputs.web }}
       renovate: ${{ steps.select.outputs.renovate }}
@@ -111,6 +112,7 @@ jobs:
       ENBU_FRONTEND_PREBUILT: "1"
       IDENTITY: ${{ matrix.identity && needs.changes.outputs.identity == 'true' }}
       DESKTOP: ${{ matrix.desktop && needs.changes.outputs.desktop == 'true' }}
+      WINDOWS_GUI: ${{ matrix.runner == 'windows-2025' && needs.changes.outputs.windows_gui == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -139,8 +141,24 @@ jobs:
       - uses: $/.github/actions/setup-tools
         if: runner.os == 'Windows'
 
+      - name: Probe Windows UI session
+        if: env.WINDOWS_GUI == 'true'
+        id: windows-ui
+        shell: powershell
+        timeout-minutes: 1
+        run: |
+          & "$PSHOME\powershell.exe" -NoProfile -File desktop/smoke/windows.ps1 -Probe
+          if ($LASTEXITCODE -eq 77) {
+            'Windows native GUI: **NOT RUN** (no interactive desktop).' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            'Windows native unsaved close: **NOT RUN** (no interactive desktop).' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            'Windows install and uninstall: **NOT RUN** (no interactive desktop).' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          'available=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - uses: $/.github/actions/frontend-dist
-        if: env.DESKTOP == 'true'
+        if: env.DESKTOP == 'true' || steps.windows-ui.outputs.available == 'true'
 
       # The identity tests share the OS keyring and stay in order; nothing
       # else here touches it.
@@ -158,9 +176,154 @@ jobs:
             if: env.IDENTITY == 'true'
             run: go test -v -race ./pkg/storage/...
           - name: Build desktop app
-            if: env.DESKTOP == 'true'
+            if: env.DESKTOP == 'true' || steps.windows-ui.outputs.available == 'true'
             shell: bash
+            env:
+              CGO_ENABLED: ${{ runner.os == 'Windows' && '0' || '1' }}
             run: task gui/build
+
+      # Run on the already-selected native rows, using the build above. A missing
+      # interactive session is reported in the job summary; an attempted scenario
+      # always fails the job if a UI, persistence, or application assertion fails.
+      - name: Native GUI smoke (Windows x64)
+        if: steps.windows-ui.outputs.available == 'true'
+        id: windows-smoke
+        shell: powershell
+        timeout-minutes: 2
+        run: |
+          $exe = & ./desktop/smoke/stage-windows.ps1 -BuiltExe desktop/wails/build/bin/enbu-desktop.exe
+          $details = Join-Path $env:RUNNER_TEMP 'enbu-gui-diagnostics'
+          $elapsed = Measure-Command {
+            & ./desktop/smoke/windows.ps1 -App $exe -Diagnostics $details | Out-Host
+          }
+          "Windows native GUI: **PASS** ($([int]$elapsed.TotalSeconds) s)." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      # Reuse the staged Windows package and the verified interactive session.
+      # This exercises real close/discard, not typing; the next step covers
+      # installing.
+      - name: Native unsaved editor close (Windows x64)
+        if: env.WINDOWS_GUI == 'true' && steps.windows-smoke.outcome == 'success'
+        shell: bash
+        # Permit cold dependency and build-cache misses; the GUI, CLI and
+        # cleanup still have their own short, bounded operation timeouts.
+        timeout-minutes: 3
+        env:
+          CGO_ENABLED: "0"
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          SECONDS=0
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          scratch=$(mktemp -d "$temp/enbu-close-bin.XXXXXX")
+          details="$temp/${scratch##*/}-diagnostics"
+          cleanup_fixture() {
+            local delay attempt=0 first_error='' error='' code=1
+            if [ -e "$details/credential-cleanup-pending" ] || [ -L "$details/credential-cleanup-pending" ]; then
+              printf 'Exact fixture credential cleanup was not confirmed; retaining the disposable fixture profile for runner teardown.\n' >&2
+              return 1
+            fi
+            # The app is gone, but WebView2 can still finish its profile writes.
+            # Retry only the two disposable paths created for this proof.
+            for delay in 0 0.2 0.4 0.8 1.6 2; do
+              attempt=$((attempt + 1))
+              if [ "$delay" != 0 ]; then sleep "$delay"; fi
+              if error=$(rm -rf -- "$scratch" "$details" 2>&1); then
+                if [ ! -e "$scratch" ] && [ ! -L "$scratch" ] && [ ! -e "$details" ] && [ ! -L "$details" ]; then
+                  if [ "$attempt" -gt 1 ]; then
+                    printf 'Removed the disposable fixture paths on attempt %s. First error: %s\n' "$attempt" "$first_error"
+                  fi
+                  return 0
+                fi
+                error='A disposable path remained after rm reported success.'
+                code=1
+              else
+                code=$?
+                if [ -z "$error" ]; then error="rm exited $code"; fi
+              fi
+              if [ -z "$first_error" ]; then first_error="$error"; fi
+            done
+            printf 'Native fixture cleanup failed after %s attempts.\nFirst: %s\nLast: %s\n' \
+              "$attempt" "$first_error" "$error" >&2
+            return "$code"
+          }
+          finish_proof() {
+            local proof_status=$? cleanup_status=0
+            trap - EXIT
+            cleanup_fixture || cleanup_status=$?
+            if [ "$proof_status" -ne 0 ]; then exit "$proof_status"; fi
+            if [ "$cleanup_status" -ne 0 ]; then exit "$cleanup_status"; fi
+            printf 'Native unsaved close: **PASS** (%s s total; helper build %s s, CLI build %s s).\n' \
+              "$SECONDS" "$helper_built" "$((built - helper_built))" >> "$GITHUB_STEP_SUMMARY"
+          }
+          trap finish_proof EXIT
+          fixture=$(cygpath -w "$scratch/loopbackoci.exe")
+          cli=$(cygpath -w "$scratch/enbu.exe")
+          app=$(cygpath -w "$temp/enbu-gui-stage/enbu-desktop.exe")
+          diagnostics=$(cygpath -w "$details")
+          # Use the same locked Go module resolution as the other build steps;
+          # the root CLI can have dependencies absent from the desktop cache.
+          go build -mod=readonly -tags nativeguifixture -o "$fixture" ./test/nativegui/loopbackoci
+          helper_built=$SECONDS
+          go build -mod=readonly -o "$cli" .
+          built=$SECONDS
+          git diff --exit-code -- go.mod go.sum
+          GOPROXY=off MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -File desktop/smoke/windows.ps1 \
+            -App "$app" -Diagnostics "$diagnostics" -UnsavedCloseFixture "$fixture" -UnsavedCloseCLI "$cli"
+
+      # The Windows release asset is the app itself, offering to install
+      # itself when run as a download. A release version turns that on, so
+      # this build carries one; the rest is the build above, unchanged.
+      - name: Native install and uninstall (Windows x64)
+        if: env.WINDOWS_GUI == 'true' && steps.windows-smoke.outcome == 'success'
+        shell: powershell
+        timeout-minutes: 4
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOTOOLCHAIN: local
+        run: |
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $download = Join-Path $env:RUNNER_TEMP 'enbu-install-download'
+          $null = New-Item -ItemType Directory -Path $download
+          $exe = Join-Path $download 'enbu-desktop_v9.9.9_windows_amd64.exe'
+          Push-Location desktop/wails
+          try {
+            & go build -mod=readonly -tags production -trimpath -ldflags '-s -w -X main.Version=v9.9.9 -H windowsgui' -o $exe .
+            if ($LASTEXITCODE -ne 0) { throw 'Could not build the release-versioned app' }
+          } finally { Pop-Location }
+          $details = Join-Path $env:RUNNER_TEMP 'enbu-install-diagnostics'
+          & ./desktop/smoke/windows.ps1 -Install -App $exe -Diagnostics $details | Out-Host
+          "Windows install and uninstall: **PASS** ($([int]$clock.Elapsed.TotalSeconds) s, includes the build)." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Native GUI smoke (macOS)
+        if: env.DESKTOP == 'true'
+        id: macos-smoke
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          SECONDS=0
+          runner="$RUNNER_TEMP/enbu-gui-smoke"
+          xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o "$runner"
+          if "$runner" --preflight; then
+            :
+          else
+            rc=$?
+            if [ "$rc" -ne 77 ]; then exit "$rc"; fi
+            echo 'macOS native GUI: **NOT RUN** (interactive session or Accessibility unavailable).' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash desktop/smoke/stage-macos.sh desktop/wails/build/bin/enbu-desktop.app "$runner"
+          printf 'macOS native GUI: **PASS** (%s s, includes DMG preparation and Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep a native UI failure screenshot
+        if: failure() && steps.windows-smoke.outcome == 'failure'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: native-gui-windows-failure
+          path: ${{ runner.temp }}/enbu-gui-diagnostics/failure.png
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Identity E2E, the storage contracts, the scenario tests and the scale
   # check each held a runner, with its own queue wait and setup, for a few
@@ -208,6 +371,12 @@ jobs:
               ENBU_PERF_BUDGET: ${{ github.event_name == 'schedule' && '1m' || '15s' }}
               ENBU_PERF_REPORT: ${{ github.step_summary }}
             run: task perf/test
+          - name: Keep everyday operations flat over ${{ github.event_name == 'schedule' && '60' || '12' }} admissions
+            env:
+              CGO_ENABLED: '0'
+              ENBU_PERF_CHANGES: ${{ github.event_name == 'schedule' && '60' || '12' }}
+              ENBU_PERF_REPORT: ${{ github.step_summary }}
+            run: task perf/growth
 
       # Locks the keyring at the end, so it runs after the steps that need it unlocked.
       - name: Secret Service probe (unlocked, then locked)
@@ -395,9 +564,8 @@ jobs:
           - name: Replay Desktop renderer flows against real Go RPC
             timeout-minutes: 5
             run: |
-              task gui/a11y/browser
               TIMEFORMAT='Desktop flow replay (fixture build and browser): %3R seconds'
-              time ./test/desktopflow/run.sh
+              time task gui/test/desktop-flow
           - name: Extension tests and package
             run: |
               task vscode/test

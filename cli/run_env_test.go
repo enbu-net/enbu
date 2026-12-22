@@ -104,6 +104,26 @@ func TestRunAllowRemembersOnlyOrdinaryNames(t *testing.T) {
 	}
 }
 
+func TestRunRequiresPerRunApprovalForSharedSettings(t *testing.T) {
+	t.Parallel()
+	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=ENBU_MODE,GITHUB_TOKEN,LUA_INIT,KEY",
+		"ENBU_MODE=local", "GITHUB_TOKEN=", "LUA_INIT=")
+	a := seededRunApp(t, map[string]string{
+		"ENBU_MODE": "shared", "GITHUB_TOKEN": "example", "LUA_INIT": "fixture", "KEY": "ordinary",
+	})
+	// Earlier versions treated this as an ordinary name.
+	letRun(t, a, "ENBU_MODE")
+	yes := "y\n"
+	out, _ := runHelper(t, a, env, &yes, "--allow", "github_token")
+	if out != "ENBU_MODE=local\nGITHUB_TOKEN=example\nLUA_INIT=\nKEY=ordinary\n" {
+		t.Fatalf("first run: %q", out)
+	}
+	out, _ = runHelper(t, a, env, nil)
+	if out != "ENBU_MODE=local\nGITHUB_TOKEN=\nLUA_INIT=\nKEY=ordinary\n" {
+		t.Fatalf("second run: %q", out)
+	}
+}
+
 // A teammate's NODE_OPTIONS does not reach the command unless the person
 // asks for it, even after letting the name pass at a terminal.
 func TestRunLeavesOutLoaderVariables(t *testing.T) {

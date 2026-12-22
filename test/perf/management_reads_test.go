@@ -13,11 +13,13 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// A paged roster should travel once per edit, but each phase must still
-// rediscover Controls. Revoke the writer between staging and publication.
+// A paged roster should travel once per device, but each phase must still
+// rediscover Controls. Revoke the writer between staging and publication:
+// only the new revocation's pages travel then.
 func TestApplyWithPagedRoster(t *testing.T) {
 	t.Parallel()
-	w := &world{t: t, ctx: t.Context(), members: 256, store: &meter{Store: storagetest.NewMemory()}, budget: 2 * time.Minute}
+	m := &meter{Store: storagetest.NewMemory()}
+	w := &world{t: t, ctx: t.Context(), members: 256, store: m, counter: m, budget: 2 * time.Minute}
 	w.initialize(2)
 	member := w.admit()
 	writer := w.devices[1]
@@ -53,7 +55,7 @@ func TestApplyWithPagedRoster(t *testing.T) {
 	}
 	pages, revoke = nil, true
 	out, err := apply()
-	if err == nil || out.Outbox == "" || len(pages) != 2 || pages[0] == 0 || pages[1] == 0 {
+	if err == nil || out.Outbox == "" || len(pages) != 2 || pages[0] != 0 || pages[1] == 0 {
 		t.Fatalf("expected a staged edit and a newly read revocation: pages %v, error %v", pages, err)
 	}
 	commits, err := w.store.Discover(w.ctx, storage.ArtifactCommit)

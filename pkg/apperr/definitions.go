@@ -10,6 +10,7 @@ type definition struct {
 
 // The placeholders of the messages.
 const (
+	paramAccount    = "account"
 	paramCommand    = "command"
 	paramFile       = "file"
 	paramFlag       = "flag"
@@ -42,6 +43,8 @@ var definitions = map[Code]definition{
 	CodeAuthTPMAccessDenied:      {message: "Cannot access the TPM for GitHub credentials. Check TPM permissions with 'enbu doctor'.", params: []string{}},
 	CodeAuthTPMRecovery:          {message: "The saved GitHub credentials cannot be opened. If the original TPM and files cannot be restored, run 'enbu auth reset --yes' and sign in again.", params: []string{}},
 	CodeAuthBackendConflict:      {message: "ENBU_AUTH_BACKEND conflicts with saved GitHub credentials. Run 'enbu doctor' to inspect the store.", params: []string{}},
+	CodeAuthPruneAccount:         {message: "The history cleanup was approved as {account}, not the GitHub account enbu is signed in with. Approve it again while GitHub in your browser is signed in to that same account.", params: []string{paramAccount}},
+	CodeAuthExtraScopes:          {message: "GitHub granted enbu more permissions than it asked for, usually left over from an earlier approval. In GitHub, open Settings, Applications, Authorized OAuth Apps, revoke enbu, then sign in again.", params: []string{}},
 	CodeKeyringLocked:            {message: "The OS keyring is locked. Unlock it (for example by logging in to the desktop) and try again.", params: []string{}},
 	CodeUpdateUnverified:         {message: "The downloaded update failed signature verification and was not installed.", params: []string{}},
 	CodeFilePathInvalid:          {message: "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.", params: []string{paramPath}},
@@ -50,6 +53,7 @@ var definitions = map[Code]definition{
 	CodeDotenvChanged:            {message: "The working file changed. Close and reopen it before saving.", params: []string{}},
 	CodeDotenvTooLarge:           {message: "The dotenv editor accepts files up to 64 KiB.", params: []string{}},
 	CodeArtifactTrackingUnsaved:  {message: "The file was saved locally, but enbu could not save its tracking state. Fix the local write issue, then retry the same operation before pushing changes.", params: []string{}},
+	CodeHistoryFull:              {message: "This workspace has recorded nearly as many file updates as one key change can carry. To keep room for an admin to remove devices, enbu stops new saves here, and a key change that no longer fits is refused. Create a new workspace and add the files there.", params: []string{}},
 	CodeFileTooLarge:             {message: "{path} exceeds the 64 KiB limit for enbu run.", params: []string{paramPath}},
 	CodeUnknownCommand:           {message: "There is no such command. Run '{command} --help' to see the commands.", params: []string{paramCommand}},
 	CodeUnknownCommandSuggestion: {message: "There is no such command. Did you mean '{suggestion}'?", params: []string{paramSuggestion}},
