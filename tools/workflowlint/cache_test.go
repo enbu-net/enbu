@@ -299,15 +299,36 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 	}
 	job := field(jobs, "test")
 	prepared := false
+	replays := 0
+	isReplay := func(step *yaml.Node) bool {
+		run := field(step, "run")
+		return run != nil && strings.Contains(run.Value, "task gui/test/desktop-flow")
+	}
 	for _, step := range field(job, "steps").Content {
 		if name := field(step, "name"); name != nil && name.Value == "Prepare frontend dependencies" {
 			prepared = true
 		}
-		if parallel := field(step, "parallel"); parallel != nil && field(parallel.Content[0], "name") != nil {
-			if !prepared || len(parallel.Content) != 4 {
+		if isReplay(step) {
+			t.Fatal("Desktop replay must run in the prepared frontend group")
+		}
+		if parallel := field(step, "parallel"); parallel != nil {
+			if len(parallel.Content) != 0 && field(parallel.Content[0], "name") != nil && (!prepared || len(parallel.Content) != 5) {
 				t.Fatal("parallel tests may race dependency installation or omit a suite")
 			}
+			for _, suite := range parallel.Content {
+				if !isReplay(suite) {
+					continue
+				}
+				limit := field(suite, "timeout-minutes")
+				if !prepared || len(parallel.Content) != 5 || limit == nil || limit.Value != "5" {
+					t.Fatal("Desktop replay must be bounded within the prepared five-suite frontend group")
+				}
+				replays++
+			}
 		}
+	}
+	if replays != 1 {
+		t.Fatalf("expected exactly one real-RPC Desktop replay, got %d", replays)
 	}
 }
 

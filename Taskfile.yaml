@@ -468,6 +468,14 @@ tasks:
     cmds:
       - vp exec playwright install chromium
 
+  gui/test/desktop-flow:
+    desc: Replay production Desktop dotenv conflict flows (Linux)
+    platforms: [linux]
+    cmds:
+      - task: gui/build/frontend
+      - task: gui/a11y/browser
+      - ./test/desktopflow/run.sh
+
   vscode/test:
     desc: Run VS Code extension tests
     deps:
