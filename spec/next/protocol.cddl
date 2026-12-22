@@ -37,6 +37,11 @@ public-key = [
   key: bstr,
 ]
 
+; SHA-384 of a public-key's deterministic CBOR encoding. Records that only
+; name a key (and never verify with it) carry this instead of the key,
+; which is about 2.6 KB with ML-DSA-87.
+key-id = digest
+
 ; age hybrid recipient: "age1pq1..." (ML-KEM-768 + X25519) or
 ; "age1tagpq1..." (ML-KEM-768 + P-256 hardware).
 recipient = tstr
@@ -126,6 +131,8 @@ anchor = [
   keyset: pack-ref,                 ; plaintext: writers and key wraps; in the Anchor's root
   policy: pack-ref,                 ; encrypted; in the Anchor's root
   snapshot: pack-ref,               ; encrypted; in its own Snapshot root
+  snapshot-digest: digest,          ; HMAC-SHA-384 of the Snapshot's audit view
+                                    ; (below), keyed from this Anchor's data key
   coverage: pack-ref,               ; encrypted; in its own root c-{scope}-{term}-{seq},
                                     ; never referenced by the Anchor's root, deleted
                                     ; once the horizon passes this Anchor
@@ -296,13 +303,18 @@ blob-material = [
   chunks: [+ digest],               ; object IDs of the encrypted chunks, in order
 ]
 
+; Candidates are sorted by version (artifact, then commit, bytewise) and
+; appear once, so every device that derives the same Snapshot encodes the
+; same bytes.
 snapshot = [* candidate]
 candidate = [
   version: version-id,
   value: artifact / null,
-  author: public-key,               ; the signer, or origin.author when the
+  author: key-id,                   ; the signer, or origin.author when the
                                     ; Authority certified the import's source at
-                                    ; this cut; display only
+                                    ; this cut (it is in this Anchor's handles);
+                                    ; display only, resolved through the Commit
+                                    ; or the policies the device holds
   previous: [version: version-id, value: artifact] / null,
                                     ; text and dotenv only: the version this candidate
                                     ; replaced, kept (with its material) while the
@@ -311,6 +323,17 @@ candidate = [
                                     ; set to a version current in that Anchor's
                                     ; Snapshot or accepted after it
 ]
+
+; The audit view is the snapshot with every blob-material replaced by
+; its plaintext identity [size, sha384], in the same order. dek and chunks
+; are left out: they change when a reader removal encrypts the values
+; again, and a wrong one is caught when the value is read (sha384).
+;   key    = HKDF-SHA-384(ikm = data key of this Anchor's generation,
+;                         salt = scope, info = "enbu.snapshot.digest.v1", 48)
+;   digest = HMAC-SHA-384(key, deterministic CBOR of the audit view)
+; Only readers can compute it; storage sees an opaque value that repeats
+; only when the same generation holds the same state.
+audit-identity = [size: uint, sha384: digest]
 
 ; `covered`: the Commits this Anchor applied. `handles`: stored late
 ; Commits the Authority read and found carried by a covered Commit (an
