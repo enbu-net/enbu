@@ -662,6 +662,43 @@ func run(_ bundle: URL) throws {
     _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
     let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
     output("Native Settings: live compact Font size changed to \(editedFontSize)")
+    // Opening the JSON view reads the application's committed Settings store.
+    // Do not press Save or return to the form here: either can write the
+    // settings a second time and conceal a lost original edit.
+    var commitObservationFailure: Error?
+    do {
+        let jsonButton = try wait("owned Open as JSON action") {
+            find(ax) {
+                ownerPID($0) == app.processIdentifier &&
+                    matches($0, [kAXButtonRole], ["Open as JSON"])
+            }
+        }
+        try press(jsonButton, "inspect committed Settings without saving again")
+        let committedFont: Int = try wait("committed Settings JSON font size") {
+            guard let editor = find(ax, {
+                guard ownerPID($0) == app.processIdentifier,
+                      text($0, [kAXRoleAttribute]).contains(where: {
+                          ["AXTextArea", kAXTextFieldRole].contains($0)
+                      }),
+                      let raw = attr($0, kAXValueAttribute) as? String,
+                      let data = raw.data(using: .utf8),
+                      let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+                return values["fontSize"] is NSNumber && values["sidebarWidth"] is NSNumber
+            }),
+            let raw = attr(editor, kAXValueAttribute) as? String,
+            let data = raw.data(using: .utf8),
+            let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let size = values["fontSize"] as? NSNumber else { return nil }
+            return size.intValue
+        }
+        output("Native Settings: committed JSON Font size before termination = \(committedFont)")
+        if committedFont != editedFontSize {
+            throw Failure("native input changed the field but not the committed Settings store")
+        }
+    } catch {
+        commitObservationFailure = error
+        output("FAIL macOS Settings store before termination: \(error)")
+    }
     stop(app)
 
     let restarted = try launch()
@@ -687,9 +724,11 @@ func run(_ bundle: URL) throws {
     _ = try wait("Settings route after restart") { heading(newAX, "Settings") ? true : nil }
     let reopenedFont = try fontControl(newAX, pid, stage: "app-owned Font size control after restart")
     guard fontValue(reopenedFont) == editedFontSize else {
-        throw Failure("font size did not persist across the existing macOS app restart")
+        let observed = fontValue(reopenedFont).map { String($0) } ?? "missing"
+        throw Failure("font size after restart observed \(observed), expected \(editedFontSize)")
     }
     print("PASS macOS native Settings: real number control change persisted in WKWebView after restart")
+    if let commitObservationFailure { throw commitObservationFailure }
     if let relaunchFailure { throw relaunchFailure }
 }
 
