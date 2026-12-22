@@ -418,6 +418,31 @@ func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
     }
     let live = try fontControl(ax, pid)
     guard fontValue(live) == new else { throw Failure("the labeled field did not retain the keyboard edit") }
+
+    // A focused WKWebView number field can expose an edited DOM value even
+    // when its onChange has not reached React. NumberSetting restores the
+    // committed value on blur. Use a real Tab and verify that value before exit.
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          let focused = elementAttribute(ax, kAXFocusedUIElementAttribute),
+          ownerPID(focused) == pid, CFEqual(focused, live),
+          let tabDown = CGEvent(keyboardEventSource: nil, virtualKey: 48, keyDown: true),
+          let tabUp = CGEvent(keyboardEventSource: nil, virtualKey: 48, keyDown: false) else {
+        throw Failure("could not Tab away from the owned Font size field")
+    }
+    tabDown.postToPid(pid)
+    tabUp.postToPid(pid)
+    _ = try wait("font size field lost focus to the staged application") { () -> Bool? in
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let next = elementAttribute(ax, kAXFocusedUIElementAttribute),
+              ownerPID(next) == pid, !CFEqual(next, live) else { return nil }
+        return true
+    }
+    let committed = try fontControl(ax, pid)
+    let observed = fontValue(committed)
+    guard observed == new else {
+        throw Failure("font size edit not retained after blur: expected \(new), observed \(String(describing: observed))")
+    }
+    output("Native Settings: Font size after blur = \(new)")
     return new
 }
 
@@ -662,7 +687,23 @@ func run(_ bundle: URL) throws {
     _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
     let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
     output("Native Settings: live compact Font size changed to \(editedFontSize)")
-    stop(app)
+
+    // WebKit persists the settings through localStorage. A forced SIGTERM
+    // immediately after the keyboard edit is not the user's normal close
+    // path and may interrupt a storage flush. Close this owned native window
+    // and require a graceful process exit before testing the fresh launch.
+    let closingWindow = try mainWindow(ax)
+    guard let close = elementAttribute(closingWindow, kAXCloseButtonAttribute),
+          ownerPID(close) == app.processIdentifier else {
+        throw Failure("no owned native close button before restart")
+    }
+    try press(close, "close actual enbu window before restart")
+    _ = try wait("enbu exited normally after the native close") { app.isRunning ? nil : true }
+    app.waitUntilExit()
+    guard app.terminationReason == .exit, app.terminationStatus == 0 else {
+        throw Failure("enbu did not exit successfully after native close")
+    }
+    output("Native Settings: normal window close exited cleanly before restart")
 
     let restarted = try launch()
     defer { stop(restarted) }
@@ -686,8 +727,9 @@ func run(_ bundle: URL) throws {
     try press(settings, "reopen Settings from the restarted app's sidebar")
     _ = try wait("Settings route after restart") { heading(newAX, "Settings") ? true : nil }
     let reopenedFont = try fontControl(newAX, pid, stage: "app-owned Font size control after restart")
-    guard fontValue(reopenedFont) == editedFontSize else {
-        throw Failure("font size did not persist across the existing macOS app restart")
+    let reopenedValue = fontValue(reopenedFont)
+    guard reopenedValue == editedFontSize else {
+        throw Failure("font size did not persist after normal macOS app close: expected \(editedFontSize), observed \(String(describing: reopenedValue))")
     }
     print("PASS macOS native Settings: real number control change persisted in WKWebView after restart")
     if let relaunchFailure { throw relaunchFailure }
