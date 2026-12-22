@@ -1190,9 +1190,14 @@ function Invoke-UnsavedCloseProof {
             throw 'Windows did not acknowledge WM_CLOSE after Keep editing'
         }
         if ($script:process.WaitForExit(700)) { throw 'Keep editing released the native close guard' }
-        Wait-For 'same native HWND and dirty draft after Keep editing and WM_CLOSE' {
+        # The native ShouldQuit callback only vetoes closing; it does not open
+        # the web discard confirmation. The editor must remain directly usable.
+        Wait-For 'same native HWND and editable dirty draft after Keep editing and WM_CLOSE' {
             $window = Window 'enbu'
-            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and (& $removedDraft)
+            $save = Button $messages.dotenv_save
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and
+                $null -ne $save -and $save.Current.IsEnabled -and
+                $null -eq (Button $messages.dotenv_discard) -and (& $removedDraft)
         } | Out-Null
         Assert-CloseProofFiles $path $expected $expectedNames
         Write-Output "PASS Windows native Keep editing: same dirty editor, original file untouched, WM_CLOSE still vetoed ($($keepTime.ElapsedMilliseconds) ms)"
