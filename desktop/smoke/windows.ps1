@@ -1455,6 +1455,24 @@ try {
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
     if ($document.fontSize -ne 14) { throw 'Expected the default font size in a fresh WebView profile' }
+
+    # A malformed edit must remain editable, show the real error, and permit
+    # correction without leaving Settings or restarting the desktop.
+    (Settings-Values $editor).SetValue('{')
+    Click-WebView (Wait-For 'Apply malformed Settings JSON' { Button $messages.settings_openForm })
+    Wait-For 'visible invalid Settings input error' { Text-Visible $messages.error_invalid_argument } | Out-Null
+    $editor = Wait-For 'invalid JSON draft retained in real editor' {
+        $window = Window 'enbu'
+        if ($null -eq $window) { return }
+        $edit = Find-Control $window $uia::NameProperty 'settings.json' ([System.Windows.Automation.ControlType]::Edit)
+        if ($null -ne $edit -and (Settings-Values $edit).Current.Value -eq '{') { $edit }
+    }
+    Click-WebView (Wait-For 'dismiss Settings error' { Button $messages.common_close })
+    Wait-For 'Settings error dismissed without leaving JSON editor' {
+        -not (Text-Visible $messages.error_invalid_argument) -and $null -ne (Button $messages.settings_openForm)
+    } | Out-Null
+    Write-Output 'PASS Windows native Settings: malformed JSON retained, visible error dismissed, editor ready for correction'
+
     $document.fontSize = 18
     (Settings-Values $editor).SetValue((ConvertTo-Json -Compress -InputObject $document))
     Click-WebView (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
