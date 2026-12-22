@@ -106,6 +106,15 @@ func (w *Workspace) loadCommit(ctx context.Context, id artifact.Digest, check ve
 		return nil, err
 	}
 	if c.Keys != w.epoch.Keys {
+		// Only a device that may still write can have an earlier Commit
+		// recovered. A removed device keeps the old Control and epoch key,
+		// so without this it could publish after its removal and have its
+		// edit offered for recovery and republished by a member.
+		if head := w.controls.Head; head != nil {
+			if _, err := head.Writer(c.Scope, c.Author); err != nil {
+				return nil, err
+			}
+		}
 		return nil, errOldEpoch
 	}
 	return w.epoch.readChanges(ctx, w.repo.Store, c, check)

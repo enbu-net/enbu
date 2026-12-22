@@ -108,7 +108,10 @@ grant or revocation cannot erase keys or plaintext already held on another devic
 
 Commits name exactly one scope, Control and Keys. Check write access at that
 Control. After a cut to new Keys, the old epoch is sealed at its baseline.
-Old-epoch edits outside that cut stay discoverable as pending recovery. A
+Old-epoch edits outside that cut stay discoverable as pending recovery when
+their author may still write under the current Control. Edits by any other
+device, and edits whose changes cannot be read, are never offered, and an
+unreadable one never stops a device from loading. A
 current writer with access to their bytes may explicitly import them under the
 new epoch. Never trust a timestamp to establish that an edit preceded revocation.
 When only write access is revoked, seal the scope with the same cut procedure.
