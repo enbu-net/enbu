@@ -1165,6 +1165,38 @@ function Invoke-UnsavedCloseProof {
         } | Out-Null
         Assert-CloseProofFiles $path $expected $expectedNames
 
+        $script:step = 'native cancel then keep editing preserves the close guard'
+        $keepTime = [Diagnostics.Stopwatch]::StartNew()
+        Submit-CloseProof $messages.artifact_cancel
+        Wait-For 'discard confirmation leaves both actions available' {
+            $keep = Button $messages.dotenv_keepEditing
+            $discard = Button $messages.dotenv_discard
+            $null -ne $keep -and $keep.Current.IsEnabled -and
+                $null -ne $discard -and $discard.Current.IsEnabled
+        } | Out-Null
+        Submit-CloseProof $messages.dotenv_keepEditing
+        Wait-For 'Keep editing restores the exact dirty editor and Save action' {
+            $window = Window 'enbu'
+            $save = Button $messages.dotenv_save
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and
+                $null -ne $save -and $save.Current.IsEnabled -and
+                $null -eq (Button $messages.dotenv_discard) -and (& $removedDraft)
+        } | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        if ((Get-FileHash -LiteralPath $descriptor -Algorithm SHA256).Hash -cne $descriptorHash) {
+            throw 'Keep editing changed the original workspace descriptor'
+        }
+        if (-not [EnbuDesktopSmoke]::CloseOwnedMainWindow($hwnd, $pid1)) {
+            throw 'Windows did not acknowledge WM_CLOSE after Keep editing'
+        }
+        if ($script:process.WaitForExit(700)) { throw 'Keep editing released the native close guard' }
+        Wait-For 'same native HWND and dirty draft after Keep editing and WM_CLOSE' {
+            $window = Window 'enbu'
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and (& $removedDraft)
+        } | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Write-Output "PASS Windows native Keep editing: same dirty editor, original file untouched, WM_CLOSE still vetoed ($($keepTime.ElapsedMilliseconds) ms)"
+
         $script:step = 'discard draft and repeat identical Windows close'
         Submit-CloseProof $messages.artifact_cancel
         Submit-CloseProof $messages.dotenv_discard
