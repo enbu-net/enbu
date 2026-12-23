@@ -36,11 +36,11 @@ func ApplyWithOrigins(data []byte, keys []string, values, origins map[string]str
 			if n > 0 && !strings.HasSuffix(doc.entries[n-1].Text, "\n") {
 				doc.entries[n-1].Text += lineEnd
 			}
-			if err := doc.Set(key, value); err != nil {
-				return nil, err
-			}
-			i := len(doc.entries) - 1
-			doc.entries[i].Text = strings.TrimSuffix(doc.entries[i].Text, "\n") + lineEnd
+			// editExisting removed every retained key from pending. These are
+			// new, already-validated assignments; there is no existing row to scan.
+			var text strings.Builder
+			writeAssignment(&text, key, value, lineEnd)
+			doc.entries = append(doc.entries, entry{Key: key, Value: value, Text: text.String()})
 			delete(pending, key)
 		}
 	}
