@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"crypto/sha512"
 	"fmt"
+	"testing"
+
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"testing"
 )
 
 func BenchmarkPublishManagementPages(b *testing.B) {
