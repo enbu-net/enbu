@@ -48,18 +48,34 @@ func ValidName(name string) bool {
 // The text is UTF-8, or UTF-16 with a byte order mark: what Windows
 // PowerShell 5.1 writes with > or Out-File.
 func Parse(data []byte) (map[string]string, error) {
-	text, err := decode(data)
+	return parse(data, nil)
+}
+
+// parse validates and reads each assignment once. When doc is non-nil, keep
+// its original complete span, including indentation and the line ending.
+func parse(data []byte, doc *Document) (map[string]string, error) {
+	source, err := decode(data)
 	if err != nil {
 		return nil, err
 	}
 	secrets := map[string]string{}
-	for rest := text; ; {
+	lineStart, otherStart := 0, 0
+	for rest := strings.TrimPrefix(source, "\ufeff"); ; {
+		before := rest
 		rest = strings.TrimLeft(rest, " \t\r\n")
 		if rest == "" {
+			doc.appendOther(source[otherStart:])
 			return secrets, nil
+		}
+		if doc != nil {
+			// Only a newline can put the next assignment on a new line.
+			if i := strings.LastIndexByte(before[:len(before)-len(rest)], '\n'); i >= 0 {
+				lineStart = len(source) - len(before) + i + 1
+			}
 		}
 		if rest[0] == '#' {
 			_, rest, _ = strings.Cut(rest, "\n")
+			lineStart = len(source) - len(rest)
 			continue
 		}
 		var key, value string
@@ -73,11 +89,18 @@ func Parse(data []byte) (map[string]string, error) {
 		if len(secrets) > MaxEntries {
 			return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
 		}
+		end := len(source) - len(rest)
+		if doc != nil {
+			doc.appendOther(source[otherStart:lineStart])
+			doc.entries = append(doc.entries, entry{Key: key, Value: value, Text: source[lineStart:end]})
+			otherStart = end
+		}
+		lineStart = end
 	}
 }
 
-// decode returns data as text Parse reads: bounded, UTF-8 without NUL, and
-// without a byte order mark.
+// decode returns the bounded, valid UTF-8 text with its original UTF-8 byte
+// order mark, if present. parse skips the mark only at the start.
 func decode(data []byte) (string, error) {
 	if len(data) > MaxBytes {
 		return "", ErrInvalid
@@ -89,7 +112,7 @@ func decode(data []byte) (string, error) {
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "", ErrInvalid
 	}
-	return strings.TrimPrefix(string(data), "\ufeff"), nil
+	return string(data), nil
 }
 
 // parseAssignment reads one `[export] KEY=value` from the start of rest and
