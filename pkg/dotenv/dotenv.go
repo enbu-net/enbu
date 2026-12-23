@@ -196,15 +196,21 @@ func Format(secrets map[string]string) ([]byte, error) {
 	sort.Strings(keys)
 	var result strings.Builder
 	for _, key := range keys {
-		result.WriteString(key)
-		result.WriteString("=\"")
-		_, _ = escaper.WriteString(&result, secrets[key])
-		result.WriteString("\"\n")
+		writeAssignment(&result, key, secrets[key], "\n")
 		if result.Len() > MaxBytes {
 			return nil, fmt.Errorf("%w: output too large", ErrInvalid)
 		}
 	}
 	return []byte(result.String()), nil
+}
+
+// writeAssignment renders a key and value already validated by Format.
+func writeAssignment(result *strings.Builder, key, value, lineEnd string) {
+	result.WriteString(key)
+	result.WriteString("=\"")
+	_, _ = escaper.WriteString(result, value)
+	result.WriteByte('"')
+	result.WriteString(lineEnd)
 }
 
 // Text returns a dotenv file's content as UTF-8: UTF-16 that starts with a
