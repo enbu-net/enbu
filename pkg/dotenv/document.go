@@ -1,9 +1,6 @@
 package dotenv
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 // Document is a .env file kept as it was written, line for line, so a change
 // to one variable leaves its comments, order and quoting alone.
@@ -21,52 +18,17 @@ type entry struct {
 
 // ParseDocument reads data as Parse does and keeps its layout.
 func ParseDocument(data []byte) (*Document, error) {
-	if _, err := Parse(data); err != nil {
-		return nil, err
-	}
-	text, err := Text(data)
-	if err != nil {
-		return nil, err
-	}
-	source := string(text)
-	rest := source
 	doc := &Document{}
-	otherStart := 0
-	// Keep a contiguous comment/blank-line run as one slice of the decoded
-	// text, rather than copying the entire run for every line.
-	flushOther := func(end int) {
-		if otherStart < end {
-			doc.entries = append(doc.entries, entry{Text: source[otherStart:end]})
-		}
+	if _, err := parse(data, doc); err != nil {
+		return nil, err
 	}
-	for rest != "" {
-		line, _, found := strings.Cut(rest, "\n")
-		if found {
-			line = rest[:len(line)+1]
-		}
-		trimmed := strings.TrimLeft(line, " \t\r\n\ufeff")
-		if trimmed == "" || trimmed[0] == '#' {
-			rest = rest[len(line):]
-			continue
-		}
-		flushOther(len(source) - len(rest))
-		// The full document was validated by Parse above. Use the same
-		// assignment parser directly to find the end and value, without
-		// re-encoding the assignment or allocating a one-entry map.
-		assignment := rest
-		if len(rest) == len(source) {
-			assignment = strings.TrimPrefix(assignment, "\ufeff")
-		}
-		key, value, after, err := parseAssignment(strings.TrimLeft(assignment, " \t\r\n"))
-		if err != nil {
-			return nil, fmt.Errorf("%w: unexpected assignment", ErrInvalid)
-		}
-		doc.entries = append(doc.entries, entry{Key: key, Value: value, Text: rest[:len(rest)-len(after)]})
-		rest = after
-		otherStart = len(source) - len(rest)
-	}
-	flushOther(len(source))
 	return doc, nil
+}
+
+func (d *Document) appendOther(text string) {
+	if d != nil && text != "" {
+		d.entries = append(d.entries, entry{Text: text})
+	}
 }
 
 func (d *Document) Values() map[string]string {
