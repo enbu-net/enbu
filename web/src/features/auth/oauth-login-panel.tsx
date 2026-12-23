@@ -1,20 +1,48 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Spinner, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { toDisplayError, displayError, type DisplayError } from "../../lib/app-error";
 import { copySecret } from "../../lib/clipboard";
+import { useAction } from "../../lib/use-action";
 import { useOpenURL } from "../../lib/use-host";
-import { OAuthState } from "../../lib/types";
+import { OAuthState, type OAuthStart } from "../../lib/types";
+import { PageCenter } from "../../components/layout";
+import type { GitHubLogin } from "./use-github-login";
 import { m } from "../../paraglide/messages";
+import type { LoginStatus } from "./login-flow";
 
-/** Where a sign-in stands, as the panel shows it. */
-export type LoginStatus = {
-  state: OAuthState;
-  error?: DisplayError | undefined;
-};
+/**
+ * A sign-in in progress, alone on the page: the code to enter on GitHub and
+ * how the sign-in goes. onCancel replaces login.cancel when leaving does more.
+ */
+export function LoginInProgress({
+  start,
+  login,
+  onCancel = login.cancel,
+}: {
+  start: OAuthStart;
+  login: GitHubLogin;
+  onCancel?: () => Promise<void>;
+}) {
+  return (
+    <PageCenter>
+      <OAuthLoginPanel
+        userCode={start.user_code}
+        verificationURI={start.verification_uri}
+        status={login.status}
+        expiresIn={login.expiresIn}
+        onCancel={onCancel}
+        onRetry={() => {
+          login.reset();
+          return login.begin();
+        }}
+      />
+    </PageCenter>
+  );
+}
 
-export function OAuthLoginPanel({
+function OAuthLoginPanel({
   userCode,
   verificationURI,
   status,
@@ -28,9 +56,21 @@ export function OAuthLoginPanel({
   status: LoginStatus | null;
   expiresIn: number;
   onCancel: () => Promise<void>;
-  onRetry: () => void;
+  onRetry: () => Promise<void>;
 }) {
   const openURL = useOpenURL();
+  const action = useAction();
+  // Claim synchronously: React may not have disabled the other button yet.
+  const acting = useRef(false);
+  async function runAction(next: () => Promise<void>) {
+    if (acting.current) return;
+    acting.current = true;
+    try {
+      await action.run(next);
+    } finally {
+      acting.current = false;
+    }
+  }
   const [copiedCode, setCopiedCode] = useState("");
   const [copyError, setCopyError] = useState<DisplayError | null>(null);
   const terminal =
@@ -105,23 +145,32 @@ export function OAuthLoginPanel({
         <ErrorAlert error={status.error ?? displayError("internal")} />
       )}
 
-      <HStack justifyContent="center" flexWrap="wrap">
-        {terminal ? (
+      {action.error && <ErrorAlert error={action.error} onDismiss={() => action.setError(null)} />}
+
+      <HStack justifyContent="center" flexWrap="wrap" gap="2">
+        {terminal && (
           <Button
             bg="accent.default"
             color="accent.fg"
             fontWeight="semibold"
             h="auto"
             minH="38px"
-            onClick={onRetry}
+            disabled={action.busy}
+            onClick={() => void runAction(onRetry)}
           >
             {m.auth_tryAgain()}
           </Button>
-        ) : (
-          <Button variant="ghost" h="auto" minH="38px" color="fg.muted" onClick={onCancel}>
-            {m.auth_cancel()}
-          </Button>
         )}
+        <Button
+          variant="ghost"
+          h="auto"
+          minH="38px"
+          color="fg.muted"
+          disabled={action.busy}
+          onClick={() => void runAction(onCancel)}
+        >
+          {m.auth_cancel()}
+        </Button>
       </HStack>
     </VStack>
   );

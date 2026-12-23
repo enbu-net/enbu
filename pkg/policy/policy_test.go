@@ -146,6 +146,8 @@ func TestDefaultPolicyAllowChange(t *testing.T) {
 	}{
 		{"admin approves", approve, []string{"admin"}, true},
 		{"member approves", approve, []string{"dev"}, false},
+		{"admin creates an environment", []Request{{Action: EnvCreate}}, []string{"admin"}, true},
+		{"member creates an environment", []Request{{Action: EnvCreate}}, []string{"dev"}, false},
 		{"stranger signs", approve, []string{"nobody"}, false},
 		{"every action needs a signer allowed it", []Request{{Action: MemberApprove}, {Action: EnvWrite, Target: Target{Env: "prod"}}}, []string{"admin"}, false},
 		{"two signers cover two actions", []Request{{Action: MemberApprove}, {Action: EnvWrite, Target: Target{Env: "prod"}}}, []string{"admin", "ops"}, true},

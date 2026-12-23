@@ -257,6 +257,23 @@ func mustSigner(t *testing.T) signing.Signer {
 	return s
 }
 
+func TestLoadDistinguishesUninitializedDeviceFromMissingKey(t *testing.T) {
+	t.Parallel()
+	m := newManager(t)
+	if _, err := m.Load(t.Context(), "o/r"); !errors.Is(err, ErrUninitialized) || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("new device: %v", err)
+	}
+	d, _, _, err := m.Create(t.Context(), "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close()
+	clear(m.Vault.(memoryVault))
+	if _, err := m.Load(t.Context(), "o/r"); errors.Is(err, ErrUninitialized) || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing key: %v", err)
+	}
+}
+
 func TestManagerDetectsTampering(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{"recipient", "signing_key", "reference", "secret", "algorithm", "empty"} {

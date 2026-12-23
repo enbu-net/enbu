@@ -5,6 +5,8 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
+	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -20,6 +22,12 @@ func normalizeError(err *error) {
 	}
 	var code apperr.Code
 	switch {
+	case errors.Is(*err, repository.ErrEnrollmentExpired):
+		code = apperr.CodeEnrollmentExpired
+	case errors.Is(*err, repository.ErrEnrollmentNotYetValid):
+		code = apperr.CodeEnrollmentNotYetValid
+	case errors.Is(*err, repository.ErrHistoryFull):
+		code = apperr.CodeHistoryFull
 	case errors.Is(*err, artifact.ErrControlFork):
 		code = apperr.CodeControlForked
 	case errors.Is(*err, artifact.ErrConflict):
@@ -30,6 +38,8 @@ func normalizeError(err *error) {
 		code = apperr.CodeUntrusted
 	case errors.Is(*err, artifact.ErrDependency), errors.Is(*err, storage.ErrNotFound):
 		code = apperr.CodeUnavailable
+	case auth.IsNetworkFailure(*err):
+		code = apperr.CodeNetworkUnreachable
 	default:
 		apperr.NormalizeInto(err)
 		return

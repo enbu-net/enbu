@@ -113,7 +113,7 @@ func TestAuthStatusIgnoresCredentialsAWorkspaceDoesNotNeed(t *testing.T) {
 	if err := s.InitArtifact(dir, artifactSetupStorage); err != nil {
 		t.Fatal(err)
 	}
-	if status, err := s.GetAuthStatus(); err != nil || !status.WorkspaceConfigured || status.Authenticated {
+	if status, err := s.GetAuthStatus(); err != nil || !status.WorkspaceConfigured || status.Authenticated || !status.GitHubAuthUnknown {
 		t.Fatalf("GetAuthStatus = %+v, %v", status, err)
 	}
 }

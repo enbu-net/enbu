@@ -138,7 +138,15 @@ func isStorageImplementation(path string) bool {
 // repository methods, including ordinary edits and history reads.
 func appTransport(path string, decl ast.Decl, sel *ast.SelectorExpr) bool {
 	f, ok := decl.(*ast.FuncDecl)
-	if !ok || sel.Sel.Name == "Discover" {
+	if !ok {
+		return false
+	}
+	// The management frame cache is itself a Store in front of the
+	// backend: its methods pass each call on, listing included.
+	if path == "app/artifact_management_cache.go" {
+		return receiver(f) == "managementCache"
+	}
+	if sel.Sel.Name == "Discover" {
 		return false
 	}
 	switch path {

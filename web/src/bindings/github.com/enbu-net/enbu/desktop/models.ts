@@ -18,6 +18,12 @@ export class AuthStatus {
     "username"?: string;
 
     /**
+     * GitHubAuthUnknown is set when a local workspace can continue despite
+     * an auth lookup failure. It must not be treated as confirmed logout.
+     */
+    "github_auth_unknown"?: boolean;
+
+    /**
      * Accounts are the signed-in GitHub logins, the most recent sign-in last;
      * Username is the one in use. GITHUB_TOKEN is not among them.
      */
@@ -40,14 +46,14 @@ export class AuthStatus {
      * Creates a new AuthStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): AuthStatus {
-        const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType2;
+        const $$createField4_0 = $$createType0;
+        const $$createField5_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accounts" in $$parsedSource) {
-            $$parsedSource["accounts"] = $$createField3_0($$parsedSource["accounts"]);
+            $$parsedSource["accounts"] = $$createField4_0($$parsedSource["accounts"]);
         }
         if ("repo" in $$parsedSource) {
-            $$parsedSource["repo"] = $$createField4_0($$parsedSource["repo"]);
+            $$parsedSource["repo"] = $$createField5_0($$parsedSource["repo"]);
         }
         return new AuthStatus($$parsedSource as Partial<AuthStatus>);
     }
@@ -207,6 +213,50 @@ export class RepoInfo {
     static createFrom($$source: any = {}): RepoInfo {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new RepoInfo($$parsedSource as Partial<RepoInfo>);
+    }
+}
+
+/**
+ * SetupStatus is what the setup screen shows before and after installing.
+ */
+export class SetupStatus {
+    /**
+     * Action is what installing does now: install, update, reinstall or
+     * downgrade (see wininstall.Action).
+     */
+    "action": string;
+
+    /**
+     * Directory is where installing puts the app.
+     */
+    "directory": string;
+
+    /**
+     * Installed reports whether the app is installed.
+     */
+    "installed": boolean;
+
+    /** Creates a new SetupStatus instance. */
+    constructor($$source: Partial<SetupStatus> = {}) {
+        if (!("action" in $$source)) {
+            this["action"] = "";
+        }
+        if (!("directory" in $$source)) {
+            this["directory"] = "";
+        }
+        if (!("installed" in $$source)) {
+            this["installed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SetupStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SetupStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SetupStatus($$parsedSource as Partial<SetupStatus>);
     }
 }
 

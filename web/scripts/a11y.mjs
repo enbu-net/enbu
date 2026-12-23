@@ -95,6 +95,14 @@ try {
       await file.press("Enter");
       await page.getByText("keyboard-test.txt", { exact: true }).waitFor();
       await inspect("track file");
+      // The Windows setup program's screen, before installing and while it
+      // opens the installed app.
+      await page.goto(`${url}setup`);
+      await button(messages.setup_install).waitFor();
+      await inspect("setup");
+      await button(messages.setup_install).click();
+      await button(messages.setup_open).waitFor();
+      await inspect("setup opening");
       // A reduced-motion theme change must apply foreground and background together.
       const transitioning = await page.evaluate(() => {
         document.documentElement.classList.toggle("dark");

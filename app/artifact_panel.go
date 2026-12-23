@@ -54,10 +54,19 @@ func (l ArtifactLocation) Selection() string {
 }
 
 type ArtifactPanel struct {
-	Files    []ArtifactRow `json:"files"`
-	Outbox   int           `json:"outbox"`
-	Pending  int           `json:"pending"`
-	Recovery []string      `json:"recovery"`
+	Files      []ArtifactRow       `json:"files"`
+	Outbox     int                 `json:"outbox"`
+	Pending    int                 `json:"pending"`
+	Recovery   []string            `json:"recovery"`
+	Management *ArtifactManagement `json:"management,omitempty"`
+	// HistoryNearLimit is set once the workspace has used ReceiptWarning
+	// percent of the file updates a key change can carry.
+	HistoryNearLimit bool `json:"historyNearLimit,omitempty"`
+}
+
+type ArtifactManagement struct {
+	Control string `json:"control"`
+	State   string `json:"state"`
 }
 type ArtifactRow struct {
 	Candidates []ArtifactCandidateSummary `json:"candidates"`
@@ -66,6 +75,7 @@ type ArtifactRow struct {
 	State      string                     `json:"state"`
 	Versions   int                        `json:"versions"`
 	Base       []string                   `json:"base,omitempty"`
+	Mode       string                     `json:"mode,omitempty"`
 }
 
 func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result ArtifactPanel, err error) {
@@ -74,13 +84,16 @@ func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result Art
 	if err != nil {
 		return ArtifactPanel{}, err
 	}
-	result = ArtifactPanel{Outbox: len(q.Outbox), Pending: len(q.Pending), Recovery: q.Recovery, Files: []ArtifactRow{}}
+	result = ArtifactPanel{
+		Outbox: len(q.Outbox), Pending: len(q.Pending), Recovery: q.Recovery,
+		Files: []ArtifactRow{}, Management: q.management, HistoryNearLimit: q.History.Warning,
+	}
 	rows := map[string]int{}
 	for i := range q.Files {
 		f := &q.Files[i]
 		id := hex.EncodeToString(f.ID[:])
 		rows[id] = len(result.Files)
-		row := ArtifactRow{ID: id, Path: f.Path, State: f.State, Candidates: []ArtifactCandidateSummary{}}
+		row := ArtifactRow{ID: id, Path: f.Path, State: f.State, Mode: f.Metadata.Mode, Candidates: []ArtifactCandidateSummary{}}
 		for _, commit := range f.Base {
 			row.Base = append(row.Base, hex.EncodeToString(commit[:]))
 		}

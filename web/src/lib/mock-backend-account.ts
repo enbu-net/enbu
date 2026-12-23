@@ -7,11 +7,12 @@ import type {
   OAuthStatus,
   PublicInfo,
   RepoInfo,
+  SetupStatus,
 } from "./types";
 import { noRepo, OAuthState, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
-import { mockRepoHistory, mockSignInAccount, mock } from "./mock-state";
+import { defaultSetupDirectory, mockRepoHistory, mockSignInAccount, mock } from "./mock-state";
 
 export const accountMethods = {
   async GetAuthStatus(): Promise<AuthStatus> {
@@ -119,4 +120,26 @@ export const accountMethods = {
   async RestartApp(): Promise<void> {
     throw createAppError("invalid_argument");
   },
+  // The preview plays the Windows setup program at /setup.
+  async GetSetupStatus(): Promise<SetupStatus> {
+    return mockSetupStatus();
+  },
+  async InstallApp(): Promise<SetupStatus> {
+    mock.setupInstalled = true;
+    return mockSetupStatus();
+  },
+  async ChangeSetupDirectory(): Promise<SetupStatus> {
+    mock.setupDirectory =
+      mock.setupDirectory === defaultSetupDirectory ? "D:\\Apps\\enbu" : defaultSetupDirectory;
+    return mockSetupStatus();
+  },
+  async LaunchInstalledApp(): Promise<void> {},
 } satisfies Partial<Backend>;
+
+function mockSetupStatus(): SetupStatus {
+  return {
+    action: mock.setupInstalled ? "reinstall" : "install",
+    directory: mock.setupDirectory,
+    installed: mock.setupInstalled,
+  };
+}

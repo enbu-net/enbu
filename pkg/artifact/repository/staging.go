@@ -53,6 +53,9 @@ func (w *Workspace) stageChange(ctx context.Context, staging storage.Store, sign
 	if err := w.register.CheckParents(edits); err != nil {
 		return artifact.Digest{}, err
 	}
+	if err := checkWriteRoom(w.register.ReceiptCount(), len(edits)); err != nil {
+		return artifact.Digest{}, err
+	}
 	edits = slices.Clone(edits)
 	if err := w.fitChanges(ctx, staging, edits, len(origins)); err != nil {
 		return artifact.Digest{}, err
@@ -93,6 +96,13 @@ func (w *Workspace) SendStaged(ctx context.Context, staging storage.Store, id ar
 	}
 	if err := w.register.CheckParents(changes.Edits); err != nil {
 		return err
+	}
+	// A staged edit may be resent after other writes filled the history:
+	// the room left for the next cut is checked again, not only at staging.
+	if !w.register.Applied(id) {
+		if err := checkWriteRoom(w.register.ReceiptCount(), len(changes.Edits)); err != nil {
+			return err
+		}
 	}
 	if err := transferDependencies(ctx, staging, w.repo.Store, objects); err != nil {
 		return err

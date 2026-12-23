@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { toDisplayError, type DisplayError } from "./app-error";
+import { createStore } from "./store";
 
 /** What a query last learned: the key it settled for, its data and its failure. */
 export type QueryState<T> = {
@@ -56,67 +57,78 @@ export type Query<T> = {
 };
 
 /**
+ * The reads of one useQuery as an external store. A subscriber watches one
+ * key: subscribing reads it, and only the newest read may land, so an answer
+ * for a key left meanwhile, or one replaced by setData, is dropped. Without a
+ * subscriber, reload reads nothing.
+ */
+function createQueryStore<T>() {
+  const store = createStore<QueryState<T>>(initialQuery);
+  let ticket = 0;
+  let watched: { key: string; load: () => Promise<T> } | null = null;
+  const dispatch = (event: QueryEvent<T>) => store.set(queryReducer(store.get(), event));
+
+  async function read(target: { key: string; load: () => Promise<T> }) {
+    const id = ++ticket;
+    try {
+      const data = await target.load();
+      if (id === ticket) dispatch({ type: "loaded", key: target.key, data });
+    } catch (err) {
+      if (id === ticket) dispatch({ type: "failed", key: target.key, error: toDisplayError(err) });
+    }
+  }
+
+  return {
+    getSnapshot: store.get,
+    /** Subscribes listener while key is shown, reading it now (null reads nothing). */
+    watch(key: string | null, load: () => Promise<T>, listener: () => void): () => void {
+      const target = key === null ? null : { key, load };
+      watched = target;
+      const leave = store.subscribe(listener);
+      if (target) void read(target);
+      return () => {
+        leave();
+        if (watched === target) watched = null;
+      };
+    },
+    reload: async () => {
+      const target = watched;
+      if (!target) return;
+      dispatch({ type: "reloading" });
+      await read(target);
+    },
+    setData: (data: T) => {
+      if (!watched) return;
+      ticket++;
+      dispatch({ type: "loaded", key: watched.key, data });
+    },
+    setError: (error: DisplayError | null) => dispatch({ type: "setError", error }),
+  };
+}
+
+type QueryStore<T> = ReturnType<typeof createQueryStore<T>>;
+
+function watcher<T>(store: QueryStore<T>, key: string | null, load: () => Promise<T>) {
+  return { key, subscribe: (listener: () => void) => store.watch(key, load, listener) };
+}
+
+/**
  * Reads something from the backend whenever key changes (null reads
- * nothing), and again on reload. Only the newest read may land, so an answer
- * for a repository or environment left meanwhile is dropped, and a reload
- * once the component is gone reads nothing.
+ * nothing), and again on reload. load is taken when key changes, so it must
+ * read only what key names.
  */
 export function useQuery<T>(key: string | null, load: () => Promise<T>): Query<T> {
-  const [state, dispatch] = useReducer(queryReducer<T>, initialQuery);
-  const loadRef = useRef(load);
-  const keyRef = useRef(key);
-  const ticket = useRef(0);
-  // Whether the component still shows this query: a reload after it left reads nothing.
-  const life = useRef({ alive: false });
-  useLayoutEffect(() => {
-    loadRef.current = load;
-    keyRef.current = key;
-  });
-
-  const read = useCallback(async (forKey: string) => {
-    const id = ++ticket.current;
-    try {
-      const data = await loadRef.current();
-      if (id === ticket.current) dispatch({ type: "loaded", key: forKey, data });
-    } catch (err) {
-      if (id === ticket.current) {
-        dispatch({ type: "failed", key: forKey, error: toDisplayError(err) });
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const current = { alive: true };
-    life.current = current;
-    if (key !== null) void read(key);
-    return () => {
-      current.alive = false;
-    };
-  }, [key, read]);
-
-  const reload = useCallback(async () => {
-    const current = keyRef.current;
-    if (current === null || !life.current.alive) return;
-    dispatch({ type: "reloading" });
-    await read(current);
-  }, [read]);
-  const setData = useCallback((data: T) => {
-    const current = keyRef.current;
-    if (current === null) return;
-    ticket.current++;
-    dispatch({ type: "loaded", key: current, data });
-  }, []);
-  const setError = useCallback(
-    (error: DisplayError | null) => dispatch({ type: "setError", error }),
-    [],
-  );
-
+  const [store] = useState(createQueryStore<T>);
+  const [watching, setWatching] = useState(() => watcher(store, key, load));
+  // A new key is a new subscription, which reads it.
+  if (watching.key !== key) setWatching(watcher(store, key, load));
+  const state = useSyncExternalStore(watching.subscribe, store.getSnapshot);
   return {
     data: state.data,
     loading: queryLoading(state, key),
     error: state.error,
-    setError,
-    reload,
-    setData,
+    setError: store.setError,
+    reload: store.reload,
+    setData: store.setData,
   };
 }

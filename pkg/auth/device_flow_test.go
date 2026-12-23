@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -39,7 +41,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 		switch r.URL.Path {
 		case "/device/code":
 			assertFormValue(t, r.Form, "client_id", "client-id")
-			assertFormValue(t, r.Form, "scope", deviceScopes)
+			assertFormValue(t, r.Form, "scope", "write:packages")
 			_ = json.NewEncoder(w).Encode(deviceCodeResponse{
 				DeviceCode:      "device-code",
 				UserCode:        "ABCD-1234",
@@ -61,7 +63,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(deviceTokenResponse{
 					AccessToken: "github-token",
 					TokenType:   "bearer",
-					Scope:       "write:packages,delete:packages",
+					Scope:       "write:packages",
 				})
 			}
 		default:
@@ -191,10 +193,18 @@ func TestDeviceLoginHonorsCancellationBeforePolling(t *testing.T) {
 
 func newDeviceFlowServer(t *testing.T, tokenResponse deviceTokenResponse) (string, *http.Client) {
 	t.Helper()
+	return scopedDeviceFlowServer(t, tokenResponse, "write:packages")
+}
+
+func scopedDeviceFlowServer(t *testing.T, tokenResponse deviceTokenResponse, scope string) (string, *http.Client) {
+	t.Helper()
 	server, httpClient := newHTTPTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/device/code":
+			if got := r.FormValue("scope"); got != scope {
+				t.Errorf("requested scope = %q, want %q", got, scope)
+			}
 			_ = json.NewEncoder(w).Encode(deviceCodeResponse{
 				DeviceCode:      "device-code",
 				UserCode:        "ABCD-1234",
@@ -227,25 +237,106 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 	valid := deviceTokenResponse{
 		AccessToken: "token",
 		TokenType:   "BEARER",
-		Scope:       "write:packages delete:packages",
+		Scope:       "read:packages,write:packages",
 	}
-	if err := validateToken(valid); err != nil {
+	if err := validateToken(valid, deviceScopes); err != nil {
 		t.Fatalf("valid token rejected: %v", err)
+	}
+	extra := valid
+	extra.Scope = "repo read:packages write:packages"
+	if err := validateToken(extra, deviceScopes); !apperr.Is(err, apperr.CodeAuthExtraScopes) {
+		t.Fatalf("extra scope: %v, want %s", err, apperr.CodeAuthExtraScopes)
 	}
 	for _, mutate := range []func(*deviceTokenResponse){
 		func(token *deviceTokenResponse) { token.AccessToken = "" },
 		func(token *deviceTokenResponse) { token.TokenType = "mac" },
 		func(token *deviceTokenResponse) { token.Scope = "repo read:packages" },
-		func(token *deviceTokenResponse) { token.Scope = "write:packages" },
+		func(token *deviceTokenResponse) { token.Scope = "write:packages delete:packages" },
 		func(token *deviceTokenResponse) { token.Scope = "delete:packages" },
-		// A token without delete:packages.
 		func(token *deviceTokenResponse) { token.Scope = "repo read:org write:packages" },
 	} {
 		token := valid
 		mutate(&token)
-		if err := validateToken(token); err == nil {
+		if err := validateToken(token, deviceScopes); err == nil {
 			t.Fatalf("invalid token accepted: %#v", token)
 		}
+	}
+}
+
+func TestPruneAuthorizationIsLazyAccountBoundAndNotSaved(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		userID   int64
+		scope    string
+		wantOK   bool
+		wantCode apperr.Code
+	}{
+		{"same account", 123, "delete:packages,read:packages", true, ""},
+		{"read implied by write", 123, "delete:packages,write:packages", true, ""},
+		{"unexpected unrelated permission", 123, "read:packages,delete:packages,repo", false, apperr.CodeAuthExtraScopes},
+		{"other account selected", 456, "delete:packages,read:packages", false, apperr.CodeAuthPruneAccount},
+		{"read only", 123, "read:packages", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := stubBackend(t)
+			saved := testAccount(123)
+			if err := f.saveToken(saved); err != nil {
+				t.Fatal(err)
+			}
+			serverURL, httpClient := scopedDeviceFlowServer(t, deviceTokenResponse{
+				AccessToken: "prune-fixture", TokenType: "bearer", Scope: tc.scope,
+			}, "read:packages delete:packages")
+			client := &deviceFlowClient{
+				clock: clock.New(), accounts: f.accounts, http: httpClient,
+				deviceCodeURL: serverURL + "/device/code", tokenURL: serverURL + "/access_token",
+				wait: func(context.Context, time.Duration) error { return nil },
+				user: func(context.Context, string) (string, int64, error) { return "octo", tc.userID, nil },
+			}
+			prompts := 0
+			token := client.pruneToken(t.Context(), func(DeviceAuthorization) error {
+				prompts++
+				return nil
+			})
+			if prompts != 0 {
+				t.Fatal("prompted before obtaining the prune credential")
+			}
+			for range 2 {
+				got, err := token()
+				if tc.wantOK && (err != nil || got != "prune-fixture") {
+					t.Fatalf("prune authorization: %v", err)
+				}
+				if !tc.wantOK && (err == nil || got != "") {
+					t.Fatal("expected no prune credential")
+				}
+				if tc.wantCode != "" && !apperr.Is(err, tc.wantCode) {
+					t.Fatalf("prune authorization: %v, want %s", err, tc.wantCode)
+				}
+				if tc.wantCode == apperr.CodeAuthPruneAccount {
+					var appErr *apperr.Error
+					if !errors.As(err, &appErr) || appErr.Params()["account"] != "octo" {
+						t.Fatalf("account param missing from %v", err)
+					}
+				}
+			}
+			if prompts != 1 {
+				t.Fatalf("prompts = %d, want one per invocation", prompts)
+			}
+			if got, err := f.loadToken(); err != nil || *got != *saved {
+				t.Fatalf("saved account changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestPruneHonorsExplicitEnvironmentCredential(t *testing.T) {
+	t.Parallel()
+	f := stubBackend(t)
+	f.env["GITHUB_TOKEN"] = "environment-fixture"
+	token := Client{Accounts: f.accounts}.PruneToken(t.Context(), nil)
+	if got, err := token(); err != nil || got != f.env["GITHUB_TOKEN"] {
+		t.Fatalf("explicit credential not used: %v", err)
 	}
 }
 
@@ -276,3 +367,45 @@ func TestClientIDDefaultsToEnbuAndHonorsOverride(t *testing.T) {
 		t.Fatalf("overridden client ID = %q", got)
 	}
 }
+
+// A GitHub that cannot be reached must say so, so the sign-in screen can ask
+// the person to check the connection instead of showing an unexpected error.
+func TestDeviceLoginReportsUnreachableGitHub(t *testing.T) {
+	t.Parallel()
+	unreachable := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	})}
+	client := &deviceFlowClient{
+		clock:         clock.New(),
+		deviceCodeURL: "https://github.invalid/login/device/code",
+		tokenURL:      "https://github.invalid/login/oauth/access_token",
+		http:          unreachable,
+	}
+	_, err := client.login(t.Context(), "client-id", func(DeviceAuthorization) error { return nil })
+	if !apperr.Is(err, apperr.CodeNetworkUnreachable) {
+		t.Fatalf("error = %v, want code %q", err, apperr.CodeNetworkUnreachable)
+	}
+}
+
+// A sign-in the person cancelled stays a cancellation, not a network failure.
+func TestDeviceLoginCancelledRequestIsNotUnreachable(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	client := &deviceFlowClient{
+		clock:         clock.New(),
+		deviceCodeURL: "https://github.invalid/login/device/code",
+		tokenURL:      "https://github.invalid/login/oauth/access_token",
+		http: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			cancel()
+			return nil, context.Canceled
+		})},
+	}
+	_, err := client.login(ctx, "client-id", func(DeviceAuthorization) error { return nil })
+	if !errors.Is(err, context.Canceled) || apperr.Is(err, apperr.CodeNetworkUnreachable) {
+		t.Fatalf("error = %v, want a cancellation", err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

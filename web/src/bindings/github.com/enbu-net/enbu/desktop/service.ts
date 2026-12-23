@@ -42,12 +42,22 @@ export function CancelOAuthLogin(sessionID: string): $CancellablePromise<void> {
 }
 
 /**
+ * ChangeSetupDirectory lets the person pick where the app is installed.
+ * Cancelling the folder dialog changes nothing.
+ */
+export function ChangeSetupDirectory(): $CancellablePromise<$models.SetupStatus> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ChangeSetupDirectory").then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * CheckForUpdate compares the running app with the newest release. Without
  * an updater the app is an editor extension's, which the editor updates.
  */
 export function CheckForUpdate(): $CancellablePromise<$models.UpdateStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.CheckForUpdate").then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -57,13 +67,13 @@ export function CheckForUpdate(): $CancellablePromise<$models.UpdateStatus> {
  */
 export function DiagnoseIdentity(): $CancellablePromise<$models.IdentityDiagnosis> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DiagnoseIdentity").then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
 export function EnrollArtifact(path: string, selection: string): $CancellablePromise<app$0.ArtifactJoinRequest> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EnrollArtifact", path, selection).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -71,9 +81,19 @@ export function GetAppVersion(): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAppVersion");
 }
 
+/**
+ * GetArtifactHistory exposes the CLI's authorized metadata-only history to
+ * Wails and the editor sidecar.
+ */
+export function GetArtifactHistory(path: string, selection: string, item: string): $CancellablePromise<app$0.ArtifactHistoryList> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetArtifactHistory", path, selection, item).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
 export function GetArtifacts(path: string, selection: string): $CancellablePromise<app$0.ArtifactScreen> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetArtifacts", path, selection).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType6($result);
     });
 }
 
@@ -84,7 +104,7 @@ export function GetArtifacts(path: string, selection: string): $CancellablePromi
  */
 export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAuthStatus").then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
     });
 }
 
@@ -94,13 +114,13 @@ export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
  */
 export function GetIdentity(): $CancellablePromise<identity$0.PublicInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetIdentity").then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
 export function GetOAuthLoginStatus(sessionID: string): $CancellablePromise<$models.OAuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetOAuthLoginStatus", sessionID).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType9($result);
     });
 }
 
@@ -110,8 +130,35 @@ export function GetRepoStatus(): $CancellablePromise<$models.RepoInfo> {
     });
 }
 
+/**
+ * GetSetupStatus says whether this is the setup program and, if so, what
+ * installing would do. Outside the setup program it fails with
+ * invalid_argument, so the frontend shows the app instead.
+ */
+export function GetSetupStatus(): $CancellablePromise<$models.SetupStatus> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetSetupStatus").then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 export function InitArtifact(path: string, storageURL: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InitArtifact", path, storageURL);
+}
+
+export function InspectArtifactEnrollment(path: string, selection: string, request: string): $CancellablePromise<app$0.ArtifactEnrollmentDetails> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InspectArtifactEnrollment", path, selection, request).then(($result: any) => {
+        return $$createType10($result);
+    });
+}
+
+/**
+ * InstallApp installs the app for this user. One installation runs at a
+ * time.
+ */
+export function InstallApp(): $CancellablePromise<$models.SetupStatus> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InstallApp").then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
@@ -121,13 +168,20 @@ export function InitArtifact(path: string, storageURL: string): $CancellableProm
  */
 export function InstallUpdate(): $CancellablePromise<$models.UpdateStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InstallUpdate").then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
+}
+
+/**
+ * LaunchInstalledApp starts the installed app and closes the setup program.
+ */
+export function LaunchInstalledApp(): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.LaunchInstalledApp");
 }
 
 export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRepositories").then(($result: any) => {
-        return $$createType8($result);
+        return $$createType11($result);
     });
 }
 
@@ -142,7 +196,7 @@ export function Logout(login: string): $CancellablePromise<void> {
 
 export function PreviewArtifactRecovery(path: string, selection: string, commit: string): $CancellablePromise<app$0.ArtifactRecoveryPreview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PreviewArtifactRecovery", path, selection, commit).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType12($result);
     });
 }
 
@@ -152,6 +206,12 @@ export function PullArtifact(path: string, selection: string, item: string, file
 
 export function PushArtifacts(path: string, selection: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushArtifacts", path, selection);
+}
+
+export function ReadArtifactDotenv(path: string, selection: string, item: string, file: string): $CancellablePromise<app$0.DotenvSnapshot> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReadArtifactDotenv", path, selection, item, file).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 export function RecoverArtifact(path: string, selection: string, commit: string): $CancellablePromise<void> {
@@ -181,15 +241,33 @@ export function RestartApp(): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestartApp");
 }
 
+export function RetryArtifactControl(path: string, selection: string, control: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RetryArtifactControl", path, selection, control);
+}
+
+export function SaveArtifactDotenv(path: string, selection: string, item: string, file: string, revision: string, entries: app$0.DotenvEntry[]): $CancellablePromise<app$0.DotenvSaveResult> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SaveArtifactDotenv", path, selection, item, file, revision, entries).then(($result: any) => {
+        return $$createType14($result);
+    });
+}
+
 export function SelectRepository(path: string): $CancellablePromise<$models.RepoInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SelectRepository", path).then(($result: any) => {
         return $$createType0($result);
     });
 }
 
+/**
+ * SetDotenvEditorOpen gates normal native window close while the editor is
+ * open. The webview acquires the gate before exposing editable inputs.
+ */
+export function SetDotenvEditorOpen(open: boolean): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetDotenvEditorOpen", open);
+}
+
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType10($result);
+        return $$createType15($result);
     });
 }
 
@@ -211,15 +289,24 @@ export function TrackArtifact(path: string, selection: string, file: string): $C
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.TrackArtifact", path, selection, file);
 }
 
+export function TrackDotenvArtifact(path: string, selection: string, file: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.TrackDotenvArtifact", path, selection, file);
+}
+
 // Private type creation functions
 const $$createType0 = $models.RepoInfo.createFrom;
-const $$createType1 = selfupdate$0.Status.createFrom;
-const $$createType2 = $models.IdentityDiagnosis.createFrom;
-const $$createType3 = app$0.ArtifactJoinRequest.createFrom;
-const $$createType4 = app$0.ArtifactScreen.createFrom;
-const $$createType5 = $models.AuthStatus.createFrom;
-const $$createType6 = identity$0.PublicInfo.createFrom;
-const $$createType7 = $models.OAuthStatus.createFrom;
-const $$createType8 = $Create.Array($$createType0);
-const $$createType9 = app$0.ArtifactRecoveryPreview.createFrom;
-const $$createType10 = $models.OAuthStart.createFrom;
+const $$createType1 = $models.SetupStatus.createFrom;
+const $$createType2 = selfupdate$0.Status.createFrom;
+const $$createType3 = $models.IdentityDiagnosis.createFrom;
+const $$createType4 = app$0.ArtifactJoinRequest.createFrom;
+const $$createType5 = app$0.ArtifactHistoryList.createFrom;
+const $$createType6 = app$0.ArtifactScreen.createFrom;
+const $$createType7 = $models.AuthStatus.createFrom;
+const $$createType8 = identity$0.PublicInfo.createFrom;
+const $$createType9 = $models.OAuthStatus.createFrom;
+const $$createType10 = app$0.ArtifactEnrollmentDetails.createFrom;
+const $$createType11 = $Create.Array($$createType0);
+const $$createType12 = app$0.ArtifactRecoveryPreview.createFrom;
+const $$createType13 = app$0.DotenvSnapshot.createFrom;
+const $$createType14 = app$0.DotenvSaveResult.createFrom;
+const $$createType15 = $models.OAuthStart.createFrom;

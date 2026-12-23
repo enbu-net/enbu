@@ -46,6 +46,9 @@ func (s ociStore) Delete(ctx context.Context, kind storage.Kind, rev digest.Dige
 		return err
 	}
 	if err := s.packages.DeleteTag(ctx, name); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return s.confirmMissingDeleteTag(ctx, name, err)
+		}
 		return err
 	}
 	s.listing.Deleted(name)
@@ -59,14 +62,19 @@ func blobDescriptor(mediaType string, data []byte) ocispec.Descriptor {
 	return ocispec.Descriptor{MediaType: mediaType, Digest: digest.FromBytes(data), Size: int64(len(data))}
 }
 
-func (s ociStore) pushBlob(ctx context.Context, desc ocispec.Descriptor, data []byte) error {
+// pushBlob uploads a blob. Only a blob many roots share (the config) is
+// first checked for: a protocol object's bytes are new, so asking first
+// would only add a round trip, and pushing a blob again is harmless.
+func (s ociStore) pushBlob(ctx context.Context, desc ocispec.Descriptor, data []byte, shared bool) error {
 	blobs := s.repo.Blobs()
-	exists, err := blobs.Exists(ctx, desc)
-	if err != nil {
-		return remoteError(err)
-	}
-	if exists {
-		return nil
+	if shared {
+		exists, err := blobs.Exists(ctx, desc)
+		if err != nil {
+			return remoteError(err)
+		}
+		if exists {
+			return nil
+		}
 	}
 	if err := blobs.Push(ctx, desc, bytes.NewReader(data)); err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
 		return remoteError(err)

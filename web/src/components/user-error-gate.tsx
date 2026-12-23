@@ -1,42 +1,21 @@
-import {
-  Component,
-  useCallback,
-  useEffect,
-  useState,
-  type ErrorInfo,
-  type ReactNode,
-} from "react";
+import { Component, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { Box, HStack } from "../../styled-system/jsx";
 import { Button, Text } from "./ui";
-import {
-  formatDisplayError,
-  toDisplayError,
-  type DisplayError,
-} from "../lib/app-error";
+import { formatDisplayError, type DisplayError } from "../lib/app-error";
 import { m } from "../paraglide/messages";
+import { createErrorReports } from "./error-reports";
 
 export function UserErrorGate({ children }: { children: ReactNode }) {
-  const [error, setError] = useState<DisplayError | null>(null);
-  const report = useCallback((value: unknown) => setError(toDisplayError(value)), []);
-
-  useEffect(() => {
-    const onError = (event: ErrorEvent) => report(event.error);
-    const onUnhandledRejection = (event: PromiseRejectionEvent) => report(event.reason);
-    window.addEventListener("error", onError);
-    window.addEventListener("unhandledrejection", onUnhandledRejection);
-    return () => {
-      window.removeEventListener("error", onError);
-      window.removeEventListener("unhandledrejection", onUnhandledRejection);
-    };
-  }, [report]);
+  const [reports] = useState(createErrorReports);
+  const error = useSyncExternalStore(reports.subscribe, reports.getSnapshot);
 
   return (
     <RenderErrorBoundary
-      onError={report}
+      onError={reports.report}
       fallback={<GlobalError error={error} onDismiss={() => window.location.reload()} />}
     >
-      {error && <GlobalError error={error} onDismiss={() => setError(null)} />}
+      {error && <GlobalError error={error} onDismiss={reports.dismiss} />}
       {children}
     </RenderErrorBoundary>
   );

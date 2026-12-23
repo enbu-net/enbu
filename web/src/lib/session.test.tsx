@@ -1,4 +1,4 @@
-import { useEffect, act } from "react";
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "./backend";
 import { SessionProvider, useSession, type Session } from "./session";
@@ -17,10 +17,7 @@ const mocked = vi.mocked(backend);
 async function renderSession() {
   const latest: { session?: Session } = {};
   function Probe() {
-    const session = useSession();
-    useEffect(() => {
-      latest.session = session;
-    });
+    latest.session = useSession();
     return null;
   }
   await act(async () => {

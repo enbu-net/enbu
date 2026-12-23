@@ -9,15 +9,19 @@ import (
 const (
 	// These bounds count every raw name before syntax filtering, so malformed
 	// or unrelated metadata cannot force unbounded pagination or parsing.
-	maxRawListingEntries = 100000
-	maxRawListingBytes   = 32 << 20
+	maxRawListingBytes = 32 << 20
+	// Bound even very short names to 4 MiB of string headers on 64-bit
+	// systems. Allow 16 MiB per result at 128 bytes per SHA-384 address
+	// (103 bytes plus the string header and allocation rounding).
+	maxRawListingEntries = (4 << 20) / 16
+	maxDiscoveryRefs     = (16 << 20) / 128
 )
 
 // MaxDiscoveryRefs is the hard reference limit for one discovery operation.
 // A zero result means kind is unknown.
 func MaxDiscoveryRefs(kind Kind) int {
 	if kind.ArtifactObject() {
-		return 20000
+		return maxDiscoveryRefs
 	}
 	return 0
 }

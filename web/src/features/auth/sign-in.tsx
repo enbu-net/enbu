@@ -4,7 +4,7 @@ import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { PageCenter } from "../../components/layout";
 import { useSession } from "../../lib/session";
-import { OAuthLoginPanel } from "./oauth-login-panel";
+import { LoginInProgress } from "./oauth-login-panel";
 import { useGitHubLogin } from "./use-github-login";
 import { m } from "../../paraglide/messages";
 
@@ -14,23 +14,10 @@ import { m } from "../../paraglide/messages";
  */
 export function SignIn() {
   const { reloadAll } = useSession();
-  const { start, status, error, starting, expiresIn, begin, cancel, reset, clearError } =
-    useGitHubLogin(reloadAll);
+  const login = useGitHubLogin(reloadAll);
+  const { error, starting, begin, clearError } = login;
 
-  if (start) {
-    return (
-      <PageCenter>
-        <OAuthLoginPanel
-          userCode={start.user_code}
-          verificationURI={start.verification_uri}
-          status={status}
-          expiresIn={expiresIn}
-          onCancel={cancel}
-          onRetry={reset}
-        />
-      </PageCenter>
-    );
-  }
+  if (login.start) return <LoginInProgress start={login.start} login={login} />;
 
   return (
     <PageCenter>

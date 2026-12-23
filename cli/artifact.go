@@ -68,6 +68,9 @@ func (c *artifactCLI) query(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	if view.History.Warning {
+		return writeJSON(cmd, view, historyWarning(view.History))
+	}
 	return writeJSON(cmd, view)
 }
 
@@ -225,10 +228,7 @@ func (c *artifactCLI) pull(cmd *cobra.Command, paths []string) error {
 		return err
 	}
 	written, err := c.app.ArtifactPull(cmd.Context(), loc, paths)
-	if err != nil {
-		return err
-	}
-	return writeJSON(cmd, written)
+	return writePullResult(cmd, written, written, err)
 }
 
 func (c *artifactCLI) checkout(cmd *cobra.Command, args []string) error {
@@ -261,4 +261,8 @@ func (c *artifactCLI) syncFiles(cmd *cobra.Command, paths []string) error {
 		return &partialError{error: err, data: result}
 	}
 	return writeJSON(cmd, result)
+}
+
+func historyWarning(h app.ArtifactHistoryUsage) string {
+	return fmt.Sprintf("This workspace has recorded %d of the %d file updates a key change can carry. New saves stop shortly before the limit so that an admin can still remove devices; plan to move the files to a new workspace.", h.Updates, h.Limit)
 }

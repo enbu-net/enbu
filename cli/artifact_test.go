@@ -218,6 +218,13 @@ func TestArtifactMemberApprovalAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "request.json")
+	if err := os.WriteFile(path, []byte(req.Request), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text, _, err := run(t, a, "", "member", "inspect-request", path)
+	if err != nil || !strings.Contains(text, req.Review.ComparisonCode) || !strings.Contains(text, req.Review.ExpiresAt) {
+		t.Fatalf("inspect-request: %q, %v", text, err)
+	}
 	approve := func(request string) error {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(request), 0600); err != nil {
@@ -259,7 +266,7 @@ func TestWorkspaceCommandsAreAlwaysAtRoot(t *testing.T) {
 		for _, path := range []string{
 			"init", "status", "add", "push", "pull", "rm", "resolve", "run",
 			"checkout", "sync", "export", "retry", "recover",
-			"control heads", "member request", "member approve", "history prepare-prune",
+			"control heads", "member request", "member approve", "history list", "history prepare-prune",
 		} {
 			cmd, _, err := root.Find(strings.Fields(path))
 			if err != nil || cmd.CommandPath() != "enbu "+path || cmd.Hidden || !cmd.Runnable() {
@@ -379,5 +386,24 @@ func TestExportWithholdsPlaintextUntilVerified(t *testing.T) {
 				t.Fatal("expected only ciphertext in the spool", err)
 			}
 		})
+	}
+}
+
+func TestHistoryPruneWithoutGitHub(t *testing.T) {
+	t.Parallel()
+	a, _, _ := artifactRunProject(t, artifactRunInput(1, ".env", "COLOR=blue\n"))
+	out, stderr, err := run(t, a, "", "history", "prepare-prune")
+	if err != nil || stderr != "" {
+		t.Fatalf("prepare-prune: %v, stderr = %q", err, stderr)
+	}
+	var plan struct {
+		Data struct{ Control string }
+	}
+	if err := json.Unmarshal([]byte(out), &plan); err != nil || plan.Data.Control == "" {
+		t.Fatalf("reading control: %v", err)
+	}
+	_, stderr, err = run(t, a, "", "history", "prune", plan.Data.Control)
+	if err != nil || stderr != "" || a.Runtime.GHCRDeleteToken != nil {
+		t.Fatalf("prune: %v, stderr = %q", err, stderr)
 	}
 }

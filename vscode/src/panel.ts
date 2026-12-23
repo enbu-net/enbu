@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import { DotenvDrafts, DotenvDraftSession } from "./dotenv-drafts";
 import { internalError, isWebURL, parseWebviewMessage, type HostMessage } from "./protocol";
 import { RpcError } from "./rpc";
 import { resolveBinary, startSidecar, type Sidecar } from "./sidecar";
@@ -11,11 +12,13 @@ import { renderHtml } from "./webview";
  * relays calls to enbu and enbu's events back.
  */
 export class EnbuPanel {
+  static readonly #drafts = new DotenvDrafts();
   static #current: EnbuPanel | undefined;
 
   readonly #panel: vscode.WebviewPanel;
   readonly #output: vscode.OutputChannel;
   #sidecar: Sidecar | undefined;
+  #draftSession: DotenvDraftSession | undefined;
   #disposed = false;
 
   /** Shows the panel, starting enbu the first time. */
@@ -81,30 +84,60 @@ export class EnbuPanel {
     this.#sidecar = sidecar;
     this.#output.appendLine(`enbu ${sidecar.info.app_version} (${binary})`);
 
-    // Open the workspace folder's repository, as choosing it in the desktop
-    // app would. When that fails the panel opens on the start screen, and the
-    // output channel says why.
+    // Do not show the sidecar's previously selected repository if opening
+    // this workspace failed.
     if (folder) {
-      await sidecar.client
-        .request("SelectRepository", [folder.uri.fsPath])
-        .catch((err: unknown) =>
-          this.#output.appendLine(`Could not open ${folder.uri.fsPath}: ${describeError(err)}`),
+      try {
+        await sidecar.client.request("SelectRepository", [folder.uri.fsPath]);
+      } catch (err: unknown) {
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- closing the panel cancels the request
+        if (this.#disposed) return;
+        this.#output.appendLine(`Could not open ${folder.uri.fsPath}: ${describeError(err)}`);
+        this.#panel.dispose();
+        void vscode.window.showErrorMessage(
+          "Could not open this workspace in enbu. See the enbu output for details, then fix the workspace or open a different folder and try again.",
         );
+        return;
+      }
     }
 
     const methods = new Set(sidecar.info.methods);
+    const drafts = new DotenvDraftSession(EnbuPanel.#drafts, () =>
+      sidecar.client.request("GetAuthStatus"),
+    );
+    this.#draftSession = drafts;
     this.#panel.webview.onDidReceiveMessage((data: unknown) => {
       const message = parseWebviewMessage(data, methods);
       if (message?.type === "call") {
+        if (
+          ["Logout", "SwitchAccount", "SelectRepository", "BrowseRepository"].includes(
+            message.method,
+          )
+        ) {
+          drafts.invalidate();
+        }
+        const observeAuth =
+          message.method === "GetAuthStatus" ? drafts.beginObservation() : undefined;
         sidecar.client.request(message.method, message.params).then(
-          (result) => this.#post({ type: "result", id: message.id, result }),
-          (err: unknown) =>
+          (result) => {
+            observeAuth?.(result);
+            this.#post({ type: "result", id: message.id, result });
+            return;
+          },
+          (err: unknown) => {
+            observeAuth?.(undefined);
             this.#post({
               type: "error",
               id: message.id,
               error: err instanceof RpcError && err.data ? err.data : internalError,
-            }),
+            });
+          },
         );
+      } else if (message?.type === "dotenvDraft") {
+        void drafts.exchange(message.owner, message.key, message.value).then((result) => {
+          this.#post({ type: "result", id: message.id, result });
+          return;
+        });
       } else if (message?.type === "openExternal") {
         void this.#openExternal(message.url);
       }
@@ -152,6 +185,8 @@ export class EnbuPanel {
 
   #dispose(): void {
     this.#disposed = true;
+    this.#draftSession?.invalidate();
+    this.#draftSession = undefined;
     this.#sidecar?.dispose();
     this.#sidecar = undefined;
     if (EnbuPanel.#current === this) EnbuPanel.#current = undefined;

@@ -1,9 +1,12 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 func TestParseStorageURLOptions(t *testing.T) {
@@ -67,6 +70,33 @@ func TestParseStorageURLLowercasesTheHost(t *testing.T) {
 	}
 }
 
+func TestGHCRPruneCredentialIsSeparateAndLazy(t *testing.T) {
+	t.Parallel()
+	prompts := 0
+	a := &App{
+		Runtime: Runtime{GHCRDeleteToken: func() (string, error) {
+			prompts++
+			// Stop here: no Packages API request.
+			return "", context.Canceled
+		}},
+		TokenProvider: func() (string, string, error) { return "", "", errSignedOut },
+	}
+	store, err := a.openStorage("oci://ghcr.io/team/app-enbu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ociCredential("ghcr.io")(t.Context(), "ghcr.io"); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+		t.Fatalf("registry: %v", err)
+	}
+	if prompts != 0 {
+		t.Fatal("opening the store or requesting a registry credential prompted for deletion")
+	}
+	err = store.Delete(t.Context(), storage.ArtifactCommit, storage.Sum([]byte("fixture")))
+	if !errors.Is(err, context.Canceled) || prompts != 1 {
+		t.Fatalf("Packages prompts = %d, err = %v", prompts, err)
+	}
+}
+
 func TestUsesGitHubLogin(t *testing.T) {
 	t.Parallel()
 	for raw, want := range map[string]bool{
@@ -102,6 +132,38 @@ func TestGHCRPackage(t *testing.T) {
 		}
 		if UsesGitHubLogin(tc.url) != (tc.ok || tc.url == "oci://ghcr.io/team") {
 			t.Errorf("UsesGitHubLogin(%s) disagrees", tc.url)
+		}
+	}
+}
+
+// An oci:// URL without a registry and a repository path names nothing, and
+// one that is no valid repository name (upper case, a tag) cannot be opened:
+// both are the URL's mistake, which the person is told how to fix.
+func TestStorageURLThatNamesNoRepository(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"oci://", "oci:/", "oci:///team/app", "oci://registry.example", "oci://registry.example/"} {
+		_, err := parseStorageURL(raw)
+		if !apperr.Is(err, apperr.CodeStorageURLInvalid) {
+			t.Errorf("parseStorageURL(%q) error = %v, want storage_url_invalid", raw, err)
+		}
+		if code := apperr.ExitCode(err); code != 2 {
+			t.Errorf("parseStorageURL(%q) exit code = %d, want 2", raw, code)
+		}
+	}
+	// A bad option is reported as one, even on a URL that names no repository.
+	for _, raw := range []string{"oci://registry.example?plain_http=false", "oci://?colour=blue"} {
+		if _, err := parseStorageURL(raw); !apperr.Is(err, apperr.CodeInvalidArgument) {
+			t.Errorf("parseStorageURL(%q) error = %v, want invalid_argument", raw, err)
+		}
+	}
+	a := &App{}
+	for _, raw := range []string{"oci://registry.example/Team/App?plain_http=true", "oci://registry.example/team/app:v1?plain_http=true"} {
+		loc, err := parseStorageURL(raw)
+		if err != nil {
+			t.Fatal(raw, err)
+		}
+		if _, err := a.openBackend(loc); !apperr.Is(err, apperr.CodeStorageURLInvalid) {
+			t.Errorf("openBackend(%q) error = %v, want storage_url_invalid", raw, err)
 		}
 	}
 }

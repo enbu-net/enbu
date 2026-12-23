@@ -3,15 +3,13 @@ package oci
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 // GHCRHost is GitHub's container registry, which enbu reaches with the
@@ -42,6 +40,9 @@ type GHCRPackages struct {
 	// BaseURL is the API root; empty means https://api.github.com.
 	BaseURL string
 	Client  *http.Client
+	// index maps tags to package versions for one operation; nil makes each
+	// DeleteTag list the package on its own.
+	index *versionIndex
 }
 
 // GHCRPackagesFor builds a deleter for a repository reference such as
@@ -51,7 +52,7 @@ func GHCRPackagesFor(ref string, token func() (string, error)) (*GHCRPackages, b
 	if !ok {
 		return nil, false
 	}
-	return &GHCRPackages{Token: token, Owner: owner, Package: pkg}, true
+	return &GHCRPackages{Token: token, Owner: owner, Package: pkg, index: &versionIndex{}}, true
 }
 
 func (g *GHCRPackages) base() string {
@@ -60,6 +61,9 @@ func (g *GHCRPackages) base() string {
 	}
 	return "https://api.github.com"
 }
+
+// errAPINotFound is a 404 from the Packages API.
+var errAPINotFound = errors.New("not found")
 
 // defaultAPIClient serves a GHCRPackages without a Client: one call of the
 // Packages API is small, so a stuck server fails it instead of hanging.
@@ -96,6 +100,9 @@ func (g *GHCRPackages) do(ctx context.Context, method, path string, out any) err
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%w: GitHub Packages API %s %s", errAPINotFound, method, path)
+	}
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("GitHub Packages API %s %s: %s", method, path, resp.Status)
 	}
@@ -105,56 +112,6 @@ func (g *GHCRPackages) do(ctx context.Context, method, path string, out any) err
 		}
 	}
 	return nil
-}
-
-func (g *GHCRPackages) packagePath(ctx context.Context) (string, error) {
-	var owner struct {
-		Type string `json:"type"`
-	}
-	if err := g.do(ctx, http.MethodGet, "/users/"+url.PathEscape(g.Owner), &owner); err != nil {
-		return "", err
-	}
-	scope := "users/"
-	if owner.Type == "Organization" {
-		scope = "orgs/"
-	}
-	return "/" + scope + url.PathEscape(g.Owner) + "/packages/container/" + url.PathEscape(g.Package), nil
-}
-
-// DeleteTag deletes the package version that carries tag. A version deletes
-// every tag it carries, so a version with any other tag is left alone.
-func (g *GHCRPackages) DeleteTag(ctx context.Context, tag string) error {
-	pkg, err := g.packagePath(ctx)
-	if err != nil {
-		return err
-	}
-	for page := 1; ; page++ {
-		var versions []struct {
-			ID       int64 `json:"id"`
-			Metadata struct {
-				Container struct {
-					Tags []string `json:"tags"`
-				} `json:"container"`
-			} `json:"metadata"`
-		}
-		if err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/versions?per_page=100&page=%d", pkg, page), &versions); err != nil {
-			return err
-		}
-		for _, v := range versions {
-			tags := v.Metadata.Container.Tags
-			if len(tags) == 0 || !contains(tags, tag) {
-				continue
-			}
-			if len(tags) > 1 {
-				return fmt.Errorf("refusing to delete %s: its package version also carries %s", tag, strings.Join(without(tags, tag), ", "))
-			}
-			err := g.do(ctx, http.MethodDelete, fmt.Sprintf("%s/versions/%d", pkg, v.ID), nil)
-			return err
-		}
-		if len(versions) < 100 {
-			return fmt.Errorf("%w: no package version carries %s", storage.ErrNotFound, tag)
-		}
-	}
 }
 
 func contains(ss []string, s string) bool {

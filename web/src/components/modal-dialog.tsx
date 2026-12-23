@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useRef } from "react";
 import { styled } from "styled-system/jsx";
 
 // Safari and WebKitGTK have no closedby yet; there a click on the backdrop is
@@ -6,6 +6,11 @@ import { styled } from "styled-system/jsx";
 // own padding.
 const supportsClosedBy =
   typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
+
+function nativeDismissal(dismissible: boolean, deferDismiss: boolean) {
+  if (!dismissible) return "none";
+  return deferDismiss ? "closerequest" : "any";
+}
 
 function outside(event: { clientX: number; clientY: number }, dialog: HTMLDialogElement) {
   const r = dialog.getBoundingClientRect();
@@ -28,11 +33,14 @@ function outside(event: { clientX: number; clientY: number }, dialog: HTMLDialog
  * onClose reports a dialog the browser already closed (Esc, the backdrop), so
  * the parent must stop rendering ModalDialog then: a dialog kept mounted after
  * onClose stays closed and does not show again.
+ * With deferDismiss, onClose requests dismissal instead: the dialog stays
+ * modal until the parent finishes its work and stops rendering it.
  */
 export function ModalDialog({
   labelledBy,
   describedBy,
   dismissible = true,
+  deferDismiss = false,
   initialFocusRef,
   returnFocusRef,
   wide = false,
@@ -43,6 +51,8 @@ export function ModalDialog({
   labelledBy: string;
   describedBy?: string | undefined;
   dismissible?: boolean | undefined;
+  /** Keeps the dialog modal until the parent accepts an Escape/backdrop request. */
+  deferDismiss?: boolean | undefined;
   /** The control to focus first, when it is not the first one in the dialog. */
   initialFocusRef?: RefObject<HTMLElement | null> | undefined;
   /**
@@ -57,49 +67,59 @@ export function ModalDialog({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const handleClose = useEffectEvent(() => onClose());
-  const isDismissible = useEffectEvent(() => dismissible);
   const pressedOutside = useRef(false);
+  // Set while the dialog leaves: the close() that removes it is not the browser's.
+  const leaving = useRef(false);
 
-  // A layout effect: its cleanup runs while the <dialog> is still in the
-  // document, so close() can return focus to the control that opened it.
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
+  // A callback ref: it opens the <dialog> as it enters the document, and its
+  // cleanup runs while the <dialog> is still there, so close() can return
+  // focus to the control that opened it.
+  const ref = useCallback(
+    (dialog: HTMLDialogElement | null) => {
+      if (!dialog) return;
     const returnTo = returnFocusRef?.current;
     if (!dialog.open) dialog.showModal();
     initialFocusRef?.current?.focus();
-    const onCancel = (event: Event) => {
-      // Esc closes the dialog natively; the parent learns of it from close.
-      if (!isDismissible()) event.preventDefault();
-    };
-    const onNativeClose = () => handleClose();
-    dialog.addEventListener("cancel", onCancel);
-    dialog.addEventListener("close", onNativeClose);
+    leaving.current = false;
     return () => {
-      dialog.removeEventListener("cancel", onCancel);
-      dialog.removeEventListener("close", onNativeClose);
+      leaving.current = true;
       if (dialog.open) dialog.close();
       returnTo?.focus();
     };
-  }, [initialFocusRef, returnFocusRef]);
+    },
+    [initialFocusRef, returnFocusRef],
+  );
 
   return (
     <styled.dialog
       ref={ref}
+      onCancel={(event) => {
+        if (!dismissible || deferDismiss) event.preventDefault();
+        if (dismissible && deferDismiss && event.cancelable) onClose();
+      }}
+      onClose={(event) => {
+        if (leaving.current) return;
+        if (deferDismiss) {
+          // A non-cancelable native close must leave a visible retry target.
+          const dialog = event.currentTarget;
+          if (!dialog.open) dialog.showModal();
+          if (!dismissible) return;
+        }
+        onClose();
+      }}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
-      {...({ closedby: dismissible ? "any" : "none" } as object)}
+      {...({ closedby: nativeDismissal(dismissible, deferDismiss) } as object)}
       onPointerDown={(event) => {
         pressedOutside.current = outside(event, event.currentTarget);
       }}
       onPointerUp={(event) => {
-        if (supportsClosedBy || !dismissible) return;
+        if (!dismissible || (supportsClosedBy && !deferDismiss)) return;
         // The press and the release both outside, so a text selection that
         // ends on the backdrop does not dismiss.
         if (pressedOutside.current && outside(event, event.currentTarget)) {
-          event.currentTarget.close();
+          if (deferDismiss) onClose();
+          else event.currentTarget.close();
         }
       }}
       w="calc(100% - 2rem)"

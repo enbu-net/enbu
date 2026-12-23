@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
@@ -42,7 +43,9 @@ type Service struct {
 	authLogin  func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error)
 	accounts   accountStore
 	updater    AppUpdater
+	installer  AppInstaller
 	updateMu   sync.Mutex
+	dotenvOpen atomic.Bool
 	AppVersion string
 }
 
@@ -82,6 +85,8 @@ type Host struct {
 	// Updater updates the desktop app; nil in an editor extension, which the
 	// editor updates.
 	Updater AppUpdater
+	// Installer installs the app; set only in the Windows setup program.
+	Installer AppInstaller
 }
 
 // Attach gives s the context of the shell running it and what the shell
@@ -91,6 +96,7 @@ func Attach(ctx context.Context, s *Service, host Host) {
 	s.pickDir = host.PickDirectory
 	s.openURL = host.OpenURL
 	s.updater = host.Updater
+	s.installer = host.Installer
 }
 
 func (s *Service) GetAppVersion() string {

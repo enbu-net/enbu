@@ -50,13 +50,19 @@ func repositoryUnknown(err error) bool {
 // tag after a "last" that is not itself a tag (distribution does).
 const tagListPageSize = 1000
 
+// At 100 names per page this covers the entire raw entry budget with
+// room for short pages, while bounding even a run of empty pages.
+const tagListMaxPages = 4096
+
 // tags lists every tag of the repository, once for the questions of one
 // operation (Listing).
 func (s ociStore) tags(ctx context.Context, question string) ([]string, error) {
 	return s.listing.Names(question, func() ([]string, error) {
 		var names []string
 		var budget storage.ListingBudget
+		started := false
 		err := s.repo.Tags(ctx, "", func(tags []string) error {
+			started = true
 			for _, name := range tags {
 				if err := budget.Add(name); err != nil {
 					return err
@@ -65,7 +71,11 @@ func (s ociStore) tags(ctx context.Context, question string) ([]string, error) {
 			names = append(names, tags...)
 			return nil
 		})
-		if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
+		if errors.Is(err, errdef.ErrTooManyPages) {
+			return nil, storage.ErrDiscoveryLimit
+		}
+		// A missing continuation is not an empty repository.
+		if !started && (errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err)) {
 			return nil, nil // nothing was ever published here
 		}
 		return names, remoteError(err)
@@ -81,14 +91,23 @@ func (s ociStore) Discover(ctx context.Context, kind storage.Kind) ([]digest.Dig
 	if err != nil {
 		return nil, err
 	}
-	var revs []digest.Digest
+	revs := make([]digest.Digest, 0, min(len(tags), storage.MaxDiscoveryRefs(kind)))
+	// The raw listing has already charged for each occurrence, including
+	// page overlap. Charge the result budget only for distinct references.
+	seen := make(map[digest.Digest]bool)
 	for _, tag := range tags {
-		if rev, ok := storage.RevFromName(prefix, tag); ok {
-			revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
-			if err != nil {
-				return nil, err
-			}
+		rev, ok := storage.RevFromName(prefix, tag)
+		if !ok || seen[rev] {
+			continue
 		}
+		revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
+		if err != nil {
+			return nil, err
+		}
+		seen[rev] = true
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	slices.Sort(revs)
 	return revs, nil

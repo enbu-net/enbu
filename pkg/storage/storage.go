@@ -106,7 +106,7 @@ func RevFromName(prefix, name string) (digest.Digest, bool) {
 		return "", false
 	}
 	d := digest.NewDigestFromEncoded(Algorithm, h)
-	if d.Validate() != nil {
+	if !IsDigest(d) {
 		return "", false
 	}
 	return d, true
@@ -152,4 +152,22 @@ func IsDigest(d digest.Digest) bool {
 		}
 	}
 	return true
+}
+
+// Present reports whether s still holds the object kind and rev name, asking
+// the backend directly rather than a listing. A store that finds objects
+// through a name of their own (an OCI tag) answers from that name alone, so a
+// missing dependency of a remaining root never reads as the root being gone.
+// Any other store reads the object's head; only ErrNotFound means absent.
+func Present(ctx context.Context, s Store, kind Kind, rev digest.Digest) (bool, error) {
+	if p, ok := s.(interface {
+		Present(ctx context.Context, kind Kind, rev digest.Digest) (bool, error)
+	}); ok {
+		return p.Present(ctx, kind, rev)
+	}
+	_, err := s.FetchHead(ctx, kind, rev)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }

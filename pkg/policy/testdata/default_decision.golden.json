@@ -187,11 +187,6 @@
     },
     {
       "device": "dev",
-      "action": "env.create",
-      "target": {}
-    },
-    {
-      "device": "dev",
       "action": "env.delete",
       "target": {
         "env": "dev-env"

@@ -2,7 +2,6 @@ package selfupdate
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -22,16 +21,11 @@ import (
 // archive cannot fill the disk. The desktop binary is about 60 MB.
 const maxBinarySize = 512 << 20
 
-// binaryName is the desktop binary inside the Linux and Windows archives.
-func binaryName(goos string) string {
-	if goos == goosWindows {
-		return "enbu-desktop.exe"
-	}
-	return "enbu-desktop"
-}
+// linuxBinaryName is the desktop binary inside the Linux archive.
+const linuxBinaryName = "enbu-desktop"
 
 // Install replaces target (see Target) with the app in a verified release
-// archive. It reads the archive through the handle that was verified, not by
+// asset: the archive on Linux and macOS, the executable itself on Windows. It reads the archive through the handle that was verified, not by
 // its name, so the file cannot be swapped in between (the disk image, which
 // hdiutil opens by name, lives in the user's private cache directory). The
 // new copy is written beside target first and then renamed into place, so a
@@ -42,14 +36,24 @@ func Install(ctx context.Context, goos string, archive *os.File, target string) 
 	}
 	switch goos {
 	case goosLinux:
-		return installBinary(target, func(w io.Writer) error { return extractTarGz(archive, binaryName(goos), w) }, false)
+		return installBinary(target, func(w io.Writer) error { return extractTarGz(archive, linuxBinaryName, w) }, false)
 	case goosWindows:
-		return installBinary(target, func(w io.Writer) error { return extractZip(archive, binaryName(goos), w) }, true)
+		return installBinary(target, func(w io.Writer) error { return copyLimited(w, archive) }, true)
 	case goosDarwin:
 		return installApp(ctx, archive.Name(), target)
 	default:
 		return fmt.Errorf("self-update is not supported on %s", goos)
 	}
+}
+
+// InstallExecutable writes the executable read from src to target the way an
+// update replaces the app: staged beside target, then renamed into place, with
+// a running Windows binary moved to target.old first (see CleanUp). The
+// Windows installer uses it to place the app.
+func InstallExecutable(target string, src io.Reader) error {
+	_, err := os.Lstat(target)
+	moveAside := err == nil && runtime.GOOS == goosWindows
+	return installBinary(target, func(w io.Writer) error { return copyLimited(w, src) }, moveAside)
 }
 
 // installBinary stages a new binary beside target and renames it over
@@ -101,6 +105,17 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	return os.Rename(next, target)
 }
 
+// LockInstallation takes, without waiting, the lock that installing or
+// updating the executable at target holds, so a caller can change what
+// records the installation without an update or install in between.
+func LockInstallation(target string) (io.Closer, error) {
+	_, lock, err := lockTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	return lock, nil
+}
+
 func lockTarget(target string) (string, *fsutil.Lock, error) {
 	// Resolve the parent so an alias to the install directory uses the same
 	// lock. The target itself can be absent halfway through a Windows update.
@@ -132,11 +147,16 @@ func prepareStaging(target string) (string, error) {
 	return os.MkdirTemp(filepath.Dir(target), stagingPrefix(target)+"*-stage")
 }
 
-func stagingPaths(target string) []string {
+// StagingPaths lists the directories beside target where updates were
+// staged and abandoned.
+func StagingPaths(target string) ([]string, error) {
 	dir := filepath.Dir(target)
 	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var paths []string
 	for _, entry := range entries {
@@ -149,11 +169,12 @@ func stagingPaths(target string) []string {
 			paths = append(paths, filepath.Join(dir, entry.Name()))
 		}
 	}
-	return paths
+	return paths, nil
 }
 
 func cleanStaging(target string) {
-	for _, staging := range stagingPaths(target) {
+	paths, _ := StagingPaths(target)
+	for _, staging := range paths {
 		_ = os.RemoveAll(staging)
 	}
 }
@@ -162,7 +183,7 @@ func cleanStaging(target string) {
 // running. The installation lock also protects an update currently staging.
 func CleanUp(target string) {
 	_, oldErr := os.Lstat(target + ".old")
-	if os.IsNotExist(oldErr) && len(stagingPaths(target)) == 0 {
+	if staged, err := StagingPaths(target); os.IsNotExist(oldErr) && err == nil && len(staged) == 0 {
 		return
 	}
 	target, lock, err := lockTarget(target)
@@ -209,29 +230,6 @@ func extractTarGz(archive io.Reader, name string, w io.Writer) error {
 			return copyLimited(w, tr)
 		}
 	}
-}
-
-func extractZip(archive *os.File, name string, w io.Writer) error {
-	info, err := archive.Stat()
-	if err != nil {
-		return err
-	}
-	zr, err := zip.NewReader(archive, info.Size())
-	if err != nil {
-		return err
-	}
-	for _, file := range zr.File {
-		if path.Clean(file.Name) != name || file.FileInfo().IsDir() {
-			continue
-		}
-		r, err := file.Open()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = r.Close() }() //nolint:gocritic // the loop returns right after this defer.
-		return copyLimited(w, r)
-	}
-	return fmt.Errorf("%s is not in the archive", name)
 }
 
 // installApp mounts the disk image, copies the app bundle in it beside
