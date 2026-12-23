@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -160,11 +159,11 @@ func (g *artifactGraph) fetchTag(ctx context.Context, name string) (ocispec.Desc
 	if desc.Size < 0 || desc.Size > storage.MaxHeadBytes {
 		return ocispec.Descriptor{}, nil, storage.ErrTooLarge
 	}
-	body, err := io.ReadAll(io.LimitReader(reader, storage.MaxHeadBytes+1))
+	body, err := readDescriptorBody(reader, desc.Size)
 	if err != nil {
 		return ocispec.Descriptor{}, nil, err
 	}
-	if int64(len(body)) != desc.Size || digest.FromBytes(body) != desc.Digest {
+	if digest.FromBytes(body) != desc.Digest {
 		return ocispec.Descriptor{}, nil, fmt.Errorf("%w: OCI manifest size or digest mismatch", storage.ErrCorrupt)
 	}
 	return desc, body, nil
