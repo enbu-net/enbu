@@ -114,3 +114,50 @@ func referenceMatch(a, b []string) []int {
 	}
 	return out
 }
+
+// Every permutation/subsequence over four unique IDs is checked against the
+// original deterministic recurrence, as well as longer randomized fixtures.
+func TestUniqueMatchTraceback(t *testing.T) {
+	t.Parallel()
+	var cases [][]string
+	var visit func([]string, []string)
+	visit = func(prefix, remaining []string) {
+		cases = append(cases, slices.Clone(prefix))
+		for i, line := range remaining {
+			visit(append(slices.Clone(prefix), line), append(slices.Clone(remaining[:i]), remaining[i+1:]...))
+		}
+	}
+	visit(nil, []string{"a", "b", "c", "d"})
+	compare := func(a, b []string) {
+		t.Helper()
+		left, right := lineIDs(a, b)
+		got, ok := uniqueMatch(left, right)
+		want := referenceMatch(a, b)
+		if !ok || !slices.Equal(got, want) {
+			t.Fatalf("unique traceback for %v / %v = %v, want %v", a, b, got, want)
+		}
+	}
+	for _, a := range cases {
+		for _, b := range cases {
+			compare(a, b)
+		}
+	}
+	for _, pair := range [][2][]string{{{"a", "a"}, {"a"}}, {{"a"}, {"a", "a"}}} {
+		left, right := lineIDs(pair[0], pair[1])
+		if _, ok := uniqueMatch(left, right); ok {
+			t.Fatal("repeated lines must use the original traceback")
+		}
+	}
+	// Long unique permutations exercise match's threshold and Fenwick tree.
+	for seed := range 100 {
+		a, b := make([]string, 128), make([]string, 128)
+		for i := range a {
+			a[i] = fmt.Sprint(i)
+			b[i] = fmt.Sprint((i*73+seed)%128 + seed%3)
+		}
+		compare(a, b)
+		if got, want := match(a, b), referenceMatch(a, b); !slices.Equal(got, want) {
+			t.Fatal("fast-path traceback differs")
+		}
+	}
+}

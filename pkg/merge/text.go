@@ -179,6 +179,13 @@ func equalLines(a, b []string) bool {
 // with in a longest common subsequence, or -1.
 func match(a, b []string) []int {
 	left, right := lineIDs(a, b)
+	// For large, unique-line inputs, LCS is the increasing subsequence
+	// of matching positions. Keep the existing DP for repeated lines.
+	if len(left)*len(right) >= 4096 {
+		if out, ok := uniqueMatch(left, right); ok {
+			return out
+		}
+	}
 	trace := lcsTrace(left, right)
 	n, m := len(a), len(b)
 	out := make([]int, n)
