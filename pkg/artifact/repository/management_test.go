@@ -110,16 +110,16 @@ func TestArtifactThousandReaders(t *testing.T) {
 	}
 }
 
-func thousandMemberControl(t testing.TB) ([]byte, artifact.Digest, signing.PublicKey) {
-	t.Helper()
+func thousandMemberControl(tb testing.TB) ([]byte, artifact.Digest, signing.PublicKey) {
+	tb.Helper()
 	signer, err := signing.NewSoftwareSigner(make([]byte, signing.SoftwareSeedSize))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() { signer.Close() })
+	tb.Cleanup(func() { signer.Close() })
 	author, err := authorID(signer.Public())
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	c := Control{Workspace: artifact.ID{1}, Parents: []artifact.Digest{}, Grants: []artifact.Digest{}, Bindings: []Binding{{Device: author, Role: "admin"}}, Policy: policy.DefaultSource(), Spaces: []Space{}}
 	for i := range 1000 {
@@ -127,20 +127,20 @@ func thousandMemberControl(t testing.TB) ([]byte, artifact.Digest, signing.Publi
 		binary.BigEndian.PutUint64(seed[:8], uint64(i))
 		member, err := signing.NewSoftwareSigner(seed[:])
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
-		reader, _ := testReader(t, artifact.Digest{})
+		reader, _ := testReader(tb, artifact.Digest{})
 		p, err := NewPrincipal(member.Public(), reader.Recipient)
 		member.Close()
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 		c.Members = append(c.Members, p)
 	}
 	slices.SortFunc(c.Members, func(a, b Principal) int { return artifact.CompareDigest(a.Device, b.Device) })
 	wire, id, err := c.Sign(signer)
 	if err != nil || len(wire) <= artifact.MaxFrameBytes {
-		t.Fatal(err, len(wire))
+		tb.Fatal(err, len(wire))
 	}
 	return wire, id, signer.Public()
 }
