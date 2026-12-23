@@ -62,6 +62,14 @@ func CanDelete(s Store) bool {
 	return true
 }
 
+// PrefersParallelReads reports whether a backend opts into bounded concurrent
+// reads of independently addressed objects. Local and unknown stores keep
+// their sequential path; an opted-in backend must support concurrent FetchHead.
+func PrefersParallelReads(s Store) bool {
+	p, ok := s.(interface{ PrefersParallelReads() bool })
+	return ok && p.PrefersParallelReads()
+}
+
 func ValidateRef(kind Kind, rev digest.Digest) error {
 	if _, err := NamePrefix(kind); err != nil {
 		return err

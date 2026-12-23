@@ -5,6 +5,7 @@ import (
 	"crypto/sha512"
 	"io"
 	"math"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -47,14 +48,15 @@ func (r *blobReader) visit(ctx context.Context, c *child, expected int) error {
 	if !m.validSizes(c.Size) {
 		return artifact.ErrInvalid
 	}
-	for i := range m.Children {
-		item := &m.Children[i]
-		if m.Level == 0 {
-			if err := r.chunk(ctx, item); err != nil {
+	if m.Level == 0 {
+		if err := r.chunks(ctx, m.Children); err != nil {
+			return err
+		}
+	} else {
+		for i := range m.Children {
+			if err := r.visit(ctx, &m.Children[i], int(m.Level)-1); err != nil {
 				return err
 			}
-		} else if err := r.visit(ctx, item, int(m.Level)-1); err != nil {
-			return err
 		}
 	}
 	r.objects.add(storage.ArtifactManifest, c.Object)
@@ -97,11 +99,66 @@ func (m *manifest) validSizes(size uint64) bool {
 	return remaining == 0
 }
 
+// The checked parent manifest has already established the OCI locator.
+// Retrieve independently addressed ciphertext in small, bounded waves.
+// Decrypt and write only in manifest order; neither the identity nor the
+// staging sink nor the object set is used by the workers.
+func (r *blobReader) chunks(ctx context.Context, items []child) error {
+	if len(items) < 2 || !storage.PrefersParallelReads(r.store) {
+		for i := range items {
+			if err := r.chunk(ctx, &items[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	const width = 2
+	for start := 0; start < len(items); start += width {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := min(start+width, len(items))
+		if end-start == 1 {
+			return r.chunk(ctx, &items[start])
+		}
+		var wires [width][]byte
+		var errs [width]error
+		var wg sync.WaitGroup
+		for i := start; i < end; i++ {
+			wg.Go(func() {
+				wires[i-start], errs[i-start] = r.store.FetchHead(ctx, storage.ArtifactChunk, address(items[i].Object))
+			})
+		}
+		wg.Wait()
+		for i := start; i < end; i++ {
+			if err := errs[i-start]; err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			var c chunk
+			if err := r.epoch.openWire(storage.ArtifactChunk, items[i].Object, wires[i-start], &c); err != nil {
+				clear(c.Data)
+				return err
+			}
+			if err := r.writeChunk(&items[i], &c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (r *blobReader) chunk(ctx context.Context, item *child) error {
 	var c chunk
 	if err := r.epoch.get(ctx, r.store, storage.ArtifactChunk, item.Object, &c); err != nil {
 		return err
 	}
+	return r.writeChunk(item, &c)
+}
+
+func (r *blobReader) writeChunk(item *child, c *chunk) error {
 	defer clear(c.Data)
 	if c.Kind != chunkKind || c.Data == nil || uint64(len(c.Data)) != item.Size {
 		return artifact.ErrInvalid

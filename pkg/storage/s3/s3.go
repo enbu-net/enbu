@@ -24,6 +24,8 @@ type s3 struct {
 	prefix string
 }
 
+func (s3) PrefersParallelReads() bool { return true }
+
 // NewS3 stores each revision as one object under prefix/revisions.
 func New(client *minio.Client, bucket, prefix string) storage.Store {
 	return s3{client, bucket, prefix}
