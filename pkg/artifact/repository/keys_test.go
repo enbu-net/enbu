@@ -12,7 +12,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
-func testReader(t *testing.T, device artifact.Digest) (Reader, *age.KeyPair) {
+func testReader(t testing.TB, device artifact.Digest) (Reader, *age.KeyPair) {
 	t.Helper()
 	key, err := age.GenerateKeyPair()
 	if err != nil {

@@ -116,11 +116,7 @@ func (l *controlLoader) reject(path []controlStep, err error) error {
 }
 
 func (l *controlLoader) read(ctx context.Context, id artifact.Digest) (*controlDraft, error) {
-	frame, err := fetchManagement(ctx, l.repo.Store, storage.ArtifactControl, id)
-	if err != nil {
-		return nil, err
-	}
-	return parseControl(frame, id)
+	return fetchControlDraft(ctx, l.repo.Store, id)
 }
 
 func (l *controlLoader) begin(ctx context.Context, step *controlStep, available, edges int) error {
