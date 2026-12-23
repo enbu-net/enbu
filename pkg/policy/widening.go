@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -62,15 +63,12 @@ func (d *Decision) eachNewGrant(action Action, others []*Decision, yield func(de
 			return
 		}
 	}
-	envs := []string{UnlistedEnv}
-	for _, o := range others {
-		for env := range o.listed {
-			if !d.listed[env] && !slices.Contains(envs, env) {
-				envs = append(envs, env)
-			}
-		}
+	// Only unlisted grants can be expanded to environments listed by
+	// other decisions. Avoid building that union when there are none.
+	if !slices.ContainsFunc(d.unlisted, func(g Grant) bool { return g.Action == action }) {
+		return
 	}
-	slices.Sort(envs)
+	envs := d.unlistedEnvironments(others)
 	for _, g := range d.unlisted {
 		if g.Action != action {
 			continue
@@ -81,6 +79,33 @@ func (d *Decision) eachNewGrant(action Action, others []*Decision, yield func(de
 			}
 		}
 	}
+}
+
+// unlistedEnvironments returns the ordered union of the unlisted sentinel
+// and environments only the previous decisions list.
+func (d *Decision) unlistedEnvironments(others []*Decision) []string {
+	envs := []string{UnlistedEnv}
+	if len(others) == 1 {
+		// CheckWidening has one previous decision, whose map already
+		// contains unique environment IDs.
+		for env := range others[0].listed {
+			if env != UnlistedEnv && !d.listed[env] {
+				envs = append(envs, env)
+			}
+		}
+	} else if len(others) > 1 {
+		seen := map[string]struct{}{UnlistedEnv: {}}
+		for _, o := range others {
+			for env := range o.listed {
+				if !d.listed[env] {
+					seen[env] = struct{}{}
+				}
+			}
+		}
+		envs = slices.AppendSeq(make([]string, 0, len(seen)), maps.Keys(seen))
+	}
+	slices.Sort(envs)
+	return envs
 }
 
 // WideningError says that a change lets Device read or write Env without the
