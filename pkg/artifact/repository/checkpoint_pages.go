@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -65,15 +66,26 @@ func readPages[T any](ctx context.Context, e *Epoch, s storage.Store, kind stora
 	return reader.entries, nil
 }
 
-func (r *pageReader[T]) read(ctx context.Context, id artifact.Digest, level uint64, root bool) error {
+func (r *pageReader[T]) enter(id artifact.Digest) error {
 	if len(r.seen) >= pageLimit || r.seen[id] {
 		return artifact.ErrInvalid
 	}
 	r.seen[id] = true
+	return nil
+}
+
+func (r *pageReader[T]) read(ctx context.Context, id artifact.Digest, level uint64, root bool) error {
+	if err := r.enter(id); err != nil {
+		return err
+	}
 	var p page[T]
 	if err := r.epoch.get(ctx, r.store, r.kind, id, &p); err != nil {
 		return err
 	}
+	return r.accept(ctx, &p, level, root)
+}
+
+func (r *pageReader[T]) accept(ctx context.Context, p *page[T], level uint64, root bool) error {
 	if p.Kind != strings.TrimPrefix(string(r.kind), storage.ArtifactPrefix) || p.Level > 3 || !root && p.Level != level || p.Entries == nil || p.Children == nil {
 		return artifact.ErrInvalid
 	}
@@ -87,8 +99,70 @@ func (r *pageReader[T]) read(ctx context.Context, id artifact.Digest, level uint
 	if len(p.Entries) != 0 || len(p.Children) == 0 || len(p.Children) > pageWidth {
 		return artifact.ErrInvalid
 	}
-	for _, id := range p.Children {
-		if err := r.read(ctx, id, p.Level-1, false); err != nil {
+	return r.children(ctx, p)
+}
+
+func (r *pageReader[T]) children(ctx context.Context, p *page[T]) error {
+	// Fetch only leaf siblings together. An interior child can bring its
+	// own descendants, so keeping it serial bounds the outstanding wires.
+	if p.Level != 1 || !storage.PrefersParallelReads(r.store) {
+		for _, id := range p.Children {
+			if err := r.read(ctx, id, p.Level-1, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i := 0; i < len(p.Children); {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Known repeats and exhausted budgets follow the original serial
+		// path; otherwise a request could precede their rejection.
+		if i+1 < len(p.Children) && r.canPair(p.Children[i], p.Children[i+1]) {
+			if err := r.leafPair(ctx, [2]artifact.Digest{p.Children[i], p.Children[i+1]}); err != nil {
+				return err
+			}
+			i += 2
+			continue
+		}
+		if err := r.read(ctx, p.Children[i], 0, false); err != nil {
+			return err
+		}
+		i++
+	}
+	return nil
+}
+
+func (r *pageReader[T]) canPair(a, b artifact.Digest) bool {
+	return r.epoch.Identity != nil && len(r.seen) <= pageLimit-2 && a != b && !r.seen[a] && !r.seen[b]
+}
+
+func (r *pageReader[T]) leafPair(ctx context.Context, ids [2]artifact.Digest) error {
+	var wires [2][]byte
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			wires[i], errs[i] = r.store.FetchHead(ctx, r.kind, address(ids[i]))
+		})
+	}
+	wg.Wait()
+	for i, id := range ids {
+		if err := r.enter(id); err != nil {
+			return err
+		}
+		if errs[i] != nil {
+			return errs[i]
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var p page[T]
+		if err := r.epoch.openWire(r.kind, id, wires[i], &p); err != nil {
+			return err
+		}
+		if err := r.accept(ctx, &p, 0, false); err != nil {
 			return err
 		}
 	}
