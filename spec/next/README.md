@@ -256,7 +256,14 @@ persists its issued state before publishing.
 Authority and data: an Authority must read its scope (it verifies Commits
 and builds Snapshots). Per-scope Authorities keep, for example, a
 development Authority out of production. A Root signature never implies the
-ability to decrypt.
+ability to decrypt, so Root signers cannot check this themselves: a normal
+Grant should name a device that is an active reader at its base, which
+continues by climbing the base's tree like any reader. A Grant to a device
+that cannot is useless, not unsafe: that device reports "cannot take over:
+not a reader of this scope" to the signers and issues nothing, and they
+appoint another (the app offers the scope's readers it knows). An emergency
+Grant has no such need: its Authority builds the first Anchor's tree from
+the approved membership.
 
 ## Data plane
 
