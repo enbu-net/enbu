@@ -32,6 +32,45 @@ func TestArtifactManagementPages(t *testing.T) {
 	}
 }
 
+func TestManagementPublishesPreciselyTheOrderedPageAddresses(t *testing.T) {
+	t.Parallel()
+	frame := bytes.Repeat([]byte{1}, artifact.MaxFrameBytes*2+7)
+	frame[artifact.MaxFrameBytes] = 2
+	frame[artifact.MaxFrameBytes*2] = 3
+	pages := []artifact.Digest{
+		sha512.Sum384(frame[:artifact.MaxFrameBytes]),
+		sha512.Sum384(frame[artifact.MaxFrameBytes : 2*artifact.MaxFrameBytes]),
+		sha512.Sum384(frame[2*artifact.MaxFrameBytes:]),
+	}
+	root, err := artifact.EncodeFrame(&pageTable{Size: len(frame), Pages: pages})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sha512.Sum384(root)
+	store := storagetest.NewMemory()
+	wrong := id
+	wrong[0] ^= 1
+	if err := publishManagement(t.Context(), store, storage.ArtifactControl, wrong, frame); !errors.Is(err, artifact.ErrInvalid) {
+		t.Fatalf("wrong root: %v", err)
+	}
+	if got, err := store.Discover(t.Context(), storage.ArtifactPage); err != nil || len(got) != 0 {
+		t.Fatalf("rejected root wrote pages: %v, %v", got, err)
+	}
+	if err := publishManagement(t.Context(), store, storage.ArtifactControl, id, frame); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.FetchHead(t.Context(), storage.ArtifactControl, address(id))
+	if err != nil || !bytes.Equal(got, root) {
+		t.Fatalf("root: %v", err)
+	}
+	for i, page := range pages {
+		got, err := store.FetchHead(t.Context(), storage.ArtifactPage, address(page))
+		if err != nil || !bytes.Equal(got, frame[i*artifact.MaxFrameBytes:min((i+1)*artifact.MaxFrameBytes, len(frame))]) {
+			t.Fatalf("page %d: %v", i, err)
+		}
+	}
+}
+
 func TestArtifactThousandReaders(t *testing.T) {
 	t.Parallel()
 	signer, err := signing.NewSoftwareSigner(make([]byte, signing.SoftwareSeedSize))

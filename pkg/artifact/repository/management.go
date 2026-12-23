@@ -31,30 +31,37 @@ func statementLimit(v any) int {
 }
 
 func statementRoot(frame []byte) []byte {
+	root, _ := statementPages(frame)
+	return root
+}
+
+// statementPages computes the exact ordered page addresses once. Publishing
+// uses these same addresses; each backend still validates its object bytes.
+func statementPages(frame []byte) ([]byte, []artifact.Digest) {
 	if len(frame) <= artifact.MaxFrameBytes {
-		return frame
+		return frame, nil
 	}
-	table := pageTable{Size: len(frame)}
+	table := pageTable{Size: len(frame), Pages: make([]artifact.Digest, 0, (len(frame)-1)/artifact.MaxFrameBytes+1)}
 	for page := range slices.Chunk(frame, artifact.MaxFrameBytes) {
 		table.Pages = append(table.Pages, sha512.Sum384(page))
 	}
 	raw, _ := artifact.EncodeFrame(&table) // bounded to 32 fixed-size entries
-	return raw
+	return raw, table.Pages
 }
 
 func publishManagement(ctx context.Context, s storage.Store, kind storage.Kind, id artifact.Digest, frame []byte) error {
 	if len(frame) > maxManagementBytes {
 		return artifact.ErrInvalid
 	}
-	root := statementRoot(frame)
+	root, pages := statementPages(frame)
 	if sha512.Sum384(root) != id {
 		return artifact.ErrInvalid
 	}
-	if len(frame) > artifact.MaxFrameBytes {
-		for page := range slices.Chunk(frame, artifact.MaxFrameBytes) {
-			if err := s.Publish(ctx, storage.Object{Kind: storage.ArtifactPage, Rev: storage.Sum(page), Head: page}); err != nil {
-				return err
-			}
+	for i, rev := range pages {
+		lo := i * artifact.MaxFrameBytes
+		hi := min(lo+artifact.MaxFrameBytes, len(frame))
+		if err := s.Publish(ctx, storage.Object{Kind: storage.ArtifactPage, Rev: address(rev), Head: frame[lo:hi]}); err != nil {
+			return err
 		}
 	}
 	return s.Publish(ctx, storage.Object{Kind: kind, Rev: address(id), Head: root})
