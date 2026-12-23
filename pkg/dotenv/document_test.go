@@ -102,7 +102,7 @@ func TestMergeKeepingOurs(t *testing.T) {
 func TestMergeMaxDisjointEditsPreservesEachAssignmentText(t *testing.T) {
 	t.Parallel()
 	var base, ours, theirs, expected strings.Builder
-	for i := 0; i < MaxEntries; i++ {
+	for i := range MaxEntries {
 		key := "K_" + strconv.Itoa(i)
 		plain := key + "=base\n"
 		base.WriteString(plain)
