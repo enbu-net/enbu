@@ -165,13 +165,13 @@ func readGrants(v ast.Value, ix rosterIndex) ([]Grant, error) {
 	default:
 		return nil, fmt.Errorf("%w: grants are not a set", ErrInvalidDecision)
 	}
-	grants := make([]Grant, 0, len(items))
-	for _, item := range items {
-		g, err := readGrant(item.Value, ix)
-		if err != nil {
+	// Decode into the final allocation. Passing the callback through
+	// Object.Iter makes a temporary Grant escape once per item.
+	grants := make([]Grant, len(items))
+	for i, item := range items {
+		if err := readGrant(item.Value, ix, &grants[i]); err != nil {
 			return nil, err
 		}
-		grants = append(grants, g)
 	}
 	return grants, nil
 }
@@ -180,8 +180,7 @@ func grantLimitError(count int) error {
 	return fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, count, maxGrants)
 }
 
-func readGrant(v ast.Value, ix rosterIndex) (Grant, error) {
-	var g Grant
+func readGrant(v ast.Value, ix rosterIndex, g *Grant) error {
 	err := readFields(v, func(key string, value ast.Value) error {
 		switch key {
 		case "device":
@@ -211,9 +210,9 @@ func readGrant(v ast.Value, ix rosterIndex) (Grant, error) {
 		return fmt.Errorf("unknown grant field %q", key)
 	})
 	if err != nil {
-		return Grant{}, fmt.Errorf("%w: grants: %w", ErrInvalidDecision, err)
+		return fmt.Errorf("%w: grants: %w", ErrInvalidDecision, err)
 	}
-	return g, nil
+	return nil
 }
 
 // readFields calls f for each field of an object whose keys are strings.
