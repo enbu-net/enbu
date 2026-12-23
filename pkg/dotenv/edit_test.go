@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -119,5 +120,26 @@ func TestApplyWithOriginsRetainsMixedLayoutAndRenameSwap(t *testing.T) {
 		if _, err := ApplyWithOrigins(current, keys, values, origins); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("invalid origin mapping accepted: %v", err)
 		}
+	}
+}
+
+func TestApplyMaxNewRowsKeepsRequestedOrder(t *testing.T) {
+	t.Parallel()
+	keys := make([]string, 0, MaxEntries)
+	values := make(map[string]string, MaxEntries)
+	var expected strings.Builder
+	expected.WriteString("# comment\r\n# tail\r\n")
+	for i := MaxEntries - 1; i >= 0; i-- {
+		key := "K_" + strconv.Itoa(i)
+		keys = append(keys, key)
+		values[key] = "色\nvalue"
+		expected.WriteString(key + "=\"色\\nvalue\"\r\n")
+	}
+	got, err := Apply([]byte("# comment\r\n# tail"), keys, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, []byte(expected.String())) {
+		t.Fatal("new rows changed order, escaping, or line ending")
 	}
 }
