@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -164,6 +165,25 @@ func fetchControlDraft(ctx context.Context, s storage.Store, id artifact.Digest)
 		return parseControl(frame, id)
 	}
 	return decodeControl(frame, id)
+}
+
+// fetchKeys is the only alternate address-verification path for Keys. A paged
+// frame from fetchManagement has its canonical ordered table, individual
+// page addresses and lengths checked before assembly (including cache hits).
+// Unpaged and caller-supplied frames keep verify's raw-frame address check.
+func (p *KeyPlan) fetchKeys(ctx context.Context, s storage.Store, id artifact.Digest, manager signing.PublicKey) (*keys, error) {
+	frame, err := fetchManagement(ctx, s, storage.ArtifactKeys, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(frame) <= artifact.MaxFrameBytes {
+		return p.verify(frame, id, manager)
+	}
+	var k keys
+	if err := verifyAddressedStatement(frame, manager, &k, maxManagementBytes); err != nil {
+		return nil, err
+	}
+	return p.validateKeys(&k, manager)
 }
 
 // VerifyStagedControl checks an unpublished management draft against the

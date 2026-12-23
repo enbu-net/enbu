@@ -91,18 +91,14 @@ func (w *Workspace) openHistoricalEpoch(ctx context.Context, store storage.Store
 	if err != nil {
 		return nil, err
 	}
-	wire, err := fetchManagement(ctx, store, storage.ArtifactKeys, keyID)
+	k, err := plan.fetchKeys(ctx, store, keyID, manager)
 	if err != nil {
 		return nil, err
 	}
 	if slices.ContainsFunc(plan.Readers, func(r Reader) bool { return r.Device == device }) {
-		return plan.Open(wire, keyID, manager, device, identity)
+		return k.open(keyID, device, identity)
 	}
-	epoch, err := plan.Describe(wire, keyID, manager)
-	if err != nil {
-		return nil, err
-	}
-	return w.openHistoryGrant(ctx, store, epoch, device, identity)
+	return w.openHistoryGrant(ctx, store, k.descriptor(keyID), device, identity)
 }
 
 func (w *Workspace) openHistoryGrant(ctx context.Context, store storage.Store, epoch *Epoch, device artifact.Digest, identity agefile.Identity) (*Epoch, error) {
