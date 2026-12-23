@@ -25,22 +25,25 @@ signed-record = [
 ; The signed message is "enbu.sig.v1" || kind || body, where kind is the
 ; first element of the statement, so a signature never moves between kinds.
 signature = [
-  signer: digest,                   ; SHA-384 of the encoded public key
+  signer: device-id,
   value: bstr,
 ]
 
 statement = root / grant / anchor / commit / resume-request
 
 ; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
+; It appears only inside a device-card.
 public-key = [
   suite: "enbu.sign.v1",
   key: bstr,
 ]
 
-; SHA-384 of a public-key's deterministic CBOR encoding. Records that only
-; name a key (and never verify with it) carry this instead of the key,
-; which is about 2.6 KB with ML-DSA-87.
-key-id = digest
+; The one identifier of a device, and of a Recovery Code key: SHA-384 of
+; its device-card's deterministic CBOR encoding (the card's object ID).
+; Every record that names a signer, an author, an Authority, a seat or a
+; seal recipient uses it; a verifier fetches the card by it (cached
+; forever) for the key and the recipient.
+device-id = digest
 
 ; age hybrid recipient: "age1pq1..." (ML-KEM-768 + X25519) or
 ; "age1tagpq1..." (ML-KEM-768 + P-256 hardware).
@@ -78,21 +81,21 @@ root = [
 ; registered under an older Root is held (directory-entry) and never added.
 ; Root update B (recovery null) is valid only when this list is empty.
 recovery-progress = [
-  old-key: digest,                  ; the Recovery Code key being replaced
+  old-key: device-id,                 ; the Recovery Code key being replaced
   scopes: [* id],                   ; scopes the old code reads not moved yet, sorted
 ]
 
+; The Root carries its signers' cards whole, so it verifies on its own.
 root-signer = device-signer / recovery-signer
 device-signer = [
-  key: public-key,
+  card: device-card,
   recovery: false,
 ]
-; A Recovery Code key also names its age recipient and the scopes whose
-; keysets must wrap to it (null: every scope).
+; A Recovery Code key also names the scopes whose tree root must be sealed
+; to it (null: every scope).
 recovery-signer = [
-  key: public-key,
+  card: device-card,
   recovery: true,
-  recipient: recipient,
   scopes: [* id] / null,
 ]
 
@@ -104,12 +107,10 @@ grant = [
   root: record-ref,
   previous: record-ref / null,      ; the Grant this term follows
   term: uint,                       ; greater than every term it follows
-  authority: public-key,
+  authority: device-id,
   base: record-ref / null,          ; null: emergency, membership re-approved
-  policy: digest / null,            ; emergency only: SHA-384 of the policy
-                                    ; payload the first Anchor must carry or,
-                                    ; when that Anchor has a keys-head, of the
-                                    ; roster commitment (below)
+  membership: digest / null,        ; emergency only: the roster commitment
+                                    ; (below) the first Anchor must carry
 ]
 
 ; seq starts at 0 in every term. The first Anchor of a term has
@@ -130,8 +131,6 @@ anchor = [
                                     ; (any term) whose coverage pack is kept; null
                                     ; means this Anchor itself (when nothing before
                                     ; is known), which no record-ref can name
-  keyset: pack-ref / null,          ; plaintext: writers and key wraps; in the Anchor's root
-  policy: pack-ref / null,          ; encrypted; in the Anchor's root
   snapshot: pack-ref,               ; encrypted; in its own Snapshot root
   snapshot-digest: digest,          ; HMAC-SHA-384 of the Snapshot's audit view
                                     ; (below), keyed from this Anchor's data key
@@ -143,24 +142,19 @@ anchor = [
   deletions: pack-ref / null,       ; encrypted; in its own root d-{scope}-{term}-{seq};
                                     ; unfinished deletion plan; run as
                                     ; soon as this Anchor is published
-  keys: keys-head / null,           ; keys.md: when present, keyset and policy are
-                                    ; null and the roster (rights) and key tree
-                                    ; replace them, Commit authors included;
-                                    ; when null, both flat packs are present
+  keys: keys-head,                  ; membership and key distribution (keys.md)
 ]
 
 ; The edit itself, its observed versions and its origin live in the
-; encrypted changes pack. Only the author's key and the Anchor are public.
+; encrypted changes pack. Only the author and the Anchor are public.
 commit = [
   kind: "enbu.commit",
   version: 1,
   workspace: id,
   scope: id,
   anchor: record-ref,
-  author: digest,                   ; SHA-384 of the signer's public key, a writer
-                                    ; in the Anchor's keyset; with keys (keys.md),
-                                    ; the device-card object ID of a writer in the
-                                    ; roster. origin.author follows the same rule
+  author: device-id,                ; the signer, an active device of a person
+                                    ; with "write" in the Anchor's roster
   changes: pack-ref,
 ]
 
@@ -170,7 +164,7 @@ pack = [
   workspace: id,
   scope: id,
   content: pack-kind,
-  payload: bstr,                    ; keyset and key-tree kinds: plaintext;
+  payload: bstr,                    ; key-tree kinds: plaintext;
                                     ; material: one chunk encrypted under its
                                     ; version's DEK; roster-page: AES-256-GCM
                                     ; under its page key (roster-ref.key);
@@ -178,7 +172,7 @@ pack = [
                                     ; included): age under the scope data key
 ]
 
-pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
+pack-kind = "snapshot" / "coverage" / "deletions" /
             "changes" / "material" / "history-index" / "history-page" /
             roster-kind / key-tree-kind
 
@@ -188,59 +182,6 @@ key-tree-kind = "seat-index" / "seat-page" / "tree-root" / "tree-node" /
                 "tree-leaf" / "path-index" / "path-page"
 
 ; ---- Pack payloads (after decryption) ----
-
-; The membership an Anchor carries. grant.policy is SHA-384 of this
-; payload's deterministic CBOR encoding (RFC 8949 section 4.2.1), before
-; encryption. Members are sorted by key and appear once. The Anchor's
-; keyset must agree with it: writers = keys of members with "write", in
-; the same order, and the current generation has exactly one wrap per
-; member with "read" (to that member's recipient) plus one per
-; recovery-signer of the keyset's Root (`keyset.root`) whose scopes include
-; this scope. While that Root's `recovery` names an old code key, the wrap
-; to that key is optional (a moved scope has dropped it); the wrap to every
-; other listed code key is required.
-; keyset.root is the newest Root the publisher knew: the Root the Anchor's
-; Grant names or a later one on the same chain (a carried Grant may name
-; an older Root than the code keys in force). A verifier fetches Roots up
-; to keyset.root if it is behind. Two checks apply:
-; - history: replaying Anchors on its path, a verifier checks each keyset
-;   against the Roots up to that keyset's own keyset.root (the wraps it
-;   required when published are valid history, even to a code key a later
-;   Root removed);
-; - activation: the keyset of the Anchor a device pins and uses must not
-;   wrap to a code key that any Root up to max(its Root pin, keyset.root)
-;   removed, so a removed code key is excluded monotonically and is never
-;   required again. A device never wraps new data to such a key.
-policy = [
-  members: [* member],
-]
-member = [
-  key: public-key,                  ; device signing key
-  recipient: recipient,
-  name: tstr,                       ; display name set by an admin
-  rights: [+ right],                ; sorted, unique; "write" only with "read"
-                                    ; (a writer always reads); a policy that breaks
-                                    ; this is invalid
-]
-right = "read" / "write" / "admin"
-
-; Plaintext: verifiers need writer keys and wraps before they can decrypt.
-; A new keyset record is written whenever writers or readers change; the
-; scope data key (which encrypts packs) changes, generation + 1, whenever
-; readers change, added or removed, so a new reader opens no older pack.
-; Blob DEKs inside the packs are reused for current values.
-keyset = [
-  generation: uint,
-  root: record-ref,                 ; the Root whose code keys this generation wraps to
-  writers: [* public-key],
-  wraps: [* key-wrap],
-]
-
-key-wrap = [
-  to: recipient,
-  generation: uint,
-  stanza: bstr,                     ; age-wrapped scope data key
-]
 
 version-id = [
   commit: digest,                   ; statement ID of the Commit
@@ -264,8 +205,7 @@ changes = [
 ; audit information only (it need not be stored).
 origin = [
   commit: record-ref,               ; the source Commit
-  author: digest,                   ; signer of the original edit (named like
-                                    ; commit.author)
+  author: device-id,                ; signer of the original edit
   reviewed: bool,                   ; true only when this Commit is signed by
                                     ; `author`: a person's choice, which may keep
                                     ; a creation whose Anchor is behind the horizon
@@ -330,15 +270,12 @@ snapshot = [* candidate]
 candidate = [
   version: version-id,
   value: artifact / null,
-  author: key-id / digest,          ; with keys (keys.md) a device-card object ID;
-                                    ; the signer, or origin.author when the
+  author: device-id,                ; the signer, or origin.author when the
                                     ; Authority certified the import's source at
                                     ; this cut (it is in this Anchor's handles);
-                                    ; display only, resolved through the Commit
-                                    ; or the membership records the device holds
-                                    ; (policies, or keys.md's roster and device
-                                    ; cards); an unknown key shows as a former
-                                    ; member
+                                    ; display only, named through the roster; a
+                                    ; device no roster page lists shows as a
+                                    ; former member
   previous: [version: version-id, value: artifact] / null,
                                     ; text and dotenv only: the version this candidate
                                     ; replaced, kept (with its material) while the
@@ -391,9 +328,9 @@ history-page = [
 ]
 
 ; An optional explicit grant is a sealed copy, not a storage record or a
-; keyset change. The recipient gets only the selected summary. The issuer
+; key change. The recipient gets only the selected summary. The issuer
 ; signs grant-body in the ordinary signature domain; age encrypts the
-; entire copy to its signed recipient. The copy stays outside normal sync.
+; entire copy to the target's card recipient. The copy stays outside normal sync.
 history-copy = [
   grant-body: bstr .cbor history-grant,
   approval: signature,             ; current Authority, also a prior page reader
@@ -405,15 +342,14 @@ history-grant = [
   workspace: id,
   scope: id,
   approval-anchor: record-ref,
-  target: digest,                   ; current reader's signing-key digest
-  target-recipient: recipient,      ; that reader's approved age recipient
+  target: device-id,                ; a current reader's device
   source-page: pack-ref,
   summary-digest: digest,           ; SHA-384 of exact plaintext summary CBOR
 ]
 
 history-group = [
   commit: digest,                   ; covered Commit statement (not handles)
-  author: digest,                   ; signer, or original author if certified
+  author: device-id,                ; signer, or original author if certified
   origin: [source: digest, reviewed: bool] / null,
   edit-count: uint,
   edits: [1*1024 history-edit] / null, ; null: whole group's detail omitted
@@ -437,8 +373,8 @@ deletions = [* digest]              ; exact object IDs still to delete
 ; newest of its succession) is active; handovers never change the entry.
 ; An entry whose first Grant no Root carried is held: no Grant of it is
 ; active, nobody writes into it, and no recovery gate counts it, until a
-; Root update after recovery carries a new Grant (with a new keyset for
-; the current code keys).
+; Root update after recovery carries a new Grant (whose first Anchor seals
+; the tree root to the current code keys).
 directory-entry = [
   scope: id,
   name: tstr,
@@ -457,15 +393,15 @@ recovery-kit = [
   storage: tstr,
 ]
 
-; ---- Key distribution at scale (keys.md, draft) ----
+; ---- Membership and key distribution (keys.md) ----
 ;
-; These records replace the flat policy and keyset packs where keys.md and
-; the payloads above disagree. An Anchor that uses them names, besides its
-; other fields, a keys-head. Only the roster (index and pages) is encrypted
-; under the scope data key; the tree, path index and seat index are
-; plaintext, because a device must reach its leaf before it holds that key.
+; Every Anchor names a keys-head. Only the roster (index and pages) is
+; encrypted under the scope data key; the tree, path index and seat index
+; are plaintext, because a device must reach its leaf before it holds that
+; key. Writers are the active devices of persons with "write" (a writer
+; always reads); readers are the persons with "read", one leaf each.
 
-; Roster commitment, for an emergency Grant's `policy` digest: SHA-384 of
+; Roster commitment, for an emergency Grant's `membership` digest: SHA-384 of
 ; the deterministic CBOR encoding (RFC 8949 section 4.2.1) of every
 ; person of the first Anchor's roster, in page order, as one array
 ; of decrypted payloads. Page keys and the index are left out, so the
@@ -473,12 +409,22 @@ recovery-kit = [
 ; compares before it accepts the Anchor.
 roster-commitment = [* person]
 
+; `root` is the newest Root the publisher knew: the Root the Anchor's
+; Grant names or a later one on the same chain (a carried Grant may name
+; an older Root than the code keys in force). A verifier fetches Roots up
+; to it if it is behind. `recovery` has one seal per recovery-signer of
+; that Root whose scopes include this scope; while that Root's `recovery`
+; names an old code key, the seal to that key is optional (a moved scope
+; has dropped it), every other one is required. Two checks apply:
+; - history: a keys-head on the device's verified chain stays valid
+;   history, even sealed to a code key a later Root removed;
+; - activation: the keys-head of the Anchor a device pins and uses must not
+;   seal to a code key that any Root up to max(its Root pin, `root`)
+;   removed, so a removed code key is excluded monotonically and is never
+;   required again. A device never seals new data to such a key.
 keys-head = [
-  root: record-ref,                 ; newest Root the publisher knew (as keyset.root)
-  recovery: [* recovery-seal],      ; current tree root sealed to each recovery-signer
-                                    ; of `root` whose scopes include this scope; same
-                                    ; required / optional / excluded code keys as the
-                                    ; flat keyset's wraps (policy, above)
+  root: record-ref,                 ; newest Root the publisher knew
+  recovery: [* recovery-seal],      ; current tree root sealed to the code keys
   roster: pack-ref,                 ; roster-index pack (encrypted)
   seats: pack-ref,                  ; seat-index pack (plaintext)
   tree: pack-ref,                   ; tree-root pack (plaintext)
@@ -488,19 +434,20 @@ keys-head = [
 ]
 
 recovery-seal = [
-  to: key-id,                       ; the recovery-signer's code key; the seal is
-                                    ; to its `recipient`
+  to: device-id,                    ; the recovery-signer; sealed to its card's
+                                    ; recipient
   enc: bstr,                        ; HPKE encapsulated key; info as for child-seal
                                     ; with level = 0 and index = 0
   ct: bstr,                         ; sealed tree root secret
 ]
 
-; The immutable public part of a device: what its enrollment carried.
-; Fetched by digest and cached forever.
+; The immutable public part of a device (or a Recovery Code key): what
+; its enrollment carried. Its object ID is the device-id. It names no
+; workspace, so the genesis Root can carry its signers' cards; a device's
+; keys are made for one workspace anyway.
 device-card = [
   kind: "enbu.device-card",
   version: 1,
-  workspace: id,
   key: public-key,
   recipient: recipient,
 ]
@@ -526,7 +473,7 @@ person = [
 ]
 
 roster-device = [
-  card: digest,                     ; device-card object ID
+  device: device-id,
   approval: bstr .size 16,          ; drawn at random at each (re)approval, so a
                                     ; device that pinned a revocation sees an
                                     ; explicit re-approval as a new value
@@ -543,7 +490,7 @@ tree-root = [
   generation: uint,                 ; equals the keys-head generation
   level: uint,                      ; tree depth
   seals: [* child-seal],            ; the root secret to each present child
-  made-by: digest,                  ; device that drew the root secret
+  made-by: device-id,               ; device that drew the root secret
 ]
 
 tree-node = [
@@ -552,7 +499,7 @@ tree-node = [
   index: uint,
   public: bstr,                     ; HPKE public key derived from the node secret
   seals: [* child-seal],            ; the node secret to each present child
-  made-by: digest,
+  made-by: device-id,
 ]
 
 child-seal = [
@@ -567,24 +514,24 @@ tree-leaf = [
   person: id,
   public: bstr,                     ; HPKE public key of the person seed
   wraps: [+ seed-wrap],             ; the person seed, age-wrapped per active device
-  made-by: digest,
+  made-by: device-id,
 ]
 
-seed-wrap = [card: digest, wrap: bstr]
+seed-wrap = [device: device-id, wrap: bstr]
 
 ; Where each device of the scope sits, so a device that holds no current
 ; data key (first sync, or back after a refresh) finds its leaf: it picks
-; the page whose fence is the greatest one not above its own card digest,
+; the page whose fence is the greatest one not above its own device-id,
 ; and finds itself there. Reveals nothing the tree leaves do not, except
-; which cards are suspended (keys.md, Threat model).
-seat-index = [* seat-ref]           ; ordered by first card, ascending
+; which devices are suspended (keys.md, Threat model).
+seat-index = [* seat-ref]           ; ordered by first device, ascending
 seat-ref = [
-  first: digest,                    ; lowest card digest on the page
+  first: device-id,                 ; lowest device-id on the page
   page: pack-ref,                   ; seat-page pack
 ]
-seat-page = [* seat]                ; at most 256 seats, sorted by card digest
+seat-page = [* seat]                ; at most 256 seats, sorted by device-id
 seat = [
-  card: digest,                     ; device-card object ID
+  device: device-id,
   leaf: uint / null,                ; its person's leaf; null while suspended
   pause: bstr .size 16 / null,      ; drawn at random by the Authority when
                                     ; it suspends the device (a reference to
@@ -614,7 +561,7 @@ resume-request = [
   version: 1,
   workspace: id,
   scope: id,
-  device: digest,
+  device: device-id,
   pause: bstr .size 16,             ; the seat's `pause`, as the device read
                                     ; it; approved only while the current
                                     ; seat still holds the same value

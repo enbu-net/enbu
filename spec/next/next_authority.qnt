@@ -7,7 +7,7 @@
 // position, and keys can be lost or stolen.
 //
 // Members are abstract principals 1..4, each with two separate rights in
-// an Anchor's policy: read (10 * p + 1) and write (10 * p + 2). A writer
+// an Anchor's membership: read (10 * p + 1) and write (10 * p + 2). A writer
 // must also read; revoking either right is tracked on its own. Keys 1..3 are the honest devices'
 // keys, 8 is a device key the thief owns, 9 and 7 are the old and the new
 // Recovery Code. A stolen key signs whatever the thief wants.
@@ -22,7 +22,7 @@ module next_authority {
     forged: bool,
   }
   type Grant = {
-    root: int, term: int, authority: int, base: int, policy: Set[int],
+    root: int, term: int, authority: int, base: int, membership: Set[int],
     signedBy: Set[int], recoveryOnly: bool,
   }
   type Anchor = { grant: int, seq: int, prev: int, members: Set[int] }
@@ -94,7 +94,7 @@ module next_authority {
   action init = s' = {
     roots: Map(0 -> { signers: Set(1, 2, RECOVERY), threshold: 1, prev: -1, recoveryOnly: false,
                       oldSigning: Set(), newSigning: Set(), grants: Set(), forged: false }),
-    grants: Map(0 -> { root: 0, term: 1, authority: 1, base: EMERGENCY, policy: MEMBERS,
+    grants: Map(0 -> { root: 0, term: 1, authority: 1, base: EMERGENCY, membership: MEMBERS,
                        signedBy: Set(1), recoveryOnly: false }),
     anchors: Map(0 -> { grant: 0, seq: 0, prev: EMERGENCY, members: MEMBERS }),
     seenGrants: DEVICES.mapBy(_ => Set(0)),
@@ -285,8 +285,8 @@ module next_authority {
   // the next term from the Grants they have seen, so two signers who have
   // not seen each other's Grant pick the same term. A normal Grant's base
   // must descend every device signer's pin; an emergency Grant carries
-  // the membership the Root approves again as its policy.
-  action grant(signing: Set[int], b: int, base: int, policy: Set[int]): bool = {
+  // the membership the Root approves again.
+  action grant(signing: Set[int], b: int, base: int, membership: Set[int]): bool = {
     val ds = signing.intersect(DEVICES)
     val viewers = ds.union(Set(b))
     val r = s.rootPin.get(b)
@@ -295,24 +295,24 @@ module next_authority {
       s.nextGrant < MAX_GRANT, honest(s, b),
       signing.forall(k => CODES.contains(k) or honest(s, k) and s.rootPin.get(k) == r),
       meets(s, r, signing), seenTerm(s, viewers) < MAX_TERM,
-      if (base == EMERGENCY) policy.contains(b)
+      if (base == EMERGENCY) membership.contains(b)
       else all {
-        s.anchors.keys().contains(base), policy == Set(),
+        s.anchors.keys().contains(base), membership == Set(),
         pinned == Set() or pinned.contains(base),
         pinned.forall(p => ancestors(s, base).contains(p)),
       },
       newGrant(viewers, { root: r, term: seenTerm(s, viewers) + 1, authority: b, base: base,
-                          policy: full(policy), signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
+                          membership: full(membership), signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
     }
   }
 
   // The thief signs a Grant with stolen keys alone: any Root those keys
   // meet, any term, any base, any Authority (often its own key 8).
-  action stolenGrant(signing: Set[int], r: int, t: int, b: int, base: int, policy: Set[int]): bool = all {
+  action stolenGrant(signing: Set[int], r: int, t: int, b: int, base: int, membership: Set[int]): bool = all {
     s.nextGrant < MAX_GRANT, s.roots.keys().contains(r),
     signing.subseteq(s.stolen), meets(s, r, signing),
     base == EMERGENCY or s.anchors.keys().contains(base),
-    newGrant(Set(), { root: r, term: t, authority: b, base: base, policy: full(policy),
+    newGrant(Set(), { root: r, term: t, authority: b, base: base, membership: full(membership),
                       signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
   }
 
@@ -327,7 +327,7 @@ module next_authority {
     st.anchors.keys().exists(x => anchor(st, x).grant == g and anchor(st, x).seq == 0)
 
   // The appointed Authority signs the first Anchor of its term: the base's
-  // membership (normal) or the policy the Root approved (emergency). The
+  // membership (normal) or the membership the Root approved (emergency). The
   // Grant's base is a lower bound: after the Grant is published the
   // Authority continues from the newest Anchor of that term it finds,
   // which descends from the base.
@@ -348,7 +348,7 @@ module next_authority {
       continues(s, x.base, prev),
       val emergency = x.base == EMERGENCY
       newAnchor(a, { grant: g, seq: 0, prev: prev,
-                     members: if (emergency) x.policy else anchor(s, prev).members }),
+                     members: if (emergency) x.membership else anchor(s, prev).members }),
     }
   }
 
@@ -432,10 +432,10 @@ module next_authority {
   }
 
   // The first Anchor of a term follows the Grant's base, and an emergency
-  // one shows exactly the policy the Root approved.
+  // one shows exactly the membership the Root approved.
   pure def startsRight(st: State, x: int): bool = {
     val g = grantOf(st, x)
-    continues(st, g.base, anchor(st, x).prev) and (g.base != EMERGENCY or anchor(st, x).members == g.policy)
+    continues(st, g.base, anchor(st, x).prev) and (g.base != EMERGENCY or anchor(st, x).members == g.membership)
   }
 
   // The Grants of the Anchors after the pin up to x (or all of x's
@@ -494,7 +494,7 @@ module next_authority {
 
   // Ghost oracle: the device moves its pin to x. Without a path, everyone
   // the pin listed and the new first Anchor does not is gone; only the
-  // emergency policy brings anyone back, never additions on the way; once
+  // emergency membership brings anyone back, never additions on the way; once
   // pinned, later additions count as usual.
   pure def oracleMove(st: State, d: int, x: int): Set[int] = {
     val p = st.pin.get(d)
@@ -504,7 +504,7 @@ module next_authority {
       val f = firstOf(st, x)
       val gr = grantOf(st, f)
       val dropped = g.union(anchor(st, p).members.exclude(anchor(st, f).members))
-      val held = if (gr.base == EMERGENCY) dropped.exclude(gr.policy) else dropped
+      val held = if (gr.base == EMERGENCY) dropped.exclude(gr.membership) else dropped
       oraclePath(st, held, held, f, chain(st, f, x))
     }
   }
@@ -513,7 +513,7 @@ module next_authority {
   // path from its pin every step counts. Without one (a jump to a term
   // whose base skips the pin, or an emergency term) everyone the pin
   // listed and the new term's first Anchor does not is revoked, and only
-  // the Root's emergency policy re-approves: the new term's own later
+  // the Root's emergency membership re-approves: the new term's own later
   // additions do not, since that Authority never saw the revocations.
   pure def nextRevoked(st: State, d: int, x: int): Set[int] = {
     val p = st.pin.get(d)
@@ -522,7 +522,7 @@ module next_authority {
       val f = firstOf(st, x)
       val g = grantOf(st, f)
       val rev0 = st.revoked.get(d).union(anchor(st, p).members.exclude(anchor(st, f).members))
-      val kept = if (g.base == EMERGENCY) rev0.exclude(g.policy) else rev0
+      val kept = if (g.base == EMERGENCY) rev0.exclude(g.membership) else rev0
       applyChain(st, kept, f, chain(st, f, x)).union(kept)
     }
   }
@@ -547,7 +547,7 @@ module next_authority {
   // Grant, or a base that skips what the device saw) is shown to a person.
   // The review decides whether to trust the new administration; it is not
   // a membership approval, so it never brings back a revoked member. An
-  // emergency policy is the Root's approval; later Anchors of the term
+  // emergency membership is the Root's approval; later Anchors of the term
   // apply as usual, so the new Authority can remove a member first.
   action review(d: int, x: int): bool = all {
     s.anchors.keys().contains(x), honest(s, d), visible(s, d, x), open(s, d, x),
@@ -621,16 +621,16 @@ module next_authority {
     nondet newSigning = Set(Set(1), Set(2), Set(RECOVERY), Set(NEW_RECOVERY), Set(THIEF)).oneOf()
     nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF), Set(RECOVERY, NEW_RECOVERY)).oneOf()
     nondet threshold = Set(1, 2).oneOf()
-    nondet policy = Set(Set(1, 2), Set(1, 2, 3), Set(2, 3), Set(2, 4)).oneOf()
+    nondet membership = Set(Set(1, 2), Set(1, 2, 3), Set(2, 3), Set(2, 4)).oneOf()
     nondet base = Set(EMERGENCY).union(s.anchors.keys()).oneOf()
     any {
       idle, updateRoot(d, signing, newSigning, signers, threshold), stolenRoot(signing, newSigning, r, signers),
       endAuthority(d, signing, newSigning, signers, threshold),
       acceptRoot(d, r), reviewRoot(d, r), detectRoot(d, r),
-      grant(signing, d, base, if (base == EMERGENCY) policy else Set()),
-      stolenGrant(signing, r, t, b, base, policy),
-      issueFirst(d, g), issueFirstFrom(d, g, x), issueRights(d, removed, added), stolenAnchor(g, x, full(policy)),
-      stolenAnchor(g, x, full(policy).exclude(Set(21))),
+      grant(signing, d, base, if (base == EMERGENCY) membership else Set()),
+      stolenGrant(signing, r, t, b, base, membership),
+      issueFirst(d, g), issueFirstFrom(d, g, x), issueRights(d, removed, added), stolenAnchor(g, x, full(membership)),
+      stolenAnchor(g, x, full(membership).exclude(Set(21))),
       saveBackup(d), restoreBackup(d), lose(d), steal(k),
       accept(d, x), review(d, x), fetch(d, g), detect(d, x), scan(d), detectFound(d, x, k2),
     }
@@ -639,13 +639,13 @@ module next_authority {
   // ---- Properties ----
 
   // Revoked rights never come back without explicit re-approval: an
-  // Authority's addition on a verified path, or a Root-approved emergency policy.
+  // Authority's addition on a verified path, or a Root-approved emergency membership.
   val revocation = DEVICES.forall(d => and {
     anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set(),
     // Checked against the ghost, not the protocol's own `revoked`.
     anchor(s, s.pin.get(d)).members.intersect(s.gone.get(d)) == Set(),
   })
-  // A device's current policy never lets anyone write who cannot read.
+  // A device's current membership never lets anyone write who cannot read.
   val writersRead = DEVICES.forall(d => wellRights(anchor(s, s.pin.get(d)).members))
 
   // A Recovery Code alone never takes a device over silently: every
@@ -767,7 +767,7 @@ module next_authority {
       .then(issue(3, Set(), Set(4))).then(review(2, 4)).fail()
 
   // Losing every device leaves the Recovery Code: it appoints a new
-  // Authority whose policy the Root approves; the device reviews it.
+  // Authority whose membership the Root approves; the device reviews it.
   run recoveryCodeTest =
     init.then(lose(1)).then(grant(Set(RECOVERY), 2, EMERGENCY, Set(1, 2)))
       .then(issueFirst(2, 1)).then(review(2, 1))

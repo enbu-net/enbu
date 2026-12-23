@@ -1,6 +1,6 @@
 // Replacing the Recovery Code across scopes (spec/next/README.md, Recovery
 // Code), repeated: each recovery moves from the current code to a new one.
-// Moving the Root to the new code and moving each scope's keyset to it are
+// Moving the Root to the new code and moving each scope's tree root seal to it are
 // separate steps; the process may stop at any point and resume from the
 // Root's `recovery` list, and scopes may be created meanwhile.
 //
@@ -15,7 +15,7 @@
 // becomes held too.
 //
 // Codes are 9, 10, 11, 12 in order. A scope is readable through a kit when
-// its keyset wraps to a code key that the person holds and that is still
+// its keys-head seals to a code key that the person holds and that is still
 // in the Root. The codes read only the scopes in `reads` (the Root entry's
 // `scopes`); a replacement keeps that set.
 module next_recovery {
@@ -129,7 +129,7 @@ module next_recovery {
 
   // Any later key rotation of an active scope (a reader added or removed)
   // wraps to the code keys of the newest Root the publisher knows
-  // (`keyset.root`), never to those of the Root a carried Grant names: a
+  // (the keys-head `root`), never to those of the Root a carried Grant names: a
   // removed code key is never wrapped to again.
   action rekey(sc: int): bool = all {
     s.scopes.contains(sc), not(s.progress.contains(sc)),
@@ -138,10 +138,10 @@ module next_recovery {
   }
 
   // An Authority offline since Root version `seen` comes back and rotates
-  // a scope's key from its old view. Verifiers refuse a keyset that wraps
+  // a scope's key from its old view. Verifiers refuse a keys-head that seals
   // to a code key their Root removed, so it lands only when that view's
   // codes are all still in the Root; otherwise the Authority must first
-  // catch up (fetch the newer Root, which `keyset.root` then names).
+  // catch up (fetch the newer Root, which the keys-head `root` then names).
   action staleRekey(sc: int, seen: int): bool = all {
     s.scopes.contains(sc), not(s.progress.contains(sc)), seen <= s.rootVer,
     val wraps = if (s.reads.contains(sc)) s.codesAt.get(seen) else Set()
@@ -292,7 +292,7 @@ module next_recovery {
       .expect(safety and s.recipients.get(1) == Set(10))
 
   // An Authority that last saw the Root before recovery comes back after
-  // Root update B: its keyset would wrap to the removed code, so verifiers
+  // Root update B: its keys-head would seal to the removed code, so verifiers
   // refuse it.
   run staleAuthorityRekeyRefusedTest =
     init.then(prepare).then(rootA(Set(1, 2, 3))).then(move(1)).then(move(2)).then(rootB).then(staleRekey(1, 0)).fail()

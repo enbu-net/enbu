@@ -51,7 +51,7 @@ backend's listing, n new Commits):
 | Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + max(1, ⌈I / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈I / P⌉) (S = 20, I ≤ P: 42) | O(S + I) | O(S + I) |
 | Sync with n new Commits | the above + n Commit fetches (a Commit root and its Changes pack each); no cross-Commit packing in the protocol | O(new data) | O(n) |
 | Push of one edit | 1 Commit root (manifest + its layers) | O(edit) | O(edit) |
-| Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then the seat and path indexes, its seat and path pages, its tree path in one batch, and the roster index and its roster page (keys.md, Catching up) | O(log k) records + O(log N) tree nodes + 3 indexes of ⌈N / 64⌉ entries; no intermediate roster or keyset | O(log k + log N) |
+| Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then the seat and path indexes, its seat and path pages, its tree path in one batch, and the roster index and its roster page (keys.md, Catching up) | O(log k) records + O(log N) tree nodes + 3 indexes of ⌈N / 64⌉ entries; no intermediate roster | O(log k + log N) |
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
 | Audit of a cut by a device that applied the same Commits | 1 Anchor and 1 coverage pack; the Snapshot pack is not fetched (`snapshot-digest`) | O(Commits since the last cut) | O(current state), recomputed locally |
@@ -59,7 +59,7 @@ backend's listing, n new Commits):
 | Pruning | O(deletion plan) deletes, resumable, rate-limited (GHCR ≥ 1 s apart) | — | O(plan) |
 | Open after restart | 0 HTTP; verification results come from the cache | 0 | O(current state) |
 
-Snapshot size: a candidate names its author by `key-id` (48 bytes), not
+Snapshot size: a candidate names its author by device ID (48 bytes), not
 by the 2.6 KB ML-DSA-87 public key. For a small value (inline material, or
 one chunk) a candidate is then a few hundred bytes: about 0.3 to 0.5 MB
 for 1,000 live artifacts, `previous` included. That is the fixed overhead
@@ -90,11 +90,10 @@ test checks the split on GHCR; other backends list by prefix.
 
 ## Membership and dormancy at scale (keys.md)
 
-The flat policy and keyset packs that this file assumed are rewritten in
-full at every membership change: about 27 MB per scope at 3,000 devices,
-kept forever. A returning device that checked every keyset would download
-all of them. keys.md replaces them with roster pages and a 4-ary key tree.
-Targets per membership change and per scope, with three devices per person
+A flat member list and keyset per Anchor would be rewritten in full at
+every membership change (about 27 MB per scope at 3,000 devices, kept
+forever), and a returning device would download all of them; the next
+protocol has only keys.md's roster pages and 4-ary key tree. Targets per membership change and per scope, with three devices per person
 (roster page ≈ 15 KB, seat page ≈ 13 KB, seal ≈ 1.1 KB, device wrap ≈ 1.9 KB):
 
 | People N | Tree depth | Authority writes per add or remove | The 3 indexes in it | A member's download per change | Device back after k changes |
@@ -151,8 +150,8 @@ failing test rather than a silent assumption.
 
 A signed per-workspace index of the newest control names could replace
 the 2S probes later, as a hint only (never proof of freshness or
-completeness); it is not part of this draft. keys.md's head hints only
-set where probing starts and replace no probe. Batching several Commits into
+completeness); it is not part of this draft, and neither are head hints:
+probing by name is the only way to find the newest record. Batching several Commits into
 one fetch (a sync pack) is likewise left until measurements show the n
 Commit fetches matter.
 
@@ -169,7 +168,8 @@ Further conditions:
   of cumulative edits.
 - Storage size after pruning is O(current state + Commits since the
   horizon + unhandled late Commits + A), where A counts administrative
-  Anchors (each keeps its small Anchor record, keyset and policy packs;
+  Anchors (each keeps its small Anchor record and the roster and tree packs it
+  introduced;
   README.md, Retention).
 - An interrupted cut, prune, recovery or migration resumes from durable
   state without redoing finished requests.

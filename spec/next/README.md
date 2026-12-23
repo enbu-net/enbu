@@ -13,7 +13,7 @@ Compatibility with it is out of scope.
 | [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes, three times in a row: interruption at any step, scopes created meanwhile or missed, the old kit's destruction gate |
 | [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, Coverage and plan roots apart from the Anchor, carry roots, an old Authority still deleting, a stale handover base, emergency terms |
 | [next_history.qnt](next_history.qnt) | `previous` across reader additions: a new reader never decrypts a value replaced before it joined, late Commits included |
-| [keys.md](keys.md) | Membership and key distribution at scale: person keys, roster pages, a 4-ary key tree (rLKH over `crypto/hpke`), taint, suspension by an admin and resume, skip links; replaces the flat `policy` and `keyset` packs where they disagree |
+| [keys.md](keys.md) | Membership and key distribution, the only one: device identity, person keys, roster pages, a 4-ary key tree (rLKH over `crypto/hpke`), taint, suspension by an admin and resume, catching up |
 | [next_keys.qnt](next_keys.qnt) | The key tree symbolically: who can open which secret from every wrap ever published; removal, suspension, resume, a distrusted Authority device, a device asleep for many generations and catching up by `approval`; eight broken variants that `safety` must catch |
 | [next_display_history.qnt](next_display_history.qnt) | Display history across cuts: bounded history pages, historical audience keys, explicit shares, independent retention and a retry frontier (abstract model) |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
@@ -54,7 +54,8 @@ The current repository keeps growing with total history:
 | Ordinary edits | Immutable Commits, MV-Register inside the current Anchor |
 | History | Snapshot plus the Commits since it; exact Coverage; no cumulative receipts |
 | Transfer | CBOR packs (restic-style aggregation) |
-| Encryption | age, per-version data keys (envelope), keyset per scope |
+| Encryption | age, per-version data keys (envelope), a key tree per scope (keys.md) |
+| Identity | One identifier for every device and Recovery Code key: the device ID, SHA-384 of its device card |
 | Late edits | Auto-import with one Origin link; every reader accepts Commits by one rule; the Authority certifies completion at a cut |
 | Local state | Encrypted CBOR in generation directories behind a `CURRENT` pointer |
 | Storage | Storage contract; GHCR first |
@@ -68,7 +69,7 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
 | --- | --- | --- |
 | Root | k Root signers of the previous Root and k of the new one | Root signers, the Recovery Code, active Grants or scope registrations change |
 | Grant | k Root signers | An Authority is appointed |
-| Anchor | The scope Authority | Readers, writers, policy, keys or a cut change |
+| Anchor | The scope Authority | Readers, writers, keys or a cut change |
 | Commit | A writer | An edit is published |
 | Pack | Nobody (content-addressed, referenced by a signed record) | Data is stored |
 
@@ -81,8 +82,12 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
 - The workspace ID is the first 16 bytes of the genesis Root's statement
   ID; the genesis Root itself has no workspace field. `enbu.toml` keeps the
   genesis reference, as today.
-- Packs are age-encrypted except `keyset` (writer keys and key wraps, which
-  verifiers need first).
+- Packs are age-encrypted except the key tree, seat and path packs, which
+  a device needs before it holds the data key (keys.md).
+- Every device, and every Recovery Code key, is named by one identifier,
+  its device ID: SHA-384 of its device card (signing key and age
+  recipient). Signatures, authors, the Grant's Authority, Root signers,
+  seats and seals all use it; a verifier fetches the card by it.
 
 ## Trust plane
 
@@ -90,7 +95,7 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
 Root (k of n device keys, optional Recovery Code)
  └─ Grant (scope, term, authority, base Anchor or emergency)
       └─ Anchor seq 0 → seq 1 → … (signed by that term's Authority)
-           └─ Commits (signed by writers named in the Anchor's keyset)
+           └─ Commits (signed by writers in the Anchor's roster)
 ```
 
 Roles (one device may hold several):
@@ -99,8 +104,8 @@ Roles (one device may hold several):
 | --- | --- | --- |
 | Root signer ("admin" in the UI) | a key in the Root, k of them together | update the Root (signers, threshold, Recovery Code, which Grants stay active), appoint or end a scope's Authority with a Grant, register and approve scopes |
 | Authority | the device a scope's active Grant names | sign that scope's Anchors: cuts, writers and readers of the scope, deletion plans |
-| Writer | a write right in the scope's current policy | sign Commits under that scope's Anchors; a writer always also reads |
-| Reader | a read right in the scope's current policy | receive the scope's data key |
+| Writer | a write right in the scope's current roster | sign Commits under that scope's Anchors; a writer always also reads |
+| Reader | a read right in the scope's current roster | receive the scope's data key |
 
 Read and write rights are revoked separately: losing the write right
 keeps the person reading, losing the read right takes the write right with
@@ -160,7 +165,8 @@ publishing the Grant.
 
 A device accepts a new Anchor automatically only when one of these holds:
 
-1. Same Grant, `seq = pin.seq + 1`, `previous = pin`.
+1. Same Grant, a higher seq, and the Anchor reaches the pin through its
+   `previous` and skip links (keys.md, Catching up).
 2. A Grant with a higher term, `seq = 0`, valid under the pinned Root,
    signed by at least one device key, and either
    - normal handover: the Grant's base descends from the pin, and the
@@ -169,8 +175,8 @@ A device accepts a new Anchor automatically only when one of these holds:
      Root signs; the old Authority may cut again before the new one
      starts. The new Authority continues from the newest Anchor of the old
      term it finds and inherits that Anchor's deletion plan. Or
-   - emergency: no base, and the first Anchor carries exactly the policy
-     whose digest the Grant names (`grant.policy`). The Root signers
+   - emergency: no base, and the first Anchor carries exactly the
+     membership whose digest the Grant names (`grant.membership`). The Root signers
      approve that membership; the Authority cannot add to it.
 
 Every Grant between the pin and the new Anchor counts, not only the last
@@ -181,8 +187,8 @@ Recovery Code alone, or a base that skips the pin) is shown to a person. That re
 whether to trust the new administration; it is not a membership
 approval and never brings back a revoked member: the device takes the new
 term only once its current Anchor lists nobody the device saw revoked
-(the new Authority removes them first, or an emergency policy approved by
-the Root re-admits them). The recovering device takes a Recovery-only
+(the new Authority removes them first, or an emergency membership approved
+by the Root re-admits them). The recovering device takes a Recovery-only
 Grant because its owner just typed the code; a device that still works
 asks its owner first ("the Recovery Code appointed a new manager:
 approve?"). An owner who refuses answers with a normal handover of a
@@ -209,20 +215,23 @@ devices that still work come within one of the threshold. Losing every
 admin device is the only way left to have no admin, and that is what the
 Recovery Code is for. `next_authority.qnt` checks it as `adminsRemain`.
 
-When a device moves its pin along a path of Anchors (same term, or a
-normal handover whose base descends the pin), it applies every Anchor on
-the path in order: a member missing from one Anchor is revoked, and a
-member an Anchor adds back is re-approved by that Authority's signature.
-When there is no such path (a review, an emergency term), everyone the
-pin listed and the new first Anchor does not is revoked, and only the
-Root's emergency policy re-approves: additions by the new term's
-Authority on the way do not, because it never saw those revocations.
-Once the device pins the new term, later additions on paths from that pin
-count as usual.
+A device moves its pin in one way, however far behind it is (keys.md,
+Catching up): it verifies the newest Anchor, reaches its pin through skip
+links within a term and the Grant chain across terms, and reads only the
+current roster. It never replays intermediate rosters. A device it saw
+revoked counts as re-approved only when the current roster lists it active
+with an `approval` value other than its baseline, because every
+(re)approval draws a new value. The baseline is the pinned value when
+every Grant crossed has a base descending from the pin (a verified path,
+so those Authorities' additions count); otherwise it is the value in the
+first Anchor of the first Grant without one, because that term's
+Authority never saw the revocations and its additions on the way
+re-approve nobody. An emergency first Anchor is the Root-approved
+membership itself.
 
 Revocation guarantee: a right a device saw revoked returns only through
 an Authority's explicit addition on a verified path or a Root-approved
-emergency policy. `next_authority.qnt` checks it as `revocation`. It also
+emergency membership. `next_authority.qnt` checks it as `revocation`. It also
 checks `recoveryVisible` (every Recovery-only Root update on a device's
 Root chain and every Recovery-only Grant on its pinned Anchor chain were
 reviewed there) and
@@ -275,16 +284,16 @@ any conflict.
 The Authority builds the next Anchor from its own view: `snapshot` is its
 live set, `coverage` the exact statement IDs of the Commits it applied.
 No receipts carry over. A bounded history list is separate and does not
-participate in acceptance or pruning. A keyset record (writer keys and wraps) and the
-scope data key are different things: the record changes whenever writers
-or readers change, the data key (`generation`) whenever readers change.
+participate in acceptance or pruning. The roster and the scope data key
+are different things: the roster changes whenever writers or readers
+change, the data key (the tree `generation`) whenever readers change.
 The data key encrypts packs (Changes, Snapshot, Coverage); a blob is
 encrypted under its own per-version DEK, which travels inside those packs.
 A new reader gets only the new data key, so it reads the new Snapshot
 (and the DEKs of the current values in it) but no older pack: history
 before it joined stays closed without re-encrypting any blob.
 
-| Operation | New Anchor | New keyset record | New data key (packs) | Blob DEKs |
+| Operation | New Anchor | Roster page written | New data key (packs) | Blob DEKs |
 | --- | --- | --- | --- | --- |
 | Push | no | no | no | new DEK for new material |
 | Cut (history cleanup) | yes | no | no | kept |
@@ -466,7 +475,7 @@ Authority attests that the copy matches the source, since a new reader
 cannot decrypt the source to verify that itself. Deliver this copy
 separately to the selected reader; do not place it in the ordinary
 Snapshot index. Granting one page neither grants any other page nor
-enters old scope/DEK material in the keyset. A copy already delivered
+enters old scope or DEK material in the key tree. A copy already delivered
 cannot subsequently be recalled.
 
 A delete entry can survive removal of the live tombstone. The list
@@ -776,7 +785,7 @@ type Store interface {
 
   | Repository | Holds | Listed |
   | --- | --- | --- |
-  | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (keyset and policy, or keys.md's roster, seat, tree and path packs and the device cards); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
+  | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (roster, seat, tree and path packs and the device cards); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
   | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value) | yes, the Inbox |
 
   A pack-ref in an Anchor to its Snapshot, history-index or history-page
@@ -785,8 +794,7 @@ type Store interface {
   history index and every page they reference.
 
   An Anchor's own root holds only what is kept as long as the Anchor:
-  its keyset and policy packs, or with keys.md the roster, seat, tree and
-  path packs and device cards it introduced; unchanged ones are shared by
+  the roster, seat, tree and path packs and device cards it introduced; unchanged ones are shared by
   digest with earlier Anchors' roots, which are never deleted. Its Coverage and deletion plan are kept
   for a shorter time, so each sits in a root of its own, tagged
   `c-{scope}-{term}-{seq}` and `d-{scope}-{term}-{seq}` after the Anchor
@@ -888,11 +896,11 @@ Naming rules (correctness, not only speed):
   that exists is therefore a storage fault, not history: the device
   reports it, stops deleting, and keeps verifying by `previous` digests,
   which name records by object ID and need no name.
-- Names find records; `previous` links prove them. A device fetching the
-  newest Root, Grant or Anchor by name (or through a head hint) follows
-  `previous` back to its pin before trusting it. A stale hint only makes
-  the probe start lower; a hint ahead of storage is a record the device
-  fetches by digest like any other, or a fault.
+- Names find records; links prove them. A device fetching the newest
+  Root, Grant or Anchor by name follows its links (`previous`, skip links,
+  the Grant chain) back to its pin before trusting it. There are no head
+  hints or mutable head tags: probing by name is the only way to find the
+  newest record.
 - A missing name never proves that no newer record exists; it means
   "nothing newer found yet". No rule depends on it.
 
@@ -934,17 +942,13 @@ so administration halts for everyone. Since no plan deletes a manifest from
 `{name}-control` that it did not compute (Storage contract), the evidence
 stays. On S3 and the fixture every record under a name is listed by the
 ordinary probe, so any device that probes a name sees both. On S3 a name is a prefix and every record
-under it is listed. A mutable head tag stays a hint only. A new device
+under it is listed. A new device
 starts from the genesis reference in `enbu.toml` (or the Recovery Kit),
 walks the Root chain, reads the directory, and for each scope verifies the
 current Grant and the newest Anchor; it needs no Anchor before the newest
-because it has no earlier pin to protect. A device behind its pin fetches
-the missing Anchors of its term (one request each, in parallel once the
-end is found) because revocations apply in order; this is proportional to
-administrative changes, not to edits. With keys.md's roster and key tree it
-follows skip links instead and never replays intermediate rosters: a
-device it saw revoked counts as re-approved only through a new `approval`
-value (keys.md, Catching up after a long sleep).
+because it has no earlier pin to protect. A device behind its pin
+catches up the one way described under Trust plane: skip links back to
+its pin, O(log k) records for k missed Anchors, and the current roster.
 
 Retention. Administrative history is small and stays, so authorization
 history remains verifiable; only data-plane objects whose size follows
@@ -954,10 +958,8 @@ edits are deleted:
 | --- | --- | --- |
 | Root records | forever | trust chain from genesis |
 | Grant records | forever | which Authority was valid when, and its base |
-| Anchor records | forever (about 1 KB each, found by name, never listed) | the `previous` chain a device replays from its pin |
-| Keyset packs (plaintext) | forever, deduplicated by digest | who could write and read under each Anchor |
-| Policy packs | forever, deduplicated by digest (new only on an administrative change) | why each Anchor's writers and readers were allowed |
-| keys.md roster, seat, tree and path packs, device cards | forever, shared by digest (new only for the pages and nodes a change touches: about 60 KB per membership change at 1,000 people) | the same, at O(log N) per change |
+| Anchor records | forever (about 1 KB each, found by name, never listed) | the chain a device follows to its pin |
+| Roster, seat, tree and path packs, device cards | forever, shared by digest (new only for the pages and nodes a change touches: about 60 KB per membership change at 1,000 people) | who could write and read under each Anchor |
 | Coverage packs (`covered`, `handles`) and their roots | back to the horizon | status of late Commits; finite because no Anchor root references them |
 | Snapshot packs and their roots | the current one and the previous one (audit) | current state |
 | History index and pages | while held by a retained Snapshot root, within the bounded window | display only; no separate root or listing |
@@ -968,14 +970,14 @@ edits are deleted:
 Storage therefore grows with administrative changes (O(A) small records,
 A = administrative Anchors) and stays independent of edit history.
 
-Starting point. Every device verifies forward from its own pin, and every
-record it needs for that is kept. A device that cannot or need not replay
-history (a new device, or one whose old data keys are gone) starts from the
-newest Anchor that the trusted Root chain and that scope's current Grant
-authenticate. It then has no Snapshot to audit the first cut against,
-knows nothing about Commits behind that Anchor's horizon (unknown status:
-review only), and, when it had a pin before, still refuses anyone it saw
-revoked and asks a person to confirm the membership.
+Starting point. Every device catches up the same way, from its own pin,
+and every record it needs for that is kept. A new device is the case with
+no pin: it starts from the newest Anchor that the trusted Root chain and
+that scope's current Grant authenticate, with nothing to reach back to and
+nobody it saw revoked. It then has no Snapshot to audit the first cut
+against and knows nothing about Commits behind that Anchor's horizon
+(unknown status: review only). Old data keys are never needed: the
+current tree alone gives the current data key (keys.md).
 
 Local caches are split by what a cached answer depends on, so none needs
 a time-based expiry and none outlives a trust change:
@@ -1017,25 +1019,23 @@ stores it; the person keeps it on paper or in their own password manager.
     FIPS 204), not on library internals. The spec will carry test vectors.
     Checked: `hpke.MLKEM768X25519().NewPrivateKey(seed)` is deterministic
     for a 32-byte seed.
-- The recovery key is one Root signer and, per scope by choice, one keyset
-  recipient. Its Root entry carries its age recipient and the scopes it
-  reads (all by default), so a verifier checks every keyset against the
-  Root alone. Personal default: Root 1-of-2 (device + Recovery Code).
+- The recovery key is one Root signer and, per scope by choice, one
+  recipient of the tree root (keys.md, Recovery Codes). Its Root entry
+  carries its device card and the scopes it reads (all by default), so a
+  verifier checks every keys-head against the Root alone. Personal default: Root 1-of-2 (device + Recovery Code).
   Organizations: it counts as one of k and reads only the scopes chosen.
   A replacement code keeps the scope set of the code it replaces:
   migration, the Root B gate and completion cover only those scopes, and
-  a scope no code reads never wraps to one.
-- Once a Root update removes a code key, no later keyset wraps to it.
-  Each keyset generation names the Root whose code keys it wraps to
-  (`keyset.root`: the newest Root its publisher knew, the Grant's Root or
-  a later one), and the required code wraps come from that Root, not from
-  the Root a carried Grant names. Two checks are kept apart. History:
-  replaying the Anchors on its path, a device checks each keyset against
-  the Roots up to that keyset's own `keyset.root`, so a wrap an older
-  Anchor required when it was published stays valid history even after a
-  later Root removed that code. Activation: the keyset of the Anchor a
-  device pins and uses must not wrap to a code key that a Root up to its
-  Root pin (or up to `keyset.root`, fetched first if newer) removed.
+  a scope no code reads never seals to one.
+- Once a Root update removes a code key, no later keys-head seals to it.
+  Each keys-head names the Root whose code keys it seals to (`root`: the
+  newest Root its publisher knew, the Grant's Root or a later one), and
+  the required code seals come from that Root, not from the Root a
+  carried Grant names. Two checks are kept apart. History: a keys-head
+  on the device's verified chain stays valid history even after a later
+  Root removed a code it sealed to. Activation: the keys-head of the
+  Anchor a device pins and uses must not seal to a code key that a Root up
+  to its Root pin (or up to `root`, fetched first if newer) removed.
   Removed code keys are excluded monotonically, like revoked members, and
   a carried Grant never makes one required again.
 - Derived keys live only inside `pkg/secretmem`; Go and library copies are
@@ -1058,23 +1058,23 @@ valid until both are done:
    fetched yet) is not carried, so from here on it is held like a stale
    registration: its Grant is historical, nobody writes into it, and it
    waits for approval after recovery.
-3. Per scope: emergency Grant (its policy is the membership the Root
-   approves), first Anchor carrying that policy, and a new keyset with a
-   new data key (generation + 1) wrapped to the new device and the new
-   code key, and to neither the lost device nor the old code key, so the
+3. Per scope: emergency Grant (its membership digest is the membership
+   the Root approves), first Anchor carrying that membership, and a full
+   tree refresh: a new data key (generation + 1) reached by the new
+   device and sealed to the new code key, and to neither the lost device nor the old code key, so the
    scope's later data is closed to them from this step on. Each finished
    scope is dropped from `recovery` with the next Root update, or tracked
    locally and dropped in one update at the end.
 4. Root update B certifies that the target set moved: it is valid only
    when `recovery.scopes` is empty and every active scope the codes read
    (the target set plus scopes registered under Root A or later, which
-   start with the new keys only) has a current data key wrapped to the
+   start with the new keys only) has a current tree root sealed to the
    new code key and not to the old one. The old code key leaves the Root
    and `recovery` becomes null. Scopes the codes do not read and held
    scopes are not part of the gate. Only then does the UI say "recovery
    complete".
 5. Destroying the old kit is a separate gate: every held scope whose
-   current data key still wraps to the old code is first approved under
+   current tree root is still sealed to the old code is first approved under
    the current codes (new data key) or explicitly given up by the person
    ("only on the devices that hold it"). Until then the UI keeps asking
    to keep the old kit.
@@ -1090,11 +1090,11 @@ was signed under the then current Root, or a later Root carried it. From
 then on the scope is active exactly when its current Grant (the newest in
 its Grant succession) is active; a handover changes the current Grant and
 never touches the entry. A device that had not seen Root update A (or B)
-registers under an older Root, possibly wrapping to the old code; no Root
+registers under an older Root, possibly sealing to the old code; no Root
 carried that first Grant, so the registration is held: no Grant of the
 scope is active, nobody writes into it, and no gate counts it. After recovery a
-Root update approves it with a new Grant and a new keyset for the current
-code keys; the device that made it is told "waiting for approval". New
+Root update approves it with a new Grant whose first Anchor seals the
+tree root to the current code keys; the device that made it is told "waiting for approval". New
 registrations and approvals wait while a recovery is in progress (a
 registration made then is held until after Root update B); edits in
 active scopes continue. The Directory scope only names and displays
@@ -1110,7 +1110,7 @@ Recovery scenarios and where they are checked:
 | A scope in use that Root update A did not carry | held; the old kit stays until it is approved or given up | `next_recovery` (`missedScope*`, probe `neverMissed`) |
 | Registration from a device behind the Root | held, approved after recovery | `next_recovery` (`staleCreationHeldTest`) |
 | The recovering device changes midway | the next device resumes from the Root's `recovery` list and the kits; every step reads only that | `next_recovery` (state is the Root and storage, no device-local step) |
-| An Authority with an old Root view comes back | its keyset wraps to a removed code and is refused; it catches up first | `next_recovery` (`staleRekey`) |
+| An Authority with an old Root view comes back | its keys-head seals to a removed code and is refused; it catches up first | `next_recovery` (`staleRekey`) |
 | A Root fork during recovery | devices halt Root updates until a person picks a side | `next_authority` (`detectRoot`, Root forks) |
 | A Root update that ends a scope's Authority | the Grant turns historical; a new Grant under the current Root takes over; the ended Authority's own deletions stay safe | `next_authority` (`endAuthority`), `next_gc` (stale branch) |
 
@@ -1176,9 +1176,9 @@ availability because the Authority is not always online.
 
 | Attacker | Can | Cannot |
 | --- | --- | --- |
-| Storage reader (incl. removed members with GitHub access) | See sizes, counts, timing, keyset recipients | Read content, names or policy |
-| Storage writer | Delete or hide objects (denial of service), roll back hint tags | Forge records; make a device accept an older Anchor than its pin |
-| Removed member | Keep what they already read (the app lists those values to change); sign late Commits under old Anchors | Have them imported; read data under later keysets, or values re-encrypted at their removal even with DEKs they kept |
+| Storage reader (incl. removed members with GitHub access) | See sizes, counts, timing, which devices read a scope (the plaintext tree and seats) | Read content, names or rights |
+| Storage writer | Delete or hide objects (denial of service) | Forge records; make a device accept an older Anchor than its pin |
+| Removed member | Keep what they already read (the app lists those values to change); sign late Commits under old Anchors | Have them imported; read data under later data keys, or values re-encrypted at their removal even with DEKs they kept |
 | Stolen Authority device | Sign Anchors, prune its scope until replaced | Appoint Authorities; act after a new term reaches devices |
 | Recovery Code thief | Read the scopes the code was granted; appoint an Authority that devices without a working owner (or a new device) accept | Take over a device that still works: it asks for review, and its owner can answer with a higher term |
 | Restored backup | Make the Authority equivocate | Go unnoticed by devices that see both records |
@@ -1203,15 +1203,15 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end, an overwritten record found only by a package-version scan (tags by term and seq, so concurrent Grants' Anchors share one), a fork reported by a device on neither side, the Authority's scan before it signs (two Anchors at a position or two Grants of the term stop it), never zero admins (device keys alone meet every Root's threshold, refused on every device, a thief's Root included) | 47 tests; 20000 random traces of 20 steps; 11 reachability probes reached |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency membership, thief with stolen device or Recovery Code keys, revocation, equivocation and its end, an overwritten record found only by a package-version scan (tags by term and seq, so concurrent Grants' Anchors share one), a fork reported by a device on neither side, the Authority's scan before it signs (two Anchors at a position or two Grants of the term stop it), never zero admins (device keys alone meet every Root's threshold, refused on every device, a thief's Root included) | 47 tests; 20000 random traces of 20 steps; 11 reachability probes reached |
 | Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import only by the signer or the Authority, a writer removed and added back (no auto-import of its older edits), completion certified by the Authority, reviewed recovery (same or changed values), exact pruning, convergence | 36 tests; 20000 traces of 20 steps; 5 probes reached by simulation and 2 rare ones (`noDistinctImports`, `noSourceGoneFirst`) by a fixed example |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting from a stale branch after a handover it has not seen, a handover from an older Anchor than the newest, emergency terms, equivocation; plans run without any probe; Coverage and plan roots apart from the Anchor, the horizon moving, carry roots across a handover, a base whose plan root is gone, old-term roots reclaimed after the old Authority stops, repeated handovers | 22 tests; 50000 traces of 20 steps; 9 probes reached (including an actual equivocation, which `retained` no longer exempts; `coverageKept` does, see Model limits); a handover without a carry root is caught |
 | Quint `next_history` | `previous` across reader additions, edits at and after the join, late Commits from before it | 4 tests; 20000 traces of 20 steps; 2 probes reached; clearing `previous` only at the joining Anchor is caught |
-| Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
+| Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keys-head sealing to a removed code is caught |
 | Quint `next_keys` | Key tree (rLKH): person keys, removal, suspension by an admin (several devices in one Anchor), resume, a distrusted Authority device and the taint rule, a device asleep for three or more generations reaching the root from the current tree alone, no earlier root for a later device (new person or new device of a person) and none from while a device was suspended, a device that slept catching up by `approval` values (across a reviewed handover too) with the same answer as replaying every Anchor | 11 tests; 20000 traces of 20 steps; 5 probes reached; dropping the taint rule, keeping the root, an MLS-style join shortcut, wrapping a node to its own previous secret, keeping the person key on device removal, handing an added or resumed device the current person key, comparing approvals with the pin across a reviewed handover, or keeping the approval on resume is caught (each by the invariant it breaks) |
 | Quint `next_display_history` | Abstract bounded summaries, body pruning independence, pre-join disclosure prevention, per-reader explicit shares, safe progress past fully resolved inputs | Included in local examples and safety simulation; not a model of cryptography, byte sizes, or backend availability |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
-| Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
+| Tamarin | Root threshold, Grant authenticity, handover, key tree and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
 
 `task spec/next` runs the seven models' safety simulations, checks
@@ -1224,7 +1224,7 @@ Mutations checked by hand (each makes a test or the simulation fail):
 accepting a Grant whose signers do not meet the pinned Root; accepting a
 base that skips the pin; a review that lets a revoked member back;
 following a Recovery-only Root update or Grant without review; an
-emergency first Anchor that differs from the policy (tests only);
+emergency first Anchor that differs from the membership (tests only);
 delivering a Commit before its observed versions; delivering an import of
 a non-writer's edit; certifying a source by origin alone (without the
 value and observed comparison); auto-importing without checking the named

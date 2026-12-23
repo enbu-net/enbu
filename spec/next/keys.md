@@ -1,8 +1,9 @@
-# Next protocol: membership and key distribution at scale (draft)
+# Next protocol: membership and key distribution (draft)
 
-Status: design draft for the maintainer's review. It replaces the flat
-`policy` and `keyset` packs of [README.md](README.md) and
-[protocol.cddl](protocol.cddl) wherever the two disagree. The model is
+Status: design draft for the maintainer's review. This is the only
+membership and key mechanism of the next protocol, for one person as for
+thousands; [README.md](README.md) and [protocol.cddl](protocol.cddl) have
+no other. The model is
 [next_keys.qnt](next_keys.qnt); the cost targets are in
 [performance.md](performance.md).
 
@@ -18,10 +19,11 @@ again (twice and three times), so a team built one person at a time costs
 gigabytes per write at 1,000 devices. The nightly perf job puts all
 members into genesis and does not see this.
 
-The next protocol as written has the same shape: each membership change
-writes a policy pack and a keyset of O(devices) (about 27 MB per scope at
-3,000 devices), keeps them forever, and a device that comes back replays
-the keyset of every Anchor on its path.
+A flat member list and keyset per Anchor would have the same shape: each
+membership change would write O(devices) (about 27 MB per scope at 3,000
+devices), keep it forever, and a device that comes back would replay it
+for every Anchor on its path. So the next protocol has no flat member
+list or keyset at all.
 
 Goals of this document:
 
@@ -70,7 +72,7 @@ first Commit it reads from it) or, for the Authority, to wrap to it.
 
 The **roster** of a scope is split into pages of at most 64 persons,
 sorted by person ID. A page lists, per person: name, rights, leaf position
-in the scope's tree, and per device the card digest and the state (`active` or `suspended`). A page is about 15 KB for
+in the scope's tree, and per device its device ID and the state (`active` or `suspended`). A page is about 15 KB for
 64 people with three devices each. The Anchor names a **roster index**:
 the ordered list of pages, each with the lowest person ID on it as a fence
 (about 130 bytes each with its page key, about 2 KB for 1,000 people), so a device picks
@@ -86,7 +88,7 @@ the page keys of pages it already read, which hold nothing new to it; any
 page changed after its removal has a page key it never sees.
 
 The Anchor also names a plaintext **seat index**: pages of at most 256
-`(device card digest, leaf position)` pairs sorted by card digest, behind
+`(device ID, leaf position)` pairs sorted by device ID, behind
 an index of first-card fences (about 20 KB in all for 1,000 people with
 three devices; a device reads the index and one page, about 13 KB, or
 neither when unchanged). A suspended device keeps its seat with no leaf.
@@ -96,14 +98,18 @@ roster until it has climbed.
 
 ### Device identity
 
-In an Anchor with `keys`, a device is named by its card digest (the
-device-card object ID): `commit.author`, `origin.author` and the
-Snapshot's `candidate.author` are card digests. A verifier fetches the
-card by digest, checks that SHA-384 of its key is the signature's
-`signer`, and finds its rights through its seat (card to leaf), the leaf's
-person and that person's roster page by the fences: a few fetches, all
-cached by digest, never a scan of the roster. A suspended device has no
-leaf and so no rights.
+A device has one identifier, its **device ID**: SHA-384 of its device
+card. A Recovery Code key has a card too and is named the same way. Every
+record uses it, and nothing else names a device: a signature's `signer`,
+`commit.author`, `origin.author`, the Snapshot's `candidate.author`, the
+Grant's `authority`, seats, seed wraps, `made-by`, recovery seals and
+resume requests. The Root carries its signers' cards whole, so it
+verifies on its own. A verifier fetches a card by its ID (cached
+forever), checks the signature with the key in it, and finds the
+device's rights through its seat (device to leaf), the leaf's person and
+that person's roster page by the fences: a few fetches, all cached by
+digest, never a scan of the roster. A suspended device has no leaf and so
+no rights.
 
 ### Key tree
 
@@ -199,13 +205,12 @@ The 4-ary choice stands.
 ### Recovery Codes
 
 A Recovery Code is a Root signer, not a person, so it has no leaf. The
-keys-head carries `root` (the newest Root the publisher knew, as
-`keyset.root` did) and `recovery`: the current tree root secret sealed
-(HPKE, the same suite) to each recovery-signer of that Root whose scopes
-include this scope. The required, optional and excluded code keys are
-exactly those of the flat keyset's wraps (protocol.cddl, policy): a code
-key that a Root up to max(the pin, `root`) removed is never sealed to
-again. A refresh writes these seals again with the root, at most a few
+keys-head carries `root` (the newest Root the publisher knew) and
+`recovery`: the current tree root secret sealed (HPKE, the same suite) to
+each recovery-signer of that Root whose scopes include this scope. Which
+code keys are required, optional and excluded is stated with the
+keys-head in protocol.cddl: a code key that a Root up to max(the pin,
+`root`) removed is never sealed to again. A refresh writes these seals again with the root, at most a few
 per scope. With the root secret the code opens the data key and, through
 the roster index, every page, like any device.
 
@@ -302,12 +307,14 @@ behind anyone's back. The two screens are the existing join banner (now
 also for resumes) and the admin's device list, which shows each device's
 last Commit date and a "pause" action beside "remove".
 
-## Catching up after a long sleep
+## Catching up
 
-A device that missed k Anchors:
+This is the only way a device moves its pin, whether it missed one
+Anchor or thousands (a new device is the case with no pin: it skips steps
+2 and 4). A device that missed k Anchors:
 
-1. Finds the newest Root, Grant and Anchor by name (doubling then
-   bisecting, as today, or the head hint).
+1. Finds the newest Root, Grant and Anchor by name (probing the next
+   names, doubling then bisecting when far behind).
 2. Verifies the newest Anchor and follows its **skip links** back to its
    pin: an Anchor at seq n carries the statement IDs of the Anchors at
    n - 1, n - 2, n - 4, ... within the term, so the pin is reached in at
@@ -318,14 +325,14 @@ A device that missed k Anchors:
 3. Reads the current seat index and its own seat page, its tree path
    (one batch through the path index), climbs to the data key, then reads
    the roster index and its own roster page.
-4. Does not re-verify the roster or keyset of intermediate Anchors. It
+4. Does not read the roster of intermediate Anchors. It
    keeps every revocation it saw before sleeping (its pinned roster) and
    refuses any of those devices, like a new device's starting point
    (README, Discovery and cache), unless the current roster lists the
    device active with an `approval` value other than its baseline: each
    (re)approval draws a new one, so an explicit re-approval is visible
    without replaying the Anchors in between. The baseline is the value it
-   pinned (kept, with the card digest, for every device it saw revoked)
+   pinned (kept, with the device ID, for every device it saw revoked)
    or, after a handover with no verified path from its pin (the Grant's
    base skips the pin), the value in that term's first Anchor, because an
    addition on the way re-approves nobody (README, Trust plane); an
@@ -351,14 +358,9 @@ in round trips (RTT) as well as requests and bytes:
 - Immutable objects (cards, pages, nodes, packs, Commits) are cached by
   digest in local state and never fetched twice. Only names (tags) are
   looked up again.
-- Head hints (unsigned; verified after use): per scope one, written only
-  by that scope's Authority, with the newest Grant term and Anchor seq,
-  and one written only by Root signers with the newest Root number, so no
-  two writers overwrite each other's hint. A hint only sets where probing
-  starts (it spares a device far behind the doubling); the device still
-  probes the next names, all in parallel, so a stale hint costs a probe,
-  never a missed Anchor. "Sync with nothing new" is the parallel probes
-  plus the Inbox listing: 2 RTT.
+- No head hints: the next names are probed in parallel, and a device far
+  behind doubles then bisects (O(log k) probes). "Sync with nothing new"
+  is the parallel probes plus the Inbox listing: 2 RTT.
 - A step whose inputs are known in advance (path index, roster pages,
   device cards of new Commits) is fetched in one batch.
 
