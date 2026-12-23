@@ -21,6 +21,13 @@ type requestCounts struct{ put, head, get atomic.Int64 }
 
 func readbackFixture(tb testing.TB, expected, body []byte, exists bool) (s3, *requestCounts) {
 	tb.Helper()
+	return readbackFixtureSized(tb, expected, body, exists, len(body))
+}
+
+// A negative length sends a chunked response; a larger explicit length
+// models an interrupted response carrying the original object's size.
+func readbackFixtureSized(tb testing.TB, expected, body []byte, exists bool, declared int) (s3, *requestCounts) {
+	tb.Helper()
 	counts := &requestCounts{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Last-Modified", time.Unix(0, 0).UTC().Format(http.TimeFormat))
@@ -41,7 +48,11 @@ func readbackFixture(tb testing.TB, expected, body []byte, exists bool) (s3, *re
 			w.Header().Set("Content-Length", strconv.Itoa(len(expected)))
 		case http.MethodGet:
 			counts.get.Add(1)
-			w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+			if declared >= 0 {
+				w.Header().Set("Content-Length", strconv.Itoa(declared))
+			} else {
+				w.(http.Flusher).Flush()
+			}
 			if r.Header.Get("Range") != "" {
 				w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(body)-1, len(body)))
 				w.WriteHeader(http.StatusPartialContent)
@@ -92,26 +103,66 @@ func TestReadBackUsesOneGetAndRejectsShortOrDifferentObjects(t *testing.T) {
 func TestWinningPublicationAlsoReadsBackExactlyOnce(t *testing.T) {
 	t.Parallel()
 	data := bytes.Repeat([]byte{3}, 96<<10)
-	for _, changed := range []bool{false, true} {
-		copyBody := bytes.Clone(data)
-		if changed {
-			copyBody[len(copyBody)-1] = 4
-		}
-		store, counts := readbackFixture(t, data, copyBody, false)
-		o := storage.Object{Kind: storage.ArtifactControl, Rev: storage.Sum(data), Head: data}
-		err := store.Publish(t.Context(), o)
-		if changed && !errors.Is(err, storage.ErrCorrupt) || !changed && err != nil {
-			t.Fatalf("changed %v: %v", changed, err)
-		}
-		if counts.put.Load() != 1 || counts.head.Load() != 0 || counts.get.Load() != 1 {
-			t.Fatalf("requests: PUT %d HEAD %d GET %d", counts.put.Load(), counts.head.Load(), counts.get.Load())
-		}
+	for _, tc := range []struct {
+		name    string
+		changed bool
+	}{{"unchanged", false}, {"changed", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			copyBody := bytes.Clone(data)
+			if tc.changed {
+				copyBody[len(copyBody)-1] = 4
+			}
+			store, counts := readbackFixture(t, data, copyBody, false)
+			o := storage.Object{Kind: storage.ArtifactControl, Rev: storage.Sum(data), Head: data}
+			err := store.Publish(t.Context(), o)
+			if tc.changed && !errors.Is(err, storage.ErrCorrupt) || !tc.changed && err != nil {
+				t.Fatalf("publish: %v", err)
+			}
+			if counts.put.Load() != 1 || counts.head.Load() != 0 || counts.get.Load() != 1 {
+				t.Fatalf("requests: PUT %d HEAD %d GET %d", counts.put.Load(), counts.head.Load(), counts.get.Load())
+			}
+		})
 	}
 }
 
-func BenchmarkReadBackExistingObject(b *testing.B) {
+func TestReadBackDistinguishesTransportTruncationFromStoredSize(t *testing.T) {
+	t.Parallel()
+	data := bytes.Repeat([]byte{7}, 64<<10)
+	for _, tc := range []struct {
+		name     string
+		body     []byte
+		declared int
+		want     error
+	}{
+		{"truncated-transport", data[:len(data)-1], len(data), io.ErrUnexpectedEOF},
+		{"chunked-exact", data, -1, nil},
+		{"chunked-short", data[:len(data)-1], -1, storage.ErrCorrupt},
+		{"chunked-long", append(bytes.Clone(data), 8), -1, storage.ErrCorrupt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store, counts := readbackFixtureSized(t, data, tc.body, true, tc.declared)
+			o := storage.Object{Kind: storage.ArtifactControl, Rev: storage.Sum(data), Head: data}
+			err := store.Publish(t.Context(), o)
+			if !errors.Is(err, tc.want) || tc.want == io.ErrUnexpectedEOF && errors.Is(err, storage.ErrCorrupt) {
+				t.Fatalf("publish: %v; want %v", err, tc.want)
+			}
+			if counts.put.Load() != 1 || counts.head.Load() != 0 || counts.get.Load() != 1 {
+				t.Fatalf("requests: PUT %d HEAD %d GET %d", counts.put.Load(), counts.head.Load(), counts.get.Load())
+			}
+		})
+	}
+}
+
+func BenchmarkReadBackExistingObject(b *testing.B) { benchmarkReadback(b, true) }
+
+func BenchmarkReadBackWinningUpload(b *testing.B) { benchmarkReadback(b, false) }
+
+func benchmarkReadback(b *testing.B, exists bool) {
+	b.Helper()
 	data := bytes.Repeat([]byte{9}, 640<<10)
-	store, _ := readbackFixture(b, data, data, true)
+	store, _ := readbackFixture(b, data, data, exists)
 	o := storage.Object{Kind: storage.ArtifactControl, Rev: storage.Sum(data), Head: data}
 	b.ReportAllocs()
 	for b.Loop() {

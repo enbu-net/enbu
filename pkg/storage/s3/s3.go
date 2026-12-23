@@ -85,33 +85,49 @@ func (s s3) base() string {
 
 func (s s3) key(name string) string { return s.base() + "revisions/" + name }
 
-// open returns an object for ranged reads and its size.
 // compareObject reads the already validated bytes back in one sequential GET.
 // The expected length is already bounded, so a separate HEAD is unnecessary.
 // Reading directly also avoids treating stale HEAD metadata as the GET's size.
 // Never accept an early EOF or keep a second full frame.
 func (s s3) compareObject(ctx context.Context, name string, expected []byte) error {
-	obj, err := s.client.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
+	core := minio.Core{Client: s.client}
+	body, info, _, err := core.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
 	if err != nil {
 		return s3Error(err)
 	}
-	defer func() { _ = obj.Close() }()
+	defer func() { _ = body.Close() }()
+	if info.Size >= 0 && info.Size != int64(len(expected)) {
+		return storage.ErrCorrupt
+	}
+	// Compare the response without buffering another complete frame. A clean
+	// EOF at the wrong size is corruption; an interrupted transport is an
+	// I/O error, not evidence of a corrupt stored object.
 	buf := make([]byte, min(len(expected), 32<<10))
-	for start := 0; start < len(expected); start += len(buf) {
-		end := min(start+len(buf), len(expected))
-		part := buf[:end-start]
-		if _, err := io.ReadFull(obj, part); err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				return fmt.Errorf("%w: %w", storage.ErrCorrupt, io.ErrUnexpectedEOF)
+	for start := 0; start < len(expected); {
+		part := buf[:min(len(buf), len(expected)-start)]
+		n, err := body.Read(part)
+		if !bytes.Equal(part[:n], expected[start:start+n]) {
+			return storage.ErrCorrupt
+		}
+		start += n
+		if errors.Is(err, io.EOF) {
+			if start != len(expected) {
+				if info.Size >= 0 {
+					return io.ErrUnexpectedEOF
+				}
+				return storage.ErrCorrupt
 			}
+			return nil
+		}
+		if err != nil {
 			return s3Error(err)
 		}
-		if !bytes.Equal(part, expected[start:end]) {
-			return storage.ErrCorrupt
+		if n == 0 {
+			return io.ErrNoProgress
 		}
 	}
 	var tail [1]byte
-	if n, err := io.ReadFull(obj, tail[:]); n != 0 {
+	if n, err := io.ReadFull(body, tail[:]); n != 0 {
 		return storage.ErrCorrupt
 	} else if !errors.Is(err, io.EOF) {
 		return s3Error(err)
