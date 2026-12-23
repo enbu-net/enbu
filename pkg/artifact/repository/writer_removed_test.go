@@ -5,10 +5,22 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/policy"
 )
 
 func writerRemovedReference(old, next []string) bool {
 	return slices.ContainsFunc(old, func(id string) bool { return !slices.Contains(next, id) })
+}
+
+// holderDecision builds canonical device grants from the test's (possibly
+// duplicated) device list. Real decisions guarantee unique grants.
+func holderDecision(ids []string) *policy.Decision {
+	d := &policy.Decision{}
+	for _, id := range slices.Compact(slices.Clone(ids)) {
+		d.Grants = append(d.Grants, policy.Grant{Device: id, Action: policy.PolicyChange})
+	}
+	return d
 }
 
 func TestWriterRemovedMatchesListMembership(t *testing.T) {
@@ -31,7 +43,8 @@ func TestWriterRemovedMatchesListMembership(t *testing.T) {
 		slices.Sort(old)
 		slices.Sort(next)
 		for _, pair := range [][2][]string{{old, next}, {next, old}, {old, old}, {nil, old}, {old, nil}} {
-			if got, want := writerRemovedFrom(pair[0], pair[1]), writerRemovedReference(pair[0], pair[1]); got != want {
+			got, _ := holderDecision(pair[0]).HolderChanges(holderDecision(pair[1]), policy.PolicyChange, policy.Target{})
+			if want := writerRemovedReference(pair[0], pair[1]); got != want {
 				t.Fatalf("membership mismatch: %v != %v", got, want)
 			}
 		}
@@ -47,9 +60,10 @@ func BenchmarkWriterRemoved(b *testing.B) {
 			old[i] = fmt.Sprintf("%04d", i)
 		}
 		next := slices.Clone(old)
+		d, e := holderDecision(old), holderDecision(next)
 		b.Run(fmt.Sprintf("%d/linear", n), func(b *testing.B) {
 			for b.Loop() {
-				writerRemovedBenchSink = writerRemovedFrom(old, next)
+				writerRemovedBenchSink, _ = d.HolderChanges(e, policy.PolicyChange, policy.Target{})
 			}
 		})
 		b.Run(fmt.Sprintf("%d/list", n), func(b *testing.B) {
