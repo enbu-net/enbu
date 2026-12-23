@@ -50,38 +50,23 @@ func ParseDocument(data []byte) (*Document, error) {
 			continue
 		}
 		flushOther(len(source) - len(rest))
-		// An assignment spans its line, and the following lines a quoted
-		// value goes on to.
-		n := assignmentLength(rest)
-		one, err := Parse([]byte(rest[:n]))
-		if err != nil || len(one) != 1 {
+		// The full document was validated by Parse above. Use the same
+		// assignment parser directly to find the end and value, without
+		// re-encoding the assignment or allocating a one-entry map.
+		assignment := rest
+		if len(rest) == len(source) {
+			assignment = strings.TrimPrefix(assignment, "\ufeff")
+		}
+		key, value, after, err := parseAssignment(strings.TrimLeft(assignment, " \t\r\n"))
+		if err != nil {
 			return nil, fmt.Errorf("%w: unexpected assignment", ErrInvalid)
 		}
-		for k, v := range one {
-			doc.entries = append(doc.entries, entry{Key: k, Value: v, Text: rest[:n]})
-		}
-		rest = rest[n:]
+		doc.entries = append(doc.entries, entry{Key: key, Value: value, Text: rest[:len(rest)-len(after)]})
+		rest = after
 		otherStart = len(source) - len(rest)
 	}
 	flushOther(len(source))
 	return doc, nil
-}
-
-// assignmentLength is how many bytes of rest, which starts with an
-// assignment Parse accepts, the assignment spans, through its newline.
-func assignmentLength(rest string) int {
-	equals := strings.IndexByte(rest, '=')
-	after := strings.TrimLeft(rest[equals+1:], " \t")
-	end := len(rest) - len(after)
-	if after != "" && (after[0] == '\'' || after[0] == '"') {
-		if _, tail, err := parseQuoted(after); err == nil {
-			end = len(rest) - len(tail)
-		}
-	}
-	if i := strings.IndexByte(rest[end:], '\n'); i >= 0 {
-		return end + i + 1
-	}
-	return len(rest)
 }
 
 func (d *Document) Values() map[string]string {
