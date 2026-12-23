@@ -8,8 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"sort"
-	"strings"
+	"slices"
 	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -170,32 +169,12 @@ func (s local) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Dige
 	return head, err
 }
 
-// OpenPayload streams the payload. The file stays open until the reader is
-// closed, and reads only the payload's range.
+// Discover scans names in bounded batches without retaining foreign entries.
 func (s local) Discover(ctx context.Context, kind storage.Kind) ([]digest.Digest, error) {
 	prefix, err := storage.NamePrefix(kind)
 	if err != nil {
 		return nil, err
 	}
-	names, err := s.names(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var revs []digest.Digest
-	for _, name := range names {
-		if rev, ok := storage.RevFromName(prefix, name); ok {
-			revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	sort.Slice(revs, func(i, j int) bool { return strings.Compare(string(revs[i]), string(revs[j])) < 0 })
-	return revs, ctx.Err()
-}
-
-// names lists the names of every revision stored here.
-func (s local) names(ctx context.Context) ([]string, error) {
 	root, err := s.openRoot()
 	if err != nil {
 		return nil, err
@@ -209,24 +188,31 @@ func (s local) names(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	var names []string
+	var revs []digest.Digest
 	var budget storage.ListingBudget
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		entries, err := f.ReadDir(128)
+		names, err := f.Readdirnames(128)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
-		for _, entry := range entries {
-			if err := budget.Add(entry.Name()); err != nil {
+		for _, name := range names {
+			if err := budget.Add(name); err != nil {
 				return nil, err
 			}
-			names = append(names, entry.Name())
+			if rev, ok := storage.RevFromName(prefix, name); ok {
+				next, err := storage.AppendDiscoveryRef(revs, kind, rev)
+				if err != nil {
+					return nil, err
+				}
+				revs = next
+			}
 		}
 		if errors.Is(err, io.EOF) {
-			return names, nil
+			slices.Sort(revs)
+			return revs, ctx.Err()
 		}
 	}
 }
