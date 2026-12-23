@@ -1,0 +1,90 @@
+/*
+ * A Root with threshold 2 of two device keys (an organization's Root,
+ * README, Trust plane), for unbounded sessions: a Root update or a Grant
+ * counts only with signatures by both keys of the pinned Root. Storage is
+ * the attacker; either key may leak.
+ *
+ * A device follows one Root update from genesis (next_authority checks
+ * longer chains and the counting rule); a Root update is signed by the old
+ * Root's keys and names the new keys.
+ */
+theory next_threshold
+begin
+
+builtins: signing, hashing
+
+restriction Equal:
+  "All x y #i. Eq(x, y) @ i ==> x = y"
+
+rule Genesis:
+  let root = <'root', 'genesis', pk(~d1), pk(~d2)>
+  in
+  [ Fr(~d1), Fr(~d2), Fr(~dev) ]
+--[ Genesis(root) ]->
+  [ Out(root), !Admins(~d1, ~d2, h(root)), !Pin0(~dev, h(root), pk(~d1), pk(~d2))
+  , !DevKey(~d1), !DevKey(~d2) ]
+
+// Each admin signs what both agreed on (an update replacing both keys, or
+// a Grant); the signatures travel separately.
+rule SignUpdate:
+  let body = <'root', hr, pk(~n1), pk(~n2)>
+  in
+  [ !Admins(d1, d2, hr), Fr(~n1), Fr(~n2) ]
+--[ Agreed(body) ]->
+  [ Out(<body, sign(body, d1)>), Out(<body, sign(body, d2)>), !DevKey(~n1), !DevKey(~n2) ]
+
+rule SignGrant:
+  let g = <'grant', hr, ~a>
+  in
+  [ !Admins(d1, d2, hr), Fr(~a) ]
+--[ Agreed(g) ]->
+  [ Out(<g, sign(g, d1)>), Out(<g, sign(g, d2)>) ]
+
+rule LeakDevice:
+  [ !DevKey(k) ] --[ LeakDev(pk(k)) ]-> [ Out(k) ]
+
+rule Follow:
+  let body = <'root', hr, n1, n2>
+  in
+  [ !Pin0(dev, hr, k1, k2), In(<body, s1>), In(<body, s2>) ]
+--[ Eq(verify(s1, body, k1), true), Eq(verify(s2, body, k2), true), Follow(dev, body, k1, k2) ]->
+  [ !Pin1(dev, h(body), n1, n2) ]
+
+rule AcceptGrant0:
+  let g = <'grant', hr, a>
+  in
+  [ !Pin0(dev, hr, k1, k2), In(<g, s1>), In(<g, s2>) ]
+--[ Eq(verify(s1, g, k1), true), Eq(verify(s2, g, k2), true), AcceptGrant(dev, g, k1, k2) ]->
+  [ ]
+
+rule AcceptGrant1:
+  let g = <'grant', hr, a>
+  in
+  [ !Pin1(dev, hr, k1, k2), In(<g, s1>), In(<g, s2>) ]
+--[ Eq(verify(s1, g, k1), true), Eq(verify(s2, g, k2), true), AcceptGrant(dev, g, k1, k2) ]->
+  [ ]
+
+// One stolen key is not enough: what a device follows was agreed by the
+// admins, unless both keys it checked leaked.
+lemma follow_needs_both:
+  "All dev body k1 k2 #i. Follow(dev, body, k1, k2) @ i
+    ==> (Ex #j. Agreed(body) @ j) | ((Ex #j. LeakDev(k1) @ j) & (Ex #l. LeakDev(k2) @ l))"
+
+// A Grant a device accepts was agreed, unless two keys on its Root chain
+// leaked (both of genesis, which then sign any update).
+lemma grant_needs_both:
+  "All dev g k1 k2 #i. AcceptGrant(dev, g, k1, k2) @ i
+    ==> (Ex #j. Agreed(g) @ j)
+      | (Ex a b #j #l. LeakDev(a) @ j & LeakDev(b) @ l & not (a = b))"
+
+// Sanity: an agreed update is followed with nothing leaked.
+lemma agreed_followed:
+  exists-trace
+  "Ex dev body k1 k2 #i. Follow(dev, body, k1, k2) @ i & not (Ex k #j. LeakDev(k) @ j)"
+
+// Sanity: with both genesis keys leaked the thief's update is followed.
+lemma two_leaks_suffice:
+  exists-trace
+  "Ex dev body k1 k2 #i. Follow(dev, body, k1, k2) @ i & not (Ex #j. Agreed(body) @ j)"
+
+end

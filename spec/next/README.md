@@ -19,6 +19,8 @@ Compatibility with it is out of scope.
 | [next_catchup.qnt](next_catchup.qnt) | Catching up, the one way a pin moves: skip links within a term and the chain across terms, equivocating Authorities and stale bases; three broken variants that `safety` must catch |
 | [next_tree.spthy](next_tree.spthy) | Tamarin: the key tree's removal (with and without the taint rule) and join secrecy, for unbounded sessions |
 | [next_root.spthy](next_root.spthy) | Tamarin: automatic following of Root updates and Grants needs a device key's signature; with only the Recovery Code a person's review is the only way in |
+| [next_threshold.spthy](next_threshold.spthy) | Tamarin: a Root of two device keys with threshold 2; one stolen key moves nothing |
+| [next_handover.spthy](next_handover.spthy) | Tamarin: Anchors are accepted only from the Authority their Grant names; an ended Authority's Anchors never count for a later term |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
@@ -1224,7 +1226,9 @@ shows approval per scope ("production: waiting for こたのPC").
 | Quint `next_catchup` | Catching up by skip links within a term and the first Anchor's `previous` across terms; a restored backup equivocating at any position; a later term continuing from an Anchor older than the pin; accepting exactly the pin's descendants (`sound`, `complete`), a fork reported only where two Anchors share the pin's position (`forkTrue`), at most ⌊log₂ k⌋ + 1 records for k missed Anchors in a term (`bounded`) | 4 tests; 20000 traces of 20 steps; 4 probes reached; comparing only the landing position, skip targets taken from storage instead of the Authority's chain, or jumping below the pin is caught |
 | Tamarin `next_tree` | Key tree, unbounded sessions: after a person's removal the new root is known only through a remaining person, the new Recovery Code or (when the node is kept) the node's maker; with the taint rule the distrusted maker learns nothing; without it, it does (exists-trace); a person added later never learns an earlier root | 5 lemmas proved in seconds; sealing the new root to the replaced code is falsified |
 | Tamarin `next_root` | Personal Root (device key + Recovery Code), one Root update deep, unbounded sessions: a Root update or Grant followed automatically was signed by the admin's device key or a device key leaked; with only the code leaked, nothing is followed automatically without a person's review, and after that review the reviewed keys are trusted (exists-trace, the reason the review asks); a replaced device key signs no Grant accepted under the Root that replaced it | 8 lemmas proved in seconds; following a code-signed update automatically is falsified |
-| Tamarin | Thresholds above 1 and Root chains longer than one update (counted in `next_authority`), handover, DEK delivery, history limits for new members | To do |
+| Tamarin `next_threshold` | Root of two device keys, threshold 2, one update deep: a followed Root update or accepted Grant was agreed by both admins, unless both keys leaked; with both leaked a thief's update is followed (exists-trace) | 4 lemmas proved; following with one signature is falsified |
+| Tamarin `next_handover` | Grants and Anchors across terms: an accepted Anchor was issued by the Authority its Grant names, unless that key or the admin key leaked; an honest Authority's Anchor is accepted only under its own Grant, so an ended Authority still signing never counts for a later term | 4 lemmas proved; accepting an Anchor under another Grant's key is falsified |
+| Tamarin | Root chains longer than one update and thresholds above 2 (counted in `next_authority`), DEK delivery, history limits for new members | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
 
 `task spec/next` runs the eight models' safety simulations, checks

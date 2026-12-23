@@ -101,7 +101,7 @@ tasks:
       - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
 
   spec/tamarin:
-    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures and hybrid wraps) and spec/next/next_tree.spthy and next_root.spthy (the next protocol's key tree on removal, taint and join; Root updates and Grants against stolen keys and Recovery Codes) with Tamarin for unbounded sessions; needs tamarin-prover and maude
+    desc: Prove the Tamarin lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures, hybrid wraps) and of the next protocol in spec/next (key tree; Root updates and Grants against stolen keys and Recovery Codes; threshold 2; handover) for unbounded sessions; needs tamarin-prover and maude
     env:
       # Tamarin prints the lemmas with Unicode symbols.
       LC_ALL: C.UTF-8
@@ -110,7 +110,7 @@ tasks:
       # search does not; a wellformedness warning (such as a variable a rule
       # matches without deriving it) fails the run, so derivation checks get
       # the time they need.
-      - for: [spec/join.spthy, spec/next/next_tree.spthy, spec/next/next_root.spthy]
+      - for: [spec/join.spthy, spec/next/next_tree.spthy, spec/next/next_root.spthy, spec/next/next_threshold.spthy, spec/next/next_handover.spthy]
         cmd: |
           out=$(tamarin-prover --prove --stop-on-trace=SEQDFS --derivcheck-timeout=120 {{.ITEM}} 2>&1) || { echo "$out"; exit 1; }
           echo "$out" | sed -n '/summary of summaries/,$p'
