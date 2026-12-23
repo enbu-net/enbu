@@ -142,6 +142,12 @@ func parseControl(frame []byte, id artifact.Digest) (*controlDraft, error) {
 	if len(frame) > maxManagementBytes || sha512.Sum384(statementRoot(frame)) != id {
 		return nil, artifact.ErrInvalid
 	}
+	return decodeControl(frame, id)
+}
+
+// decodeControl accepts only bytes whose content address was already checked,
+// either by parseControl or by assembling a canonical, verified page table.
+func decodeControl(frame []byte, id artifact.Digest) (*controlDraft, error) {
 	d := &controlDraft{id: id}
 	if err := artifact.DecodeBounded(frame, &d.envelope, maxManagementBytes); err != nil {
 		return nil, err

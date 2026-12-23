@@ -150,14 +150,26 @@ func fetchManagementPage(ctx context.Context, s storage.Store, ref artifact.Dige
 	return nil
 }
 
+// fetchControlDraft binds the complete ordered canonical page table and every
+// assembled page before decoding. A frame larger than MaxFrameBytes can only
+// come from those checked pages (or an owned copy of them). Hashing the same
+// pages again would construct the exact same canonical table and address.
+// Keep the raw-frame check for an unpaged or caller-supplied Control.
+func fetchControlDraft(ctx context.Context, s storage.Store, id artifact.Digest) (*controlDraft, error) {
+	frame, err := fetchManagement(ctx, s, storage.ArtifactControl, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(frame) <= artifact.MaxFrameBytes {
+		return parseControl(frame, id)
+	}
+	return decodeControl(frame, id)
+}
+
 // VerifyStagedControl checks an unpublished management draft against the
 // current, verified parents before retrying its publication.
 func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Store, current *Controls, scope artifact.ID, root, author artifact.Digest) error {
-	frame, err := fetchManagement(ctx, stage, storage.ArtifactControl, root)
-	if err != nil {
-		return err
-	}
-	draft, err := parseControl(frame, root)
+	draft, err := fetchControlDraft(ctx, stage, root)
 	if err != nil {
 		return err
 	}
