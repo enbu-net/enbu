@@ -12,11 +12,11 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
-func testReader(t *testing.T, device artifact.Digest) (Reader, *age.KeyPair) {
-	t.Helper()
+func testReader(tb testing.TB, device artifact.Digest) (Reader, *age.KeyPair) {
+	tb.Helper()
 	key, err := age.GenerateKeyPair()
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return Reader{Device: device, Recipient: key.PublicKey}, key
 }

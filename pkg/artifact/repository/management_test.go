@@ -2,6 +2,7 @@ package repository
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha512"
 	"encoding/binary"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/opencontainers/go-digest"
 )
 
 func TestArtifactManagementPages(t *testing.T) {
@@ -108,16 +110,16 @@ func TestArtifactThousandReaders(t *testing.T) {
 	}
 }
 
-func TestArtifactThousandMemberControl(t *testing.T) {
-	t.Parallel()
+func thousandMemberControl(tb testing.TB) ([]byte, artifact.Digest, signing.PublicKey) {
+	tb.Helper()
 	signer, err := signing.NewSoftwareSigner(make([]byte, signing.SoftwareSeedSize))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	defer signer.Close()
+	tb.Cleanup(func() { signer.Close() })
 	author, err := authorID(signer.Public())
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	c := Control{Workspace: artifact.ID{1}, Parents: []artifact.Digest{}, Grants: []artifact.Digest{}, Bindings: []Binding{{Device: author, Role: "admin"}}, Policy: policy.DefaultSource(), Spaces: []Space{}}
 	for i := range 1000 {
@@ -125,21 +127,27 @@ func TestArtifactThousandMemberControl(t *testing.T) {
 		binary.BigEndian.PutUint64(seed[:8], uint64(i))
 		member, err := signing.NewSoftwareSigner(seed[:])
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
-		reader, _ := testReader(t, artifact.Digest{})
+		reader, _ := testReader(tb, artifact.Digest{})
 		p, err := NewPrincipal(member.Public(), reader.Recipient)
 		member.Close()
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 		c.Members = append(c.Members, p)
 	}
 	slices.SortFunc(c.Members, func(a, b Principal) int { return artifact.CompareDigest(a.Device, b.Device) })
 	wire, id, err := c.Sign(signer)
 	if err != nil || len(wire) <= artifact.MaxFrameBytes {
-		t.Fatal(err, len(wire))
+		tb.Fatal(err, len(wire))
 	}
+	return wire, id, signer.Public()
+}
+
+func TestArtifactThousandMemberControl(t *testing.T) {
+	t.Parallel()
+	wire, id, key := thousandMemberControl(t)
 	store := storagetest.NewMemory()
 	ctx := t.Context()
 	if err := publishManagement(ctx, store, storage.ArtifactControl, id, wire); err != nil {
@@ -153,15 +161,52 @@ func TestArtifactThousandMemberControl(t *testing.T) {
 	if err != nil || len(draft.body.Members) != 1000 {
 		t.Fatal(err)
 	}
-	if err := signing.Verify(signer.Public(), signatureDomain, draft.envelope.Body, draft.envelope.Signature); err != nil {
+	wrong := id
+	wrong[0] ^= 1
+	if _, err := parseControl(raw, wrong); !errors.Is(err, artifact.ErrInvalid) {
+		t.Fatal("raw parser accepted a different address", err)
+	}
+	if err := signing.Verify(key, signatureDomain, draft.envelope.Body, draft.envelope.Signature); err != nil {
 		t.Fatal(err)
 	}
+	checkFetchedControlDraft(t, ctx, store, draft)
 	pageID := storage.Sum(wire[:artifact.MaxFrameBytes])
 	if err := store.Delete(ctx, storage.ArtifactPage, pageID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fetchManagement(ctx, store, storage.ArtifactControl, id); err == nil {
 		t.Fatal("accepted a partial roster")
+	}
+	if _, err := fetchControlDraft(ctx, store, id); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatal("draft accepted a partial roster", err)
+	}
+}
+
+// A paged draft must match the raw checked parser, including cached pages;
+// a store which returns wrong bytes for a root or page cannot reach decoding.
+func checkFetchedControlDraft(t *testing.T, ctx context.Context, store storage.Store, raw *controlDraft) {
+	t.Helper()
+	cached := WithManagementReads(ctx)
+	for range 2 {
+		got, err := fetchControlDraft(cached, store, raw.id)
+		if err != nil || got.id != raw.id || !bytes.Equal(got.envelope.Body, raw.envelope.Body) ||
+			!bytes.Equal(got.envelope.Signature, raw.envelope.Signature) || len(got.body.Members) != len(raw.body.Members) {
+			t.Fatal("fetched draft differs from raw", err)
+		}
+	}
+	for _, corrupt := range []storage.Kind{storage.ArtifactControl, storage.ArtifactPage} {
+		tampered := storagetest.Wrap(store, storagetest.Hooks{
+			FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, rev digest.Digest) ([]byte, error) {
+				head, err := next.FetchHead(ctx, kind, rev)
+				if err == nil && kind == corrupt {
+					head[0] ^= 1
+				}
+				return head, err
+			},
+		})
+		if _, err := fetchControlDraft(ctx, tampered, raw.id); !errors.Is(err, storage.ErrCorrupt) {
+			t.Fatal("wrong addressed bytes reached decoding", corrupt, err)
+		}
 	}
 }
 
@@ -185,5 +230,45 @@ func TestManagementFrameLengthErrorClassification(t *testing.T) {
 		if err := checkManagementFrame(outsideTransport, kind, sha512.Sum384(outsideTransport)); !errors.Is(err, storage.ErrTooLarge) || skippableControl(err) {
 			t.Fatalf("%s: expected hard limit failure: %v", kind, err)
 		}
+	}
+}
+
+// Both paths retrieve and decode the exact same cached paged Control. The
+// baseline recomputes its page-table address, the candidate uses the verified
+// table from fetchManagement. Neither benchmark includes signature approval.
+func BenchmarkPagedControlDecode(b *testing.B) {
+	wire, id, _ := thousandMemberControl(b)
+	store := storagetest.NewMemory()
+	ctx := WithManagementReads(b.Context())
+	if err := publishManagement(ctx, store, storage.ArtifactControl, id, wire); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := fetchManagement(ctx, store, storage.ArtifactControl, id); err != nil {
+		b.Fatal(err)
+	}
+	for _, checked := range []bool{false, true} {
+		name := "Rehash"
+		if checked {
+			name = "VerifiedPages"
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(wire)))
+			for b.Loop() {
+				if checked {
+					if _, err := fetchControlDraft(ctx, store, id); err != nil {
+						b.Fatal(err)
+					}
+				} else {
+					frame, err := fetchManagement(ctx, store, storage.ArtifactControl, id)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if _, err := parseControl(frame, id); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
 	}
 }
