@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -62,13 +63,30 @@ func (d *Decision) eachNewGrant(action Action, others []*Decision, yield func(de
 			return
 		}
 	}
+	// Only unlisted grants can be expanded to environments listed by
+	// other decisions. Avoid building that union when there are none.
+	if !slices.ContainsFunc(d.unlisted, func(g Grant) bool { return g.Action == action }) {
+		return
+	}
 	envs := []string{UnlistedEnv}
-	for _, o := range others {
-		for env := range o.listed {
-			if !d.listed[env] && !slices.Contains(envs, env) {
+	if len(others) == 1 {
+		// CheckWidening has one previous decision, whose map already
+		// contains unique environment IDs.
+		for env := range others[0].listed {
+			if env != UnlistedEnv && !d.listed[env] {
 				envs = append(envs, env)
 			}
 		}
+	} else if len(others) > 1 {
+		seen := map[string]struct{}{UnlistedEnv: {}}
+		for _, o := range others {
+			for env := range o.listed {
+				if !d.listed[env] {
+					seen[env] = struct{}{}
+				}
+			}
+		}
+		envs = slices.AppendSeq(make([]string, 0, len(seen)), maps.Keys(seen))
 	}
 	slices.Sort(envs)
 	for _, g := range d.unlisted {
