@@ -43,7 +43,8 @@ func DecodeBounded(b []byte, v any, limit int) error {
 	}
 	// The same deterministic encoder writes its output into an exact byte
 	// comparator. The encoder owns its temporary buffer; a second full
-	// canonical frame copy is unnecessary when we only compare it.
+	// canonical frame copy is unnecessary when we only compare it. Keep the
+	// input length check above: exact equality also bounds the canonical encoding.
 	match := frameMatch{remaining: b}
 	if err := frameEncoder.NewEncoder(&match).Encode(v); err != nil || len(match.remaining) != 0 {
 		return ErrInvalid
