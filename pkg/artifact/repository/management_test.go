@@ -6,9 +6,11 @@ import (
 	"crypto/sha512"
 	"encoding/binary"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -73,18 +75,18 @@ func TestManagementPublishesPreciselyTheOrderedPageAddresses(t *testing.T) {
 	}
 }
 
-func TestArtifactThousandReaders(t *testing.T) {
-	t.Parallel()
+func thousandReaderKeys(tb testing.TB) (KeyPlan, []byte, artifact.Digest, signing.PublicKey, artifact.Digest, *age.KeyPair) {
+	tb.Helper()
 	signer, err := signing.NewSoftwareSigner(make([]byte, signing.SoftwareSeedSize))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	defer signer.Close()
+	tb.Cleanup(func() { signer.Close() })
 	manager, err := authorID(signer.Public())
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	first, pair := testReader(t, manager)
+	first, pair := testReader(tb, manager)
 	plan := KeyPlan{Parents: []artifact.Digest{}, Readers: []Reader{first}}
 	for i := 1; i < 1000; i++ {
 		var device artifact.Digest
@@ -94,8 +96,14 @@ func TestArtifactThousandReaders(t *testing.T) {
 	slices.SortFunc(plan.Readers, func(a, b Reader) int { return artifact.CompareDigest(a.Device, b.Device) })
 	raw, id, err := plan.Rotate(signer)
 	if err != nil || len(raw) <= artifact.MaxFrameBytes {
-		t.Fatal(len(raw), err)
+		tb.Fatal(len(raw), err)
 	}
+	return plan, raw, id, signer.Public(), manager, pair
+}
+
+func TestArtifactThousandReaders(t *testing.T) {
+	t.Parallel()
+	plan, raw, id, key, manager, pair := thousandReaderKeys(t)
 	ctx := t.Context()
 	store := storagetest.NewMemory()
 	if err := publishManagement(ctx, store, storage.ArtifactKeys, id, raw); err != nil {
@@ -105,8 +113,90 @@ func TestArtifactThousandReaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := plan.Open(frame, id, signer.Public(), manager, pair.Identity); err != nil {
+	if _, err := plan.Open(frame, id, key, manager, pair.Identity); err != nil {
 		t.Fatal(err)
+	}
+	want, err := plan.verify(raw, id, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := WithManagementReads(ctx)
+	for range 2 {
+		got, err := plan.fetchKeys(cached, store, id, key)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatal("verified paged keys differ", err)
+		}
+		if _, err := got.open(id, manager, pair.Identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wrong := id
+	wrong[0] ^= 1
+	if _, err := plan.verify(raw, wrong, key); !errors.Is(err, artifact.ErrInvalid) {
+		t.Fatal("raw keys accepted wrong root", err)
+	}
+	if _, err := plan.fetchKeys(cached, store, wrong, key); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatal("fetched keys accepted wrong root", err)
+	}
+	for _, corrupt := range []storage.Kind{storage.ArtifactKeys, storage.ArtifactPage} {
+		tampered := storagetest.Wrap(store, storagetest.Hooks{
+			FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, rev digest.Digest) ([]byte, error) {
+				head, err := next.FetchHead(ctx, kind, rev)
+				if err == nil && kind == corrupt {
+					head[0] ^= 1
+				}
+				return head, err
+			},
+		})
+		if _, err := plan.fetchKeys(ctx, tampered, id, key); !errors.Is(err, storage.ErrCorrupt) {
+			t.Fatal("wrong addressed bytes reached keys decoder", corrupt, err)
+		}
+	}
+	// A validly addressed frame with the wrong signer must still be refused.
+	other, err := signing.NewSoftwareSigner(bytes.Repeat([]byte{1}, signing.SoftwareSeedSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := plan.fetchKeys(cached, store, id, other.Public()); err == nil {
+		t.Fatal("wrong signer accepted")
+	}
+}
+
+func BenchmarkPagedKeysDecode(b *testing.B) {
+	plan, raw, id, key, _, _ := thousandReaderKeys(b)
+	ctx := WithManagementReads(b.Context())
+	store := storagetest.NewMemory()
+	if err := publishManagement(ctx, store, storage.ArtifactKeys, id, raw); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := fetchManagement(ctx, store, storage.ArtifactKeys, id); err != nil {
+		b.Fatal(err)
+	}
+	for _, checked := range []bool{false, true} {
+		name := "Rehash"
+		if checked {
+			name = "VerifiedPages"
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(raw)))
+			for b.Loop() {
+				if checked {
+					if _, err := plan.fetchKeys(ctx, store, id, key); err != nil {
+						b.Fatal(err)
+					}
+				} else {
+					frame, err := fetchManagement(ctx, store, storage.ArtifactKeys, id)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if _, err := plan.verify(frame, id, key); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
 	}
 }
 
