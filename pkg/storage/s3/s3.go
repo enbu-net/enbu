@@ -85,35 +85,54 @@ func (s s3) base() string {
 
 func (s s3) key(name string) string { return s.base() + "revisions/" + name }
 
-// open returns an object for ranged reads and its size.
-func (s s3) open(ctx context.Context, name string) (*minio.Object, int64, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
+// compareObject reads the already validated bytes back in one sequential GET.
+// The expected length is already bounded, so a separate HEAD is unnecessary.
+// Reading directly also avoids treating stale HEAD metadata as the GET's size.
+// Never accept an early EOF or keep a second full frame.
+func (s s3) compareObject(ctx context.Context, name string, expected []byte) error {
+	core := minio.Core{Client: s.client}
+	body, info, _, err := core.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
 	if err != nil {
-		return nil, 0, s3Error(err)
+		return s3Error(err)
 	}
-	info, err := obj.Stat()
-	if err != nil {
-		_ = obj.Close()
-		return nil, 0, s3Error(err)
+	defer func() { _ = body.Close() }()
+	if info.Size >= 0 && info.Size != int64(len(expected)) {
+		return storage.ErrCorrupt
 	}
-	if info.Size > storage.MaxFrameBytes {
-		_ = obj.Close()
-		return nil, 0, storage.ErrTooLarge
+	// Compare the response without buffering another complete frame. A clean
+	// EOF at the wrong size is corruption; an interrupted transport is an
+	// I/O error, not evidence of a corrupt stored object.
+	buf := make([]byte, min(len(expected), 32<<10))
+	for start := 0; start < len(expected); {
+		part := buf[:min(len(buf), len(expected)-start)]
+		n, err := body.Read(part)
+		if !bytes.Equal(part[:n], expected[start:start+n]) {
+			return storage.ErrCorrupt
+		}
+		start += n
+		if errors.Is(err, io.EOF) {
+			if start != len(expected) {
+				if info.Size >= 0 {
+					return io.ErrUnexpectedEOF
+				}
+				return storage.ErrCorrupt
+			}
+			return nil
+		}
+		if err != nil {
+			return s3Error(err)
+		}
+		if n == 0 {
+			return io.ErrNoProgress
+		}
 	}
-	return obj, info.Size, nil
-}
-
-func (s s3) readAll(ctx context.Context, name string) ([]byte, error) {
-	obj, size, err := s.open(ctx, name)
-	if err != nil {
-		return nil, err
+	var tail [1]byte
+	if n, err := io.ReadFull(body, tail[:]); n != 0 {
+		return storage.ErrCorrupt
+	} else if !errors.Is(err, io.EOF) {
+		return s3Error(err)
 	}
-	defer func() { _ = obj.Close() }()
-	data := make([]byte, size)
-	if _, err := obj.ReadAt(data, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, s3Error(err)
-	}
-	return data, nil
+	return nil
 }
 
 func (s s3) Publish(ctx context.Context, o storage.Object) error {
@@ -131,28 +150,12 @@ func (s s3) Publish(ctx context.Context, o storage.Object) error {
 	if err != nil && !isExists(err) {
 		return s3Error(err)
 	}
-	if isExists(err) {
-		// The name is taken. Names are content-derived, so it must hold exactly this object.
-		got, err := s.readAll(ctx, name)
-		if err != nil {
-			return err
-		}
-		if !bytes.Equal(got, data) {
-			return fmt.Errorf("%w: %s already holds different content", storage.ErrCorrupt, name)
-		}
-		return nil
+	// Names are content-derived. A winning upload and an existing name must
+	// both hold the exact bytes that ValidateObject checked above.
+	if err := s.compareObject(ctx, name, data); err != nil {
+		return fmt.Errorf("read back %s: %w", name, err)
 	}
-	// Read back by name: the size and the head, without transferring the payload.
-	obj, size, err := s.open(ctx, name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = obj.Close() }()
-	if size != int64(len(data)) {
-		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
-	}
-	_, err = o.Kind.ReadHead(obj, size, o.Rev)
-	return err
+	return nil
 }
 
 func (s s3) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
@@ -160,13 +163,16 @@ func (s s3) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest)
 	if err != nil {
 		return nil, err
 	}
-	obj, size, err := s.open(ctx, name)
+	// Core exposes the metadata and stream of the same GET. No preliminary
+	// HEAD/range request, and a stale HEAD cannot describe a different body.
+	core := minio.Core{Client: s.client}
+	body, info, _, err := core.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
 	if err != nil {
-		return nil, err
+		return nil, s3Error(err)
 	}
-	defer func() { _ = obj.Close() }()
-	head, err := kind.ReadHead(obj, size, rev)
-	return head, err
+	defer func() { _ = body.Close() }()
+	head, err := kind.ReadHeadStream(body, info.Size, rev)
+	return head, s3Error(err)
 }
 
 func (s s3) Discover(ctx context.Context, kind storage.Kind) ([]digest.Digest, error) {

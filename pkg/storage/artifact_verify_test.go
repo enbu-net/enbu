@@ -46,6 +46,35 @@ func TestVerifyHeadTruncatedAfterFullChunks(t *testing.T) {
 	}
 }
 
+func TestReadHeadStreamChecksExactSizeAndDigest(t *testing.T) {
+	t.Parallel()
+	data := bytes.Repeat([]byte{42}, 32<<10)
+	for _, size := range []int64{int64(len(data)), -1} {
+		got, err := storage.ArtifactPage.ReadHeadStream(bytes.NewReader(data), size, storage.Sum(data))
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("size %d: %v", size, err)
+		}
+	}
+	// The prefix has a valid digest; a longer stream still must be rejected.
+	got, err := storage.ArtifactPage.ReadHeadStream(bytes.NewReader(data), int64(len(data)-1), storage.Sum(data[:len(data)-1]))
+	if got != nil || !errors.Is(err, storage.ErrCorrupt) {
+		t.Fatalf("extra byte: %v", err)
+	}
+	if _, err := storage.ArtifactPage.ReadHeadStream(bytes.NewReader(data), int64(len(data)+1), storage.Sum(data)); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("short: %v", err)
+	}
+	for _, size := range []int64{0, -2} {
+		if _, err := storage.ArtifactPage.ReadHeadStream(bytes.NewReader(data), size, storage.Sum(data)); !errors.Is(err, storage.ErrCorrupt) {
+			t.Fatalf("invalid size %d: %v", size, err)
+		}
+	}
+	limit := storage.ArtifactPage.HeadLimit()
+	r := bytes.NewReader(bytes.Repeat([]byte{1}, int(limit)+8))
+	if _, err := storage.ArtifactPage.ReadHeadStream(r, -1, storage.Sum(data)); !errors.Is(err, storage.ErrTooLarge) || r.Len() != 7 {
+		t.Fatalf("unknown size limit: %v remaining %d", err, r.Len())
+	}
+}
+
 func BenchmarkVerifyHead(b *testing.B) {
 	data := bytes.Repeat([]byte{42}, 1<<20)
 	rev := storage.Sum(data)
