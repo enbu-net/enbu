@@ -29,13 +29,14 @@ import (
 // first, the roots it answered, until the dependency is found.
 type managementCache struct {
 	storage.Store
-	cache  storage.Store
-	dir    string
-	graph  bool
-	mu     sync.Mutex
-	served []digest.Digest        // Control roots answered here and not read remotely
-	read   map[digest.Digest]bool // Control roots this operation read remotely
-	staged []string               // dependency names published since the last root
+	cache    storage.Store
+	dir      string
+	graph    bool
+	mu       sync.Mutex
+	locateMu sync.Mutex
+	served   []digest.Digest        // Control roots answered here and not read remotely
+	read     map[digest.Digest]bool // Control roots this operation read remotely
+	staged   []string               // dependency names published since the last root
 }
 
 // prefetchWidth is how many Controls a listing downloads at once. A device
@@ -90,6 +91,15 @@ func (s *managementCache) FetchHead(ctx context.Context, kind storage.Kind, ref 
 }
 
 func (s *managementCache) fetchRemote(ctx context.Context, kind storage.Kind, ref digest.Digest) ([]byte, error) {
+	// Remember the indexed-root count before the first dependency lookup.
+	// If a sibling indexes a root while this lookup misses, retry against
+	// that newer index before walking the remaining roots.
+	known := 0
+	if s.graph && !kind.ArtifactRoot() {
+		s.mu.Lock()
+		known = len(s.read)
+		s.mu.Unlock()
+	}
 	raw, err := s.Store.FetchHead(ctx, kind, ref)
 	if err == nil && storage.Sum(raw) != ref {
 		return nil, storage.ErrCorrupt
@@ -100,7 +110,7 @@ func (s *managementCache) fetchRemote(ctx context.Context, kind storage.Kind, re
 	if err == nil || !s.graph || kind.ArtifactRoot() || !errors.Is(err, storage.ErrNotFound) {
 		return raw, err
 	}
-	return s.locate(ctx, kind, ref, err)
+	return s.locate(ctx, kind, ref, err, known)
 }
 
 // locate reads the roots that may have published a dependency: first the
@@ -108,40 +118,40 @@ func (s *managementCache) fetchRemote(ctx context.Context, kind storage.Kind, re
 // loader asked for them (each head before its ancestors).
 // Each read root indexes its layers, so the dependency is then tried again.
 // The remembered root is only a hint: a wrong one costs one read.
-func (s *managementCache) locate(ctx context.Context, kind storage.Kind, ref digest.Digest, missing error) ([]byte, error) {
+func (s *managementCache) locate(ctx context.Context, kind storage.Kind, ref digest.Digest, missing error, known int) ([]byte, error) {
 	name, err := storage.Name(kind, ref)
 	if err != nil {
 		return nil, err
 	}
 	hint := filepath.Join(s.dir, locatorDir, name)
+	hinted, _ := os.ReadFile(hint) // a missing or damaged hint is optional
+	hintedRoot := digest.Digest(hinted)
 	s.mu.Lock()
 	roots := slices.Clone(s.served)
-	s.mu.Unlock()
-	if raw, err := os.ReadFile(hint); err == nil && storage.IsDigest(digest.Digest(raw)) {
-		roots = slices.Insert(roots, 0, digest.Digest(raw))
+	if storage.IsDigest(hintedRoot) && !s.read[hintedRoot] {
+		roots = slices.DeleteFunc(roots, func(root digest.Digest) bool { return root == hintedRoot })
+		roots = slices.Insert(roots, 0, hintedRoot)
 	}
-	for len(roots) > 0 {
-		root := roots[0]
-		roots = roots[1:]
-		s.mu.Lock()
-		done := s.read[root]
-		s.mu.Unlock()
-		if done {
-			continue
+	changed := len(s.read) != known
+	s.mu.Unlock()
+	if changed {
+		// A root that was indexed after our original lookup may no longer
+		// appear in served. The dependency read itself never holds locateMu.
+		if raw, err := s.Store.FetchHead(ctx, kind, ref); !errors.Is(err, storage.ErrNotFound) {
+			return checkedDependency(raw, err, ref)
 		}
-		if err := storage.IndexArtifactRoot(ctx, s.Store, storage.ArtifactControl, root); errors.Is(err, storage.ErrNotFound) {
+	}
+	for _, root := range roots {
+		if err := s.indexRoot(ctx, root); errors.Is(err, storage.ErrNotFound) {
 			continue
 		} else if err != nil {
 			return nil, err
 		}
-		s.readRemotely(root)
 		raw, err := s.Store.FetchHead(ctx, kind, ref)
 		if errors.Is(err, storage.ErrNotFound) {
 			continue
 		}
-		if err == nil && storage.Sum(raw) != ref {
-			return nil, storage.ErrCorrupt
-		}
+		raw, err = checkedDependency(raw, err, ref)
 		if err == nil {
 			// The hint is optional, like the cache.
 			_ = s.writeHint(name, root)
@@ -149,6 +159,31 @@ func (s *managementCache) locate(ctx context.Context, kind storage.Kind, ref dig
 		return raw, err
 	}
 	return nil, missing
+}
+
+// indexRoot serializes only manifest indexing. The layer fetch must stay
+// outside this lock, so multiple missing pages really can travel together.
+func (s *managementCache) indexRoot(ctx context.Context, root digest.Digest) error {
+	s.locateMu.Lock()
+	defer s.locateMu.Unlock()
+	s.mu.Lock()
+	done := s.read[root]
+	s.mu.Unlock()
+	if done {
+		return nil
+	}
+	if err := storage.IndexArtifactRoot(ctx, s.Store, storage.ArtifactControl, root); err != nil {
+		return err
+	}
+	s.readRemotely(root)
+	return nil
+}
+
+func checkedDependency(raw []byte, err error, ref digest.Digest) ([]byte, error) {
+	if err == nil && storage.Sum(raw) != ref {
+		return nil, storage.ErrCorrupt
+	}
+	return raw, err
 }
 
 // NoteArtifactRoot adds a Control this operation uses without fetching it

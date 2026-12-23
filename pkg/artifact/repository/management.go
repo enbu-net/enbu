@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha512"
 	"slices"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -88,22 +89,58 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	if cached := reads.lookup(key); cached != nil {
 		return cached, nil
 	}
-	result := make([]byte, 0, table.Size)
-	for _, ref := range table.Pages {
-		page, err := s.FetchHead(ctx, storage.ArtifactPage, address(ref))
-		if err != nil {
-			return nil, err
-		}
-		if err := checkManagementFrame(page, storage.ArtifactPage, ref); err != nil {
-			return nil, err
-		}
-		if len(page) != min(artifact.MaxFrameBytes, table.Size-len(result)) {
-			return nil, artifact.ErrInvalid
-		}
-		result = append(result, page...)
+	result, err := fetchManagementPages(ctx, s, &table)
+	if err != nil {
+		return nil, err
 	}
 	reads.remember(key, result)
 	return result, nil
+}
+
+// Only immutable, independently addressed pages are read concurrently.
+// The first read can establish the registry's dependency locator; subsequent
+// reads use bounded waves, preserving page order, individual digest/length
+// checks and the first error in table order. No partial result is cached.
+func fetchManagementPages(ctx context.Context, s storage.Store, table *pageTable) ([]byte, error) {
+	result := make([]byte, table.Size)
+	if err := fetchManagementPage(ctx, s, table.Pages[0], result[:artifact.MaxFrameBytes]); err != nil {
+		return nil, err
+	}
+	const width = 4
+	for start := 1; start < len(table.Pages); start += width {
+		end := min(start+width, len(table.Pages))
+		var wg sync.WaitGroup
+		var errs [width]error
+		for i := start; i < end; i++ {
+			wg.Go(func() {
+				lo := i * artifact.MaxFrameBytes
+				hi := min(lo+artifact.MaxFrameBytes, len(result))
+				errs[i-start] = fetchManagementPage(ctx, s, table.Pages[i], result[lo:hi])
+			})
+		}
+		wg.Wait()
+		for _, err := range errs[:end-start] {
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return result, nil
+}
+
+func fetchManagementPage(ctx context.Context, s storage.Store, ref artifact.Digest, dst []byte) error {
+	page, err := s.FetchHead(ctx, storage.ArtifactPage, address(ref))
+	if err != nil {
+		return err
+	}
+	if err := checkManagementFrame(page, storage.ArtifactPage, ref); err != nil {
+		return err
+	}
+	if len(page) != len(dst) {
+		return artifact.ErrInvalid
+	}
+	copy(dst, page)
+	return nil
 }
 
 // VerifyStagedControl checks an unpublished management draft against the
