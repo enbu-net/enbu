@@ -13,11 +13,20 @@ runs:
     - name: Select isolated aqua root
       shell: bash
       run: echo "AQUA_ROOT_DIR=$RUNNER_TEMP/enbu-aqua" >> "$GITHUB_ENV"
-    - uses: actions/cache@v6.1.0
+    - id: tools_cache
+      uses: actions/cache@v6.1.0
       if: inputs.cache == 'true'
+      # A cache is an optimization, not a prerequisite for installing tools.
+      continue-on-error: true
       with:
         path: ${{ runner.temp }}/enbu-aqua
         key: v3-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-${{ hashFiles('aqua.yaml', '.github/actions/setup-tools/action.yaml') }}
+    - name: Discard incomplete tool cache
+      if: steps.tools_cache.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::warning::Tool cache restore failed; installing into a clean aqua root"
+        rm -rf -- "${RUNNER_TEMP:?}/enbu-aqua"
     # A cached root already holds this aqua version, so only a cold cache
     # downloads from GitHub Releases. Those downloads fail with 504 for minutes
     # at a time; one delayed retry keeps an outage from failing the job.
