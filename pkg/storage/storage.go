@@ -98,18 +98,11 @@ func NamePrefix(kind Kind) (string, error) {
 }
 
 func RevFromName(prefix, name string) (digest.Digest, bool) {
-	if !strings.HasPrefix(name, prefix) {
+	h, ok := strings.CutPrefix(name, prefix)
+	if !ok || !isDigestHex(h) {
 		return "", false
 	}
-	h := strings.TrimPrefix(name, prefix)
-	if len(h) != sha512.Size384*2 {
-		return "", false
-	}
-	d := digest.NewDigestFromEncoded(Algorithm, h)
-	if !IsDigest(d) {
-		return "", false
-	}
-	return d, true
+	return digest.Digest(string(Algorithm) + ":" + h), true
 }
 
 // Algorithm is the digest every object name, signed link and checked
@@ -143,10 +136,15 @@ func ValidateDigest(d digest.Digest) error {
 func IsDigest(d digest.Digest) bool {
 	const prefix = string(Algorithm) + ":"
 	s := string(d)
-	if len(s) != len(prefix)+sha512.Size384*2 || s[:len(prefix)] != prefix {
+	h, ok := strings.CutPrefix(s, prefix)
+	return ok && isDigestHex(h)
+}
+
+func isDigestHex(s string) bool {
+	if len(s) != sha512.Size384*2 {
 		return false
 	}
-	for i := len(prefix); i < len(s); i++ {
+	for i := range len(s) {
 		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
