@@ -3,7 +3,10 @@
 // numbers project to an increasing cut number. The first rekey admits two
 // ordinary readers. We model possession of audience keys and individually
 // delivered summary copies, not cryptography, byte counts, or revocation.
-// An undecoded dependency is FETCHING, not BAD.
+// An undecoded dependency is FETCHING, not BAD. A Commit verified only
+// after a cut named an older Anchor: it is LATE (resolved for the frontier,
+// never accepted directly; README, Late edits), and only its republished
+// import under the current Anchor can enter a page.
 module next_display_history {
   type Page = { cut: int, generation: int, groups: Set[int], deletes: Set[int], omitted: int }
   type State = {
@@ -26,6 +29,7 @@ module next_display_history {
     heldPages: Set[Page],
     publishedPages: List[Page],
     truncated: bool,
+    foundAt: int -> int,           // Commit -> the cut under whose Anchor it was found
   }
 
   pure val COMMITS = 1.to(5)
@@ -35,6 +39,7 @@ module next_display_history {
   pure val FETCHING = 1
   pure val ACCEPTED = 2
   pure val BAD = 3
+  pure val LATE = 4
   pure val MAX_PAGES = 2
   pure val MAX_GROUPS = 2
 
@@ -47,17 +52,22 @@ module next_display_history {
     readerKeys: Map(1 -> Set(0), 2 -> Set(), 3 -> Set()),
     shares: READERS.mapBy(_ => Set()), sourceAudience: Map(),
     current: [], previous: [], heldPages: Set(), publishedPages: [], truncated: false,
+    foundAt: COMMITS.mapBy(_ => -1),
   }
 
   action discover(c: int): bool = all {
     s.status.get(c) == UNSEEN,
-    s' = s.with("status", s.status.set(c, FETCHING)).with("bodies", s.bodies.union(Set(c))),
+    s' = s.with("status", s.status.set(c, FETCHING)).with("bodies", s.bodies.union(Set(c)))
+      .with("foundAt", s.foundAt.set(c, s.cutNumber)),
   }
 
   action verifyAs(c: int, deleting: bool): bool = all {
     s.status.get(c) == FETCHING,
-    s' = s.with("status", s.status.set(c, ACCEPTED)).with("accepted", s.accepted.union(Set(c)))
-      .with("acceptedDeletes", if (deleting) s.acceptedDeletes.union(Set(c)) else s.acceptedDeletes),
+    if (s.foundAt.get(c) == s.cutNumber)
+      s' = s.with("status", s.status.set(c, ACCEPTED)).with("accepted", s.accepted.union(Set(c)))
+        .with("acceptedDeletes", if (deleting) s.acceptedDeletes.union(Set(c)) else s.acceptedDeletes)
+    else
+      s' = s.with("status", s.status.set(c, LATE)),
   }
 
   action verify(c: int): bool = verifyAs(c, false)
@@ -73,7 +83,7 @@ module next_display_history {
     val position = if (s.frontier < COMMITS.size()) s.frontier + 1 else COMMITS.size()
     all {
       position > s.frontier,
-      Set(ACCEPTED, BAD).contains(s.status.get(position)),
+      Set(ACCEPTED, BAD, LATE).contains(s.status.get(position)),
       s' = s.with("frontier", position),
     }
   }
@@ -154,7 +164,11 @@ module next_display_history {
   val truthful = pageSets(s.publishedPages).forall(p =>
     p.groups.subseteq(s.covered) and p.groups.size() <= MAX_GROUPS and p.deletes.subseteq(p.groups))
   val safeFrontier = COMMITS.filter(c => c <= s.frontier).forall(c =>
-    Set(ACCEPTED, BAD).contains(s.status.get(c)))
+    Set(ACCEPTED, BAD, LATE).contains(s.status.get(c)))
+  // Only Commits under the current Anchor are accepted; a late one never
+  // reaches a page or the deletable set by itself.
+  val lateNotAccepted = s.accepted.forall(c => s.foundAt.get(c) == s.cutNumber)
+    and COMMITS.filter(c => s.status.get(c) == LATE).forall(c => not(s.covered.contains(c)) and not(s.mayRetire.contains(c)))
   val unfinishedNotLost = COMMITS.filter(c => s.status.get(c) == FETCHING).forall(c =>
     s.bodies.contains(c) and not(s.covered.contains(c)))
   val admissionDoesNotGrantHistory = READERS.forall(d => ordinaryHistory(s, d).forall(page =>
@@ -163,7 +177,7 @@ module next_display_history {
     display(s, d).exclude(s.shares.get(d)).forall(page =>
       s.readerKeys.get(d).contains(s.sourceAudience.get(page.cut))))
   val safety = and {
-    boundedAndCarried, retained, truthful, safeFrontier, unfinishedNotLost,
+    boundedAndCarried, retained, truthful, safeFrontier, unfinishedNotLost, lateNotAccepted,
     admissionDoesNotGrantHistory, grantDoesNotGrantOtherHistory,
   }
 
@@ -180,7 +194,8 @@ module next_display_history {
   run retryResumesFrontierTest = init
     .then(discover(1)).then(discover(2)).then(verify(2)).then(cut(false))
     .then(verify(1)).then(advance).then(advance)
-    .expect(s.frontier == 2 and not(s.covered.contains(1)))
+    .expect(s.frontier == 2 and not(s.covered.contains(1)) and s.status.get(1) == LATE)
+    .then(cut(false)).expect(not(s.covered.contains(1)) and not(s.mayRetire.contains(1)))
 
   run invalidDoesNotEnterHistoryTest = init
     .then(discover(1)).then(quarantine(1)).then(advance).then(cut(false))
