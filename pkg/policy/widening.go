@@ -68,6 +68,22 @@ func (d *Decision) eachNewGrant(action Action, others []*Decision, yield func(de
 	if !slices.ContainsFunc(d.unlisted, func(g Grant) bool { return g.Action == action }) {
 		return
 	}
+	envs := d.unlistedEnvironments(others)
+	for _, g := range d.unlisted {
+		if g.Action != action {
+			continue
+		}
+		for _, env := range envs {
+			if isNew(g.Device, env) && !yield(g.Device, env) {
+				return
+			}
+		}
+	}
+}
+
+// unlistedEnvironments returns the ordered union of the unlisted sentinel
+// and environments only the previous decisions list.
+func (d *Decision) unlistedEnvironments(others []*Decision) []string {
 	envs := []string{UnlistedEnv}
 	if len(others) == 1 {
 		// CheckWidening has one previous decision, whose map already
@@ -89,16 +105,7 @@ func (d *Decision) eachNewGrant(action Action, others []*Decision, yield func(de
 		envs = slices.AppendSeq(make([]string, 0, len(seen)), maps.Keys(seen))
 	}
 	slices.Sort(envs)
-	for _, g := range d.unlisted {
-		if g.Action != action {
-			continue
-		}
-		for _, env := range envs {
-			if isNew(g.Device, env) && !yield(g.Device, env) {
-				return
-			}
-		}
-	}
+	return envs
 }
 
 // WideningError says that a change lets Device read or write Env without the
