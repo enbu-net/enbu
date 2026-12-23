@@ -195,19 +195,19 @@ func readGrantFields(v ast.Value, ix rosterIndex, g *Grant) error {
 			s, err := readString(value)
 			g.Device = ix.canonical(s)
 			return err
-		case "action":
+		case grantActionKey:
 			s, err := readString(value)
 			g.Action = canonicalAction(s)
 			return err
-		case "target":
+		case grantTargetKey:
 			return readFields(value, func(key string, value ast.Value) error {
 				s, err := readString(value)
 				switch key {
-				case "env":
+				case grantEnvKey:
 					g.Target.Env = ix.canonical(s)
 				case grantDeviceKey:
 					g.Target.Device = ix.canonical(s)
-				case "role":
+				case grantRoleKey:
 					g.Target.Role = s
 				default:
 					return fmt.Errorf("unknown target field %q", key)

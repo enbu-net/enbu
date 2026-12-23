@@ -2,14 +2,20 @@ package policy
 
 import "github.com/open-policy-agent/opa/v1/ast"
 
-const grantDeviceKey = "device"
+const (
+	grantDeviceKey = "device"
+	grantActionKey = "action"
+	grantTargetKey = "target"
+	grantEnvKey    = "env"
+	grantRoleKey   = "role"
+)
 
 var (
 	grantDeviceTerm = ast.InternedTerm(grantDeviceKey)
-	grantActionTerm = ast.InternedTerm("action")
-	grantTargetTerm = ast.InternedTerm("target")
-	grantEnvTerm    = ast.InternedTerm("env")
-	grantRoleTerm   = ast.InternedTerm("role")
+	grantActionTerm = ast.InternedTerm(grantActionKey)
+	grantTargetTerm = ast.InternedTerm(grantTargetKey)
+	grantEnvTerm    = ast.InternedTerm(grantEnvKey)
+	grantRoleTerm   = ast.InternedTerm(grantRoleKey)
 )
 
 // readGrantObject handles the complete, strictly recognized common shape.

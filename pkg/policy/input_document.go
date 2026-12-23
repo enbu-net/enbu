@@ -13,9 +13,9 @@ func inputDocument(in input) map[string]any {
 			return map[string]string{"id": policyString(d.ID), "name": policyString(d.Name)}
 		}),
 		"bindings": policyArray(r.Bindings, func(b Binding) any {
-			fields := map[string]string{"device": policyString(b.Device), "role": policyString(b.Role)}
+			fields := map[string]string{grantDeviceKey: policyString(b.Device), grantRoleKey: policyString(b.Role)}
 			if b.Env != "" {
-				fields["env"] = policyString(b.Env)
+				fields[grantEnvKey] = policyString(b.Env)
 			}
 			return fields
 		}),
@@ -27,7 +27,7 @@ func inputDocument(in input) map[string]any {
 	if in.Change != nil {
 		doc["change"] = map[string]any{
 			"required": policyArray(in.Change.Required, func(r Request) any {
-				return map[string]any{"action": policyString(string(r.Action)), "target": policyTarget(r.Target)}
+				return map[string]any{grantActionKey: policyString(string(r.Action)), grantTargetKey: policyTarget(r.Target)}
 			}),
 			"signers": policyStrings(in.Change.Signers),
 		}
@@ -67,7 +67,7 @@ func policyStrings(values []string) any {
 
 func policyTarget(target Target) map[string]string {
 	fields := make(map[string]string, 3)
-	for _, entry := range [...]struct{ name, value string }{{"env", target.Env}, {"device", target.Device}, {"role", target.Role}} {
+	for _, entry := range [...]struct{ name, value string }{{grantEnvKey, target.Env}, {grantDeviceKey, target.Device}, {grantRoleKey, target.Role}} {
 		if entry.value != "" {
 			fields[entry.name] = policyString(entry.value)
 		}
