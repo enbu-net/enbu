@@ -35,7 +35,7 @@ func (r *Register) ReplayWithin(queue map[Digest]*Changes, limit int, keep map[D
 	parents := make(map[Digest][]Digest, len(queue))
 	var invalid []Digest
 	for id, c := range queue {
-		if r.applied[id] {
+		if r.Applied(id) {
 			delete(queue, id)
 			continue
 		}
@@ -53,7 +53,7 @@ func (r *Register) ReplayWithin(queue map[Digest]*Changes, limit int, keep map[D
 	if !ok {
 		return ErrDependency
 	}
-	applied := func(p Digest) bool { return r.applied[p] }
+	applied := func(p Digest) bool { return r.Applied(p) }
 	for _, id := range order {
 		if keep[id] && !slices.ContainsFunc(parents[id], func(p Digest) bool { return !applied(p) }) {
 			if err := r.applyValidated(id, queue[id]); err != nil {
@@ -64,7 +64,7 @@ func (r *Register) ReplayWithin(queue map[Digest]*Changes, limit int, keep map[D
 	refused := make(map[Digest]bool)
 	var dropped []Digest
 	for _, id := range order {
-		if r.applied[id] {
+		if r.Applied(id) {
 			continue
 		}
 		if r.ReceiptCount()+len(queue[id].Edits) > limit || slices.ContainsFunc(parents[id], func(p Digest) bool { return refused[p] }) {
@@ -95,7 +95,7 @@ func (r *Register) replayParents(id Digest, c *Changes, queue map[Digest]*Change
 			if r.Known(v) {
 				continue
 			}
-			if r.applied[v.Commit] || !queue[v.Commit].mayContain(v.Artifact) {
+			if r.Applied(v.Commit) || !queue[v.Commit].mayContain(v.Artifact) {
 				return nil, false
 			}
 			refs = append(refs, v.Commit)

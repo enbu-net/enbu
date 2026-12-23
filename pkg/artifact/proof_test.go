@@ -41,7 +41,7 @@ func TestReplayWithPinnedBaseAndMissingParent(t *testing.T) {
 	if err := r.Replay(queue); err != nil {
 		t.Fatal(err)
 	}
-	if !r.applied[Digest{2}] || r.applied[Digest{3}] || r.applied[Digest{4}] {
+	if !r.Applied(Digest{2}) || r.Applied(Digest{3}) || r.Applied(Digest{4}) {
 		t.Fatal("wrong pending set")
 	}
 }

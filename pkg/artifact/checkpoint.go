@@ -58,13 +58,13 @@ func (r *Register) PlanBaseline(receipts []Receipt, candidates []Candidate) (*Re
 			}
 			continue
 		}
-		if next.applied[v.Commit] {
+		if next.Applied(v.Commit) {
 			return nil, nil, ErrInvalid
 		}
 		pending[v.Commit] = true
 	}
 	for v := range next.observed {
-		if r.applied[v.Commit] && !r.Known(v) {
+		if r.Applied(v.Commit) && !r.Known(v) {
 			return nil, nil, ErrInvalid
 		}
 	}
