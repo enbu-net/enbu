@@ -127,8 +127,19 @@ func (v *VerifiedControl) Writer(scope artifact.ID, device artifact.Digest) (sig
 	return p.signingKey(), nil
 }
 
-func deviceName(id artifact.Digest) string { return hex.EncodeToString(id[:]) }
-func scopeName(id artifact.ID) string      { return hex.EncodeToString(id[:]) }
+// Encode into fixed-size stack storage. Only the returned string needs
+// to survive the call; hex.EncodeToString also allocates a scratch slice.
+func deviceName(id artifact.Digest) string {
+	var buf [2 * len(id)]byte
+	hex.Encode(buf[:], id[:])
+	return string(buf[:])
+}
+
+func scopeName(id artifact.ID) string {
+	var buf [2 * len(id)]byte
+	hex.Encode(buf[:], id[:])
+	return string(buf[:])
+}
 
 // A draft may supply parent references for loading. Only verify can
 // promote these exact parsed bytes to a VerifiedControl.
