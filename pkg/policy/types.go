@@ -1,11 +1,9 @@
 package policy
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 )
 
 // Action is something a device may be allowed to do. The list is fixed by
@@ -212,19 +210,6 @@ func (g Grant) validate(roster rosterIndex, d *Decision) error {
 		// The workspace is always in the roster.
 	}
 	return nil
-}
-
-// compareGrants orders grants by device, action, then target. It compares
-// field by field, without building a key, since a decision of a thousand
-// devices sorts and searches tens of thousands of grants.
-func compareGrants(a, b Grant) int {
-	return cmp.Or(
-		strings.Compare(a.Device, b.Device),
-		strings.Compare(string(a.Action), string(b.Action)),
-		strings.Compare(a.Target.Env, b.Target.Env),
-		strings.Compare(a.Target.Device, b.Target.Device),
-		strings.Compare(a.Target.Role, b.Target.Role),
-	)
 }
 
 // Request is one action a change needs.

@@ -29,13 +29,14 @@ import (
 // first, the roots it answered, until the dependency is found.
 type managementCache struct {
 	storage.Store
-	cache  storage.Store
-	dir    string
-	graph  bool
-	mu     sync.Mutex
-	served []digest.Digest        // Control roots answered here and not read remotely
-	read   map[digest.Digest]bool // Control roots this operation read remotely
-	staged []string               // dependency names published since the last root
+	cache    storage.Store
+	dir      string
+	graph    bool
+	mu       sync.Mutex
+	locateMu sync.Mutex
+	served   []digest.Digest        // Control roots answered here and not read remotely
+	read     map[digest.Digest]bool // Control roots this operation read remotely
+	staged   []string               // dependency names published since the last root
 }
 
 // prefetchWidth is how many Controls a listing downloads at once. A device
@@ -109,6 +110,18 @@ func (s *managementCache) fetchRemote(ctx context.Context, kind storage.Kind, re
 // Each read root indexes its layers, so the dependency is then tried again.
 // The remembered root is only a hint: a wrong one costs one read.
 func (s *managementCache) locate(ctx context.Context, kind storage.Kind, ref digest.Digest, missing error) ([]byte, error) {
+	// Multiple page misses can refer to the same root. One indexes its
+	// manifest; the others can then read their own layer without repeating it.
+	s.locateMu.Lock()
+	defer s.locateMu.Unlock()
+	if raw, err := s.Store.FetchHead(ctx, kind, ref); err == nil {
+		if storage.Sum(raw) != ref {
+			return nil, storage.ErrCorrupt
+		}
+		return raw, nil
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		return nil, err
+	}
 	name, err := storage.Name(kind, ref)
 	if err != nil {
 		return nil, err

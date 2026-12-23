@@ -102,21 +102,43 @@ func decide(roster Roster, out *output) (*Decision, error) {
 	}
 	slices.SortFunc(grants, compareGrants)
 	grants = slices.CompactFunc(grants, func(a, b Grant) bool { return compareGrants(a, b) == 0 })
+	d.splitGrants(grants)
+	// Validate after indexing both lists: a grant's position in the policy
+	// must not matter, including grants for the unlisted environment.
+	for _, list := range [][]Grant{d.Grants, d.unlisted} {
+		for _, g := range list {
+			if g.Action == EnvWrite && !d.Allowed(g.Device, EnvRead, g.Target) {
+				return nil, fmt.Errorf("%w: env.write requires env.read on the same environment", ErrInvalidDecision)
+			}
+		}
+	}
+	return d, nil
+}
+
+// splitGrants reuses the already sorted, compacted grant storage. The
+// listed and unlisted subsequences retain their original canonical order.
+func (d *Decision) splitGrants(grants []Grant) {
+	count := 0
+	for _, g := range grants {
+		if g.Target.Env == UnlistedEnv {
+			count++
+		}
+	}
+	if count > 0 {
+		d.unlisted = make([]Grant, 0, count)
+	}
+	listed := grants[:0]
 	for _, g := range grants {
 		if g.Target.Env == UnlistedEnv {
 			d.unlisted = append(d.unlisted, g)
 		} else {
-			d.Grants = append(d.Grants, g)
+			listed = append(listed, g)
 		}
 	}
-	// Validate after indexing both lists: a grant's position in the policy
-	// must not matter, including grants for the unlisted environment.
-	for _, g := range grants {
-		if g.Action == EnvWrite && !d.Allowed(g.Device, EnvRead, g.Target) {
-			return nil, fmt.Errorf("%w: env.write requires env.read on the same environment", ErrInvalidDecision)
-		}
+	clear(grants[len(listed):])
+	if len(listed) > 0 {
+		d.Grants = listed
 	}
-	return d, nil
 }
 
 // readGrants reads a set or array of grants, each an object of exactly the
@@ -126,18 +148,22 @@ func readGrants(v ast.Value, ix rosterIndex) ([]Grant, error) {
 	var items []*ast.Term
 	switch v := v.(type) {
 	case ast.Set:
+		if v.Len() > maxGrants {
+			return nil, grantLimitError(v.Len())
+		}
 		items = v.Slice()
 	case *ast.Array:
-		for i := range v.Len() {
-			items = append(items, v.Elem(i))
+		if v.Len() > maxGrants {
+			return nil, grantLimitError(v.Len())
+		}
+		items = make([]*ast.Term, v.Len())
+		for i := range items {
+			items[i] = v.Elem(i)
 		}
 	case ast.Null:
 		return nil, nil
 	default:
 		return nil, fmt.Errorf("%w: grants are not a set", ErrInvalidDecision)
-	}
-	if len(items) > maxGrants {
-		return nil, fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, len(items), maxGrants)
 	}
 	grants := make([]Grant, 0, len(items))
 	for _, item := range items {
@@ -148,6 +174,10 @@ func readGrants(v ast.Value, ix rosterIndex) ([]Grant, error) {
 		grants = append(grants, g)
 	}
 	return grants, nil
+}
+
+func grantLimitError(count int) error {
+	return fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, count, maxGrants)
 }
 
 func readGrant(v ast.Value, ix rosterIndex) (Grant, error) {
@@ -210,16 +240,6 @@ func readString(v ast.Value) (string, error) {
 		return "", nil
 	}
 	return "", fmt.Errorf("%v is not a string", v)
-}
-
-// canonicalAction returns the Action constant named s, or s.
-func canonicalAction(s string) Action {
-	for a := range actionKinds {
-		if string(a) == s {
-			return a
-		}
-	}
-	return Action(s)
 }
 
 func strictUnmarshal(raw []byte, v any) error {
