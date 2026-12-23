@@ -370,7 +370,13 @@ since the last cut), which it needs anyway to know what the cut applied
 and which sources it certified) but not the Snapshot pack, so a cut costs
 each device nothing proportional to the scope's size. A mismatch is a
 warning and stops administration; the device then fetches the Snapshot
-pack to show the difference. The previous Snapshot comes from the
+pack to show the difference. The digest is also what ties the pack to the
+audit: the Authority decodes the pack it stored and checks its audit view
+against the digest before it publishes the Anchor, and every device that
+fetches a Snapshot pack (a new device, one that skipped Anchors, one that
+needs material) checks the same before using it, so a pack that lost or
+changed a candidate is a fault, never a silent difference between devices
+that audited and devices that read the pack. The previous Snapshot comes from the
 device's own pin (kept in its local state), so deleting the previous
 Snapshot root does not stop the audit; a device that never held the
 previous Snapshot (a new device, or one that skipped Anchors) cannot

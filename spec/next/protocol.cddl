@@ -355,6 +355,8 @@ candidate = [
 ;   key    = HKDF-SHA-384(ikm = data key of this Anchor's generation,
 ;                         salt = scope, info = "enbu.snapshot.digest.v1", 48)
 ;   digest = HMAC-SHA-384(key, deterministic CBOR of the audit view)
+; The Authority checks its stored pack against the digest before publishing
+; the Anchor, and every device that fetches the pack checks it before use.
 ; Only readers can compute it; storage sees an opaque value that repeats
 ; only when the same generation holds the same state.
 audit-identity = [size: uint, sha384: digest]

@@ -326,10 +326,13 @@ A device that missed k Anchors:
    (re)approval draws a new one, so an explicit re-approval is visible
    without replaying the Anchors in between. The baseline is the value it
    pinned (kept, with the card digest, for every device it saw revoked)
-   or, after a handover it followed only after review, the value in that
-   term's first Anchor, because an addition on the way re-approves nobody
-   (README, Trust plane); an emergency term's first Anchor is the
-   Root-approved membership itself. The intermediate Anchors were signed
+   or, after a handover with no verified path from its pin (the Grant's
+   base skips the pin), the value in that term's first Anchor, because an
+   addition on the way re-approves nobody (README, Trust plane); an
+   emergency term's first Anchor is the Root-approved membership itself.
+   Needing review is a separate question: a Recovery-only Grant whose base
+   descends from the pin is reviewed, but its path is verified, so the pin
+   stays the baseline and a re-approval on that path counts. The intermediate Anchors were signed
    by the same Authority chain it verifies. `next_keys` checks this as
    `catchUp`: the answer equals that of replaying every Anchor, and
    comparing with the pin across a reviewed handover, or keeping the value
