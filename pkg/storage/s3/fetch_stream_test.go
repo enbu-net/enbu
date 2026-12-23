@@ -89,6 +89,7 @@ func BenchmarkFetchHeadSingleGet(b *testing.B) { benchmarkFetchHead(b, 0) }
 func BenchmarkFetchHeadSingleGetLatency(b *testing.B) { benchmarkFetchHead(b, 20*time.Millisecond) }
 
 func benchmarkFetchHead(b *testing.B, delay time.Duration) {
+	b.Helper()
 	data := bytes.Repeat([]byte{9}, 640<<10)
 	store, _, _ := fetchFixture(b, data, false, delay)
 	rev := storage.Sum(data)
