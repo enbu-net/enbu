@@ -100,6 +100,56 @@ func TestArtifactUnreadableEarlierCommitDoesNotStopLoading(t *testing.T) {
 	artifactOK(t, err)
 }
 
+// A teammate pulls the removed device's edit before the removal reaches it.
+// It must still load the workspace afterwards, and keeps that edit in its
+// own recovery, as for any Commit it accepted that the cut leaves out.
+func TestArtifactAcceptedEditOfARemovedDeviceKeepsLoading(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	backend := storagetest.NewMemory()
+	adminStore := &beforeCut{Store: &Store{Store: backend, Tape: NewTape(12, "accepted-admin")}}
+	admin := artifactSimulationApp(t, adminStore)
+	writer := artifactSimulationApp(t, &Store{Store: backend, Tape: NewTape(12, "accepted-writer")})
+	teammate := artifactSimulationApp(t, &Store{Store: backend, Tape: NewTape(12, "accepted-teammate")})
+	loc, err := admin.ArtifactInit(ctx, artifactFixtureURL)
+	artifactOK(t, err)
+	device := enrollArtifactActor(t, admin, writer, loc)
+	enrollArtifactActor(t, admin, teammate, loc)
+	initial, err := admin.ArtifactApply(ctx, loc, artifactInputs())
+	artifactOK(t, err)
+	var late app.ArtifactApplyResult
+	adminStore.action = func() error {
+		writes := artifactInputs()[1:]
+		version := artifact.Version{Artifact: writes[0].ID}
+		if _, err := hex.Decode(version.Commit[:], []byte(initial.Commit)); err != nil {
+			return err
+		}
+		writes[0].Observed = []artifact.Version{version}
+		writes[0].Source = bytes.NewBufferString("A=from-removed-device\n")
+		if late, err = writer.ArtifactApply(ctx, loc, writes); err != nil {
+			return err
+		}
+		read := artifact.Version{Artifact: writes[0].ID}
+		if _, err := hex.Decode(read.Commit[:], []byte(late.Commit)); err != nil {
+			return err
+		}
+		var out bytes.Buffer
+		return teammate.ArtifactExport(ctx, loc, read, &out)
+	}
+	_, err = admin.ArtifactRemoveMember(ctx, loc, device)
+	artifactOK(t, err)
+	view, err := teammate.ArtifactQuery(ctx, loc)
+	artifactOK(t, err)
+	if !slices.Contains(view.Recovery, late.Commit) {
+		t.Fatalf("the accepted edit is not in the teammate's recovery: %v", view.Recovery)
+	}
+	adminView, err := admin.ArtifactQuery(ctx, loc)
+	artifactOK(t, err)
+	if slices.Contains(adminView.Recovery, late.Commit) {
+		t.Fatalf("the removed device's Commit is offered to the administrator: %v", adminView.Recovery)
+	}
+}
+
 func decodeHex(t *testing.T, dst []byte, s string) {
 	t.Helper()
 	if _, err := hex.Decode(dst, []byte(s)); err != nil {
