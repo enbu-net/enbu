@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/opencontainers/go-digest"
@@ -39,11 +40,8 @@ func (k Kind) HeadLimit() int64 {
 
 // ReadHead verifies the entire CBOR frame against its content address.
 func (k Kind) ReadHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, error) {
-	if !k.ArtifactObject() || size <= 0 {
-		return nil, ErrCorrupt
-	}
-	if size > k.HeadLimit() {
-		return nil, ErrTooLarge
+	if err := k.checkHeadSize(size); err != nil {
+		return nil, err
 	}
 	b := make([]byte, size)
 	if _, err := io.ReadFull(io.NewSectionReader(r, 0, size), b); err != nil {
@@ -53,6 +51,46 @@ func (k Kind) ReadHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, er
 		return nil, ErrCorrupt
 	}
 	return b, nil
+}
+
+// VerifyHead checks the same complete frame and content address as ReadHead
+// without retaining the body. This is for local read-back after publication;
+// remote backends may prefer one complete read to avoid range requests.
+func (k Kind) VerifyHead(r io.ReaderAt, size int64, rev digest.Digest) error {
+	if err := k.checkHeadSize(size); err != nil {
+		return err
+	}
+	const chunk = 32 << 10
+	buf := make([]byte, min(size, chunk))
+	h := Algorithm.Hash()
+	reader := io.NewSectionReader(r, 0, size)
+	for remaining := size; remaining > 0; {
+		part := buf[:min(remaining, chunk)]
+		if _, err := io.ReadFull(reader, part); err != nil {
+			if remaining != size && errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		if _, err := h.Write(part); err != nil {
+			return err
+		}
+		remaining -= int64(len(part))
+	}
+	if digest.NewDigest(Algorithm, h) != rev {
+		return ErrCorrupt
+	}
+	return nil
+}
+
+func (k Kind) checkHeadSize(size int64) error {
+	if !k.ArtifactObject() || size <= 0 {
+		return ErrCorrupt
+	}
+	if size > k.HeadLimit() {
+		return ErrTooLarge
+	}
+	return nil
 }
 
 func (k Kind) ArtifactRoot() bool { return k == ArtifactControl || k == ArtifactCommit }
