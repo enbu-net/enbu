@@ -29,7 +29,7 @@ signature = [
   value: bstr,
 ]
 
-statement = root / grant / anchor / commit / resume-request
+statement = root / grant / anchor / commit / join-request
 
 ; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
 ; It appears only inside a device-card.
@@ -442,7 +442,7 @@ recovery-seal = [
 ]
 
 ; The immutable public part of a device (or a Recovery Code key): what
-; its enrollment carried. Its object ID is the device-id. It names no
+; its join request carried. Its object ID is the device-id. It names no
 ; workspace, so the genesis Root can carry its signers' cards; a device's
 ; keys are made for one workspace anyway.
 device-card = [
@@ -553,17 +553,28 @@ path-index = [
 path-page = [* [* pack-ref / null]] ; per level of that subtree, node refs in index order
 
 ; Inbox record, signed by the device (a statement kind of its own, never
-; valid as another kind). A resume request comes from a suspended device,
-; which holds no current key, so it is only signed, like an enrollment
-; request: it carries no secret.
-resume-request = [
-  kind: "enbu.resume",
+; valid as another kind): the one way a device asks for a scope, whether it
+; is new (pause null) or suspended (pause set). It carries no secret, so a
+; device that holds no current key can make it. One request per scope it
+; asks for, tagged j-{scope}-{device-id} in the Inbox repository; the
+; scope's Authority answers by an Anchor (the roster lists the device, or
+; it declines), and the next deletion plan of that scope removes it. The
+; approving app groups one device's requests across the scopes it manages
+; into one card.
+join-request = [
+  kind: "enbu.join",
   version: 1,
   workspace: id,
   scope: id,
-  device: device-id,
-  pause: bstr .size 16,             ; the seat's `pause`, as the device read
-                                    ; it; approved only while the current
-                                    ; seat still holds the same value
+  card: device-card,                ; inline, so the request verifies alone;
+                                    ; device-id = SHA-384 of it
+  name: bstr,                       ; self-declared name, age-encrypted to the
+                                    ; recipient of the Authority the scope's
+                                    ; current Grant names; display only (the
+                                    ; final name is the roster's)
+  pause: bstr .size 16 / null,      ; null for a new device; for a suspended
+                                    ; one the seat's `pause` as it read it,
+                                    ; approved only while the current seat
+                                    ; still holds the same value
   nonce: bstr .size 16,             ; shown as the comparison code on both sides
 ]

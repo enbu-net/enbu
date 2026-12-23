@@ -798,7 +798,7 @@ type Store interface {
   | Repository | Holds | Listed |
   | --- | --- | --- |
   | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (a Grant with its Authority's device card; an Anchor with the roster, seat, tree and path packs and the device cards it introduced); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
-  | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value) | yes, the Inbox |
+  | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value), join requests | yes, the Inbox |
 
   A pack-ref in an Anchor to its Snapshot, history-index or history-page
   packs therefore resolves to `{name}`, every other Anchor pack to
@@ -977,6 +977,7 @@ edits are deleted:
 | History index and pages | while held by a retained Snapshot root, within the bounded window | display only; no separate root or listing |
 | Commit roots and Changes packs | until covered and not held by the Snapshot, or listed in `handles` | late-edit recovery |
 | Material chunks | while a kept Snapshot root or stored Commit root holds them | values |
+| Join requests | until the scope's Authority answers by an Anchor, then the next deletion plan | asking for a scope (new or suspended device) |
 | Deletion plans (`deletions`) and their roots | until executed and repeated by the next Anchor's plan | GC across terms |
 
 Storage therefore grows with administrative changes (O(A) small records,
@@ -1195,20 +1196,74 @@ availability because the Authority is not always online.
 | Recovery Code thief | Read the scopes the code was granted; appoint an Authority that devices without a working owner (or a new device) accept | Take over a device that still works: it asks for review, and its owner can answer with a higher term |
 | Restored backup | Make the Authority equivocate | Go unnoticed by devices that see both records |
 
-## Beginner UX
+## UX for beginners and organizations
 
-People never see Anchor, Grant, term or Checkpoint. Administration shows
+People never see Anchor, Grant, term or Checkpoint. Every flow below is
+one screen with one main action, and every stop has a way out that the
+app offers, not a document.
+
+Setup and recovery. Setup ends with the Recovery Kit (save as PDF only on
+request, or print), then asks the person to type two groups of the code
+from the kit, to make sure it was written down. Administration shows
 "managed by: こたのPC", "recovery: 2 ways registered" (or a permanent "no
 recovery" notice), and "waiting for approval" when the managing device is
-offline; files keep syncing meanwhile. Setup ends with the Recovery Kit
-(save as PDF only on request, or print), then asks the person to type two
-groups of the code from the kit, to make sure it was written down.
-Removing someone shows progress until every environment is re-encrypted,
-then a list of the values they could see ("change these where they are
-issued"), each with "I've changed it".
+offline; files keep syncing meanwhile.
+
+Joining. An invite is a link or code holding only the storage URL and
+the genesis reference (no secret; anyone with storage access could find
+both). The new device signs in to the storage if needed, makes its keys,
+and publishes one join request per scope it asks for (protocol.cddl
+`join-request`): its card, its self-declared name encrypted to that
+scope's Authority, and a nonce shown as a comparison code. The approver's
+app gathers one device's requests across every scope that device manages
+into one card: the name, the code to compare, "new person" or "another
+device of" an existing person, and the rights per scope, defaulting to
+the invite's. A small team whose admin device manages every scope
+therefore approves once; an organization whose scopes have different
+managers approves per manager ("production: waiting for 佐藤のPC"). A
+suspended device asks the same way, and its card says "paused since …".
+
+Removing. Removing someone shows progress until every scope is
+re-encrypted, then a list of the values they could see ("change these
+where they are issued"), each with "I've changed it". Several removals or
+pauses can be made together, sharing the re-encryption.
+
+When the managing device is away. Joins, removals, pauses and cuts wait
+for a scope's Authority; edits do not. Removal latency is a security
+property for an organization (an employee who left keeps reading new
+values until the removal is published), so the app shows how long a
+scope's Authority has been silent, and every admin device that reads the
+scope offers "manage it from this PC": a normal Grant of the next term
+naming itself (keys.md, Operations; with k > 1 the other admins confirm
+it). The old Authority stops when it next syncs. Nothing new is needed
+for this: it is the handover the trust plane already has.
+
+When something needs a person. Each halt in this document has one
+screen:
+
+| Situation | What the person sees | Way out |
+| --- | --- | --- |
+| A Recovery Code was used (Recovery-only Root update or Grant) | "The Recovery Code was used on 12-23 to add 新しいPC" | "That was me" follows it; "That wasn't me" makes a normal handover of a higher term from this device, removes the code from the Root and starts a new kit (admin devices only; others are told to contact an admin and keep working) |
+| Two Anchors at one position, or two Grants of one term | "Management of production split in two" | admin devices that read the scope: "manage it from this PC" (a newer term clears the halt); others: files keep syncing, an admin is asked |
+| Two Root updates of one Root | both shown with their signers and dates | an admin picks one; the other's signers are told |
+| A handover whose base skips the pin | "production has a new manager: 佐藤のPC" | follow it or ask an admin; members it removed stay removed either way |
+| Storage fault (a missing control record) | "Storage is missing records; nothing was changed" | retry; deletions stay stopped until it clears |
+
 Late edits are imported silently unless they conflict, in which case the
-person compares "changes still on this PC" with the current value. Joining
-shows approval per scope ("production: waiting for こたのPC").
+person compares "changes still on this PC" with the current value.
+
+Organizations. Storage access follows GitHub (or the S3 account):
+removing someone from the GitHub organization, for example through the
+identity provider's SCIM, cuts their storage access at once, and the enbu
+removal cuts their key access; an offboarding checklist in the admin
+screen names both. Per-scope managers keep, for example, production
+approvals with the team that runs production. The administrative history
+(Roots, Grants, Anchors and rosters, kept forever) is the audit log of
+who could read and write what and who decided it: an export writes it
+with the signatures, so an auditor verifies it offline. Out of scope for
+this draft: linking roster entries to identity-provider accounts, a
+second approver for a scope's membership changes, and audit of reads
+(storage reads are not signed).
 
 ## Verification status
 

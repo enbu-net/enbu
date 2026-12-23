@@ -64,7 +64,7 @@ stated per person and device in the scope's roster.
 A **device card** is the immutable, content-addressed public part of a
 device: its signing key and its age recipient, nothing else (about
 4.7 KB). It carries no name: the self-declared name travels in the
-enrollment request to the admins, and the final name lives only in the
+join request to the scope's Authority, and the final name lives only in the
 encrypted roster, so a storage reader who follows a seat to a card learns
 keys, not who holds them. Cards are fetched by digest and cached forever. A device
 needs another device's card only to verify that device's signature (the
@@ -103,7 +103,7 @@ card. A Recovery Code key has a card too and is named the same way. Every
 record uses it, and nothing else names a device: a signature's `signer`,
 `commit.author`, `origin.author`, the Snapshot's `candidate.author`, the
 Grant's `authority`, seats, seed wraps, `made-by`, recovery seals and
-resume requests. The Root carries its signers' cards whole, so it
+join requests. The Root carries its signers' cards whole, so it
 verifies on its own. A verifier fetches a card by its ID (cached
 forever), checks the signature with the key in it, and finds the
 device's rights through its seat (device to leaf), the leaf's person and
@@ -135,7 +135,7 @@ that scope (arity below).
 - **Suite.** Every seal is HPKE base mode with KEM `MLKEM768X25519`, KDF
   HKDF-SHA384 and AEAD AES-256-GCM, all from `crypto/hpke`. The wire
   shapes (`keys-head`, `roster-page`, `tree-node`, `tree-leaf`,
-  `path-index`, `seat-index`, `resume-request`) are in
+  `path-index`, `seat-index`, `join-request`) are in
   protocol.cddl.
 - Node records are packs, content-addressed and referenced from their
   parent and from the Anchor (`tree`), so an unchanged subtree is shared by
@@ -276,10 +276,11 @@ nothing expires by itself, and there is no lease or renewal record.
   enbu learns nothing more about use, on purpose.
 - A suspended device that comes back sees "this device is paused; an
   administrator has been asked to resume it", and publishes a
-  signed **resume request** (like an enrollment, with the same comparison
-  code shown on both sides). It holds no current data key, so the request
-  is signed but not encrypted; it carries no secret, only the device, its
-  seat's pause ID (16 random bytes the Authority draws when it suspends
+  signed **join request** for each scope it was paused in: the same
+  record a new device sends (protocol.cddl `join-request`), with the same
+  comparison code shown on both sides. It holds no current data key, so the request
+  is signed and only its name is encrypted (to the Authority); it carries
+  no secret, only its card, its seat's pause ID (16 random bytes the Authority draws when it suspends
   the device, kept in the seat until it is resumed, however many Anchors
   follow) and the code's nonce. An admin approves it in the same banner as a
   join. The device keeps its keys and its local state; the approval draws
@@ -295,7 +296,7 @@ needs an admin's approval, matching the invariant "revoked rights never
 return without explicit re-approval". The plaintext tree and seat index
 reveal to storage readers which device cards hold `read` in the scope, how they group into persons,
 and which cards are suspended; names and rights stay in the encrypted
-roster. A resume request reveals that a suspended device asked; an
+roster. A join request with a pause ID reveals that a suspended device asked; an
 approval needs the matching code; the request names the seat's pause
 ID, and is approved only while the device's current seat still holds it,
 so a request from an earlier suspension is
@@ -352,7 +353,7 @@ Anchor or thousands (a new device is the case with no pin: it skips steps
    on resume, is caught.
 
 If it was suspended meanwhile, its seat in step 3 has no leaf, and it goes
-to the resume request without downloading anything else.
+to the join request without downloading anything else.
 
 ## Round trips
 

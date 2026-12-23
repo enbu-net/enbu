@@ -39,8 +39,9 @@ Costs are stated in four separate variables, never folded into one
 (Root updates, Grants, Anchors kept), U Commits made under the current
 Anchors and not cut yet, pending late Commits L, and pending deletions D,
 of which D_c are covered Commit roots whose tags still sit in the Inbox
-repository. The Inbox listing holds U + L + D_c Commit tags plus at most
-2S Snapshot tags; write I = U + L + D_c + 2S. Only H must have no effect; A, U, L and D appear in the
+repository. The Inbox listing holds U + L + D_c Commit tags, J join
+requests not answered yet and at most 2S Snapshot tags; write
+I = U + L + D_c + J + 2S. Only H must have no effect; A, U, L and D appear in the
 formulas below and are measured as such. Request counts follow the
 discovery procedure in the README exactly (S scopes, page size P of the
 backend's listing, n new Commits):
