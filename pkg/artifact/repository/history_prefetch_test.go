@@ -198,11 +198,20 @@ func TestHistoryPrefetchOnlyAuthorizedPayloads(t *testing.T) {
 	w = cutWorkspace(t, ctx, repo, founder.Device, key.Identity)
 	add()
 	joined := cutWorkspace(t, ctx, repo, joiner.Device, joinKey.Identity)
-	probe := &historyProbeStore{Store: store, kind: storage.ArtifactChanges, parallel: true}
+	var oldReads atomic.Int32
+	keys := storagetest.Wrap(store, storagetest.Hooks{
+		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, rev digest.Digest) ([]byte, error) {
+			if kind == storage.ArtifactKeys && rev == address(oldKey) {
+				oldReads.Add(1)
+			}
+			return next.FetchHead(ctx, kind, rev)
+		},
+	})
+	probe := &historyProbeStore{Store: keys, kind: storage.ArtifactChanges, parallel: true}
 	repo.Store = probe
 	got, err := joined.History(ctx, id, joiner.Device, joinKey.Identity)
-	if err != nil || len(got) != 1 || got[0].Commit != versions[3].Commit || probe.reads.Load() != 0 {
-		t.Fatal(got, err, probe.reads.Load())
+	if err != nil || len(got) != 1 || got[0].Commit != versions[3].Commit || probe.reads.Load() != 0 || oldReads.Load() != 1 {
+		t.Fatal(got, err, probe.reads.Load(), oldReads.Load())
 	}
 	repo.Store = store
 	if _, err := w.GrantEarlierEpoch(ctx, signer, key.Identity, joiner.Device, oldKey); err != nil {
@@ -211,8 +220,8 @@ func TestHistoryPrefetchOnlyAuthorizedPayloads(t *testing.T) {
 	joined = cutWorkspace(t, ctx, repo, joiner.Device, joinKey.Identity)
 	repo.Store = probe
 	got, err = joined.History(ctx, id, joiner.Device, joinKey.Identity)
-	if err != nil || len(got) != 4 || probe.reads.Load() != 3 {
-		t.Fatal(got, err, probe.reads.Load())
+	if err != nil || len(got) != 4 || probe.reads.Load() != 3 || oldReads.Load() != 2 {
+		t.Fatal(got, err, probe.reads.Load(), oldReads.Load())
 	}
 }
 

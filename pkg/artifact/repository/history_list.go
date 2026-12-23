@@ -127,7 +127,10 @@ func (l *historyLookup) payloads(ctx context.Context, versions []artifact.Versio
 	// cause an extra identity operation for a later, distinct epoch.
 	epoch, err := l.epochFor(ctx, first)
 	if err != nil {
+		// Both verified headers name this same epoch. An unavailable
+		// epoch omits both rows; a fatal error still aborts at the first.
 		payloads[0].read.err = err
+		payloads[1].read.err = err
 		return payloads
 	}
 	var wg sync.WaitGroup
@@ -165,9 +168,7 @@ func (l *historyLookup) row(ctx context.Context, v artifact.Version, payload his
 	return row, nil
 }
 
-// A receipt alone does not establish that the historical bytes still exist
-// or that the active device may access them. Use the same authority and
-// metadata checks as historical export before exposing a row.
+// Open each authorized historical epoch at most once per listing.
 func (l *historyLookup) epochFor(ctx context.Context, header *Commit) (*Epoch, error) {
 	w := l.workspace
 	epoch, known := l.epochs[header.Keys]
@@ -188,6 +189,9 @@ func (l *historyLookup) epochFor(ctx context.Context, header *Commit) (*Epoch, e
 	return epoch, nil
 }
 
+// A receipt alone does not establish that the historical bytes still exist
+// or that the active device may access them. Use the same authority and
+// metadata checks as historical export before exposing a row.
 func (l *historyLookup) load(ctx context.Context, v artifact.Version, p historyPayload) (*artifact.Artifact, error) {
 	if p.read.err != nil {
 		return nil, p.read.err
