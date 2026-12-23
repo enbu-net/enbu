@@ -263,8 +263,11 @@ module next_keys_core {
           .with("baseApproval", s.approval).with("reapproved", Set()),
   }
 
-  // A normal handover the observer can follow only after review (a
-  // Recovery-only Grant, or a base that skips its pin). The new Authority
+  // A handover with no verified path from the observer's pin (its base
+  // skips the pin), which the observer follows only after review. A
+  // Recovery-only Grant whose base descends from the pin is reviewed too,
+  // but its path is verified, so it is not this action: the pin stays the
+  // baseline and the path's re-approvals count. The new Authority
   // carries the roster; with `redraw` it also draws new approval values for
   // everyone it lists, which is an addition "on the way" and re-approves
   // nobody (README, Trust plane). Approvals after this first Anchor count.
