@@ -18,29 +18,28 @@ type Proof struct {
 }
 
 func (r *Register) Proofs() []Proof {
-	groups := make(map[Digest][]ID, len(r.applied))
-	for v := range r.observed {
-		groups[v.Commit] = append(groups[v.Commit], v.Artifact)
-	}
-	out := make([]Proof, 0, len(groups))
-	for _, id := range slices.SortedFunc(maps.Keys(groups), CompareDigest) {
-		artifacts := groups[id]
-		slices.SortFunc(artifacts, func(a, b ID) int { return slices.Compare(a[:], b[:]) })
+	out := make([]Proof, 0, len(r.applied))
+	for _, id := range slices.SortedFunc(maps.Keys(r.applied), CompareDigest) {
+		artifacts := r.applied[id]
 		hash := sha512.New384()
 		origins := r.origins[id]
-		hash.Write(binary.BigEndian.AppendUint64(nil, uint64(len(origins))))
+		var length [8]byte
+		binary.BigEndian.PutUint64(length[:], uint64(len(origins)))
+		hash.Write(length[:])
 		for _, origin := range origins {
 			hash.Write(origin[:])
 		}
-		for _, a := range artifacts {
+		for a := range artifacts.ids() {
 			hash.Write(a[:])
 			parents := r.observed[Version{Commit: id, Artifact: a}]
-			hash.Write(binary.BigEndian.AppendUint64(nil, uint64(len(parents))))
+			binary.BigEndian.PutUint64(length[:], uint64(len(parents)))
+			hash.Write(length[:])
 			for _, parent := range parents {
 				hash.Write(parent.Commit[:])
 			}
 		}
-		out = append(out, Proof{Commit: id, Shape: Digest(hash.Sum(nil))})
+		var shape Digest
+		out = append(out, Proof{Commit: id, Shape: Digest(hash.Sum(shape[:0]))})
 	}
 	return out
 }
