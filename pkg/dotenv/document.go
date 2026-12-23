@@ -28,26 +28,28 @@ func ParseDocument(data []byte) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	rest := string(text)
+	source := string(text)
+	rest := source
 	doc := &Document{}
-	other := func(s string) {
-		if n := len(doc.entries); n > 0 && doc.entries[n-1].Key == "" {
-			doc.entries[n-1].Text += s
-			return
+	otherStart := 0
+	// Keep a contiguous comment/blank-line run as one slice of the decoded
+	// text, rather than copying the entire run for every line.
+	flushOther := func(end int) {
+		if otherStart < end {
+			doc.entries = append(doc.entries, entry{Text: source[otherStart:end]})
 		}
-		doc.entries = append(doc.entries, entry{Text: s})
 	}
 	for rest != "" {
 		line, _, found := strings.Cut(rest, "\n")
 		if found {
-			line += "\n"
+			line = rest[:len(line)+1]
 		}
 		trimmed := strings.TrimLeft(line, " \t\r\n\ufeff")
 		if trimmed == "" || trimmed[0] == '#' {
-			other(line)
 			rest = rest[len(line):]
 			continue
 		}
+		flushOther(len(source) - len(rest))
 		// An assignment spans its line, and the following lines a quoted
 		// value goes on to.
 		n := assignmentLength(rest)
@@ -59,7 +61,9 @@ func ParseDocument(data []byte) (*Document, error) {
 			doc.entries = append(doc.entries, entry{Key: k, Value: v, Text: rest[:n]})
 		}
 		rest = rest[n:]
+		otherStart = len(source) - len(rest)
 	}
+	flushOther(len(source))
 	return doc, nil
 }
 
