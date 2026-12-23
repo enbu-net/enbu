@@ -48,6 +48,8 @@ func (m errorMapper) Delete(ctx context.Context, kind Kind, rev digest.Digest) e
 	return m.wrap(m.Store.Delete(ctx, kind, rev))
 }
 
+func (m errorMapper) PrefersParallelReads() bool { return PrefersParallelReads(m.Store) }
+
 func (m errorMapper) UsesArtifactGraph() bool { return ArtifactGraph(m.Store) }
 
 func (m errorMapper) IndexArtifactManifest(manifest, commit digest.Digest) {

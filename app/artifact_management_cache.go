@@ -303,6 +303,8 @@ func (s *managementCache) ForOperation() storage.Store {
 	return &managementCache{Store: storage.Operation(s.Store), cache: s.cache, dir: s.dir, graph: s.graph, read: map[digest.Digest]bool{}}
 }
 
+func (s *managementCache) PrefersParallelReads() bool { return storage.PrefersParallelReads(s.Store) }
+
 func (s *managementCache) UsesArtifactGraph() bool { return s.graph }
 
 func (s *managementCache) CanDelete() bool { return storage.CanDelete(s.Store) }

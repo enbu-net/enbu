@@ -33,6 +33,8 @@ type artifactGraph struct {
 	roots   map[digest.Digest]digest.Digest
 }
 
+func (g *artifactGraph) PrefersParallelReads() bool { return true }
+
 func (g *artifactGraph) UsesArtifactGraph() bool { return true }
 
 func (g *artifactGraph) ForOperation() storage.Store { return g.graph() }
