@@ -51,6 +51,7 @@ const (
 
 	CodeArtifactTrackingUnsaved Code = "artifact_tracking_unsaved" // the file was installed but its tracking state was not saved
 	CodeHistoryFull             Code = "history_full"              // the scope's accepted updates leave no room for another key change
+	CodeLocalChanges            Code = "local_changes"             // a file to be written has edits on this device that were not sent
 
 	// Command line mistakes. Their parameters are command names, flag names
 	// and usage lines enbu itself defines, never what was typed as a value,
@@ -229,7 +230,7 @@ func ExitCode(err error) int {
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied, CodeEnrollmentRequired, CodeAuthPruneAccount, CodeAuthExtraScopes:
 		return 3
-	case CodeConflict, CodeControlForked:
+	case CodeConflict, CodeControlForked, CodeLocalChanges:
 		return 4
 	case CodeUntrusted:
 		return 5

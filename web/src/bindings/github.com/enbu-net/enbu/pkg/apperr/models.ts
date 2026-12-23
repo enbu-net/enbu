@@ -125,6 +125,11 @@ export enum Code {
     CodeHistoryFull = "history_full",
 
     /**
+     * a file to be written has edits on this device that were not sent
+     */
+    CodeLocalChanges = "local_changes",
+
+    /**
      * Command line mistakes. Their parameters are command names, flag names
      * and usage lines enbu itself defines, never what was typed as a value,
      * so a secret given in the wrong place does not reach a terminal log.

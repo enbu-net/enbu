@@ -164,6 +164,7 @@
   "dotenv_exactHelp": "This value uses a quoted JSON string to keep exact line endings: \\r is CR and \\n is LF.",
   "error_artifact_tracking_unsaved": "The file was saved locally, but enbu could not save its tracking state. Fix the local write issue, then retry the same operation before pushing changes.",
   "error_history_full": "This workspace has recorded nearly as many file updates as one key change can carry. To keep room for an admin to remove devices, enbu stops new saves here, and a key change that no longer fits is refused. Create a new workspace and add the files there.",
+  "error_local_changes": "{path} has edits on this device that have not been sent. Send them, or move the file somewhere else, then try again.",
   "error_dotenv_unreadable": "enbu could not read the working file. Check that it exists and can be read, then try again.",
   "dotenv_draftAccessUnavailable": "enbu could not confirm access to the retained draft. Check your sign-in and try again.",
   "error_dotenv_invalid": "Check the .env format, variable names, and duplicate keys.",
