@@ -87,7 +87,7 @@ func parse(data []byte, doc *Document) (map[string]string, error) {
 		}
 		secrets[key] = value
 		if len(secrets) > MaxEntries {
-			return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
+			return nil, tooManyEntriesError()
 		}
 		end := len(source) - len(rest)
 		if doc != nil {
@@ -204,7 +204,7 @@ func parseQuoted(text string) (string, string, error) {
 // refuses secrets Parse would reject, so a written file can always be read again.
 func Format(secrets map[string]string) ([]byte, error) {
 	if len(secrets) > MaxEntries {
-		return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
+		return nil, tooManyEntriesError()
 	}
 	keys := make([]string, 0, len(secrets))
 	for key, value := range secrets {

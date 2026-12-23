@@ -2,11 +2,13 @@ package dotenv
 
 import "fmt"
 
+func tooManyEntriesError() error { return fmt.Errorf("%w: too many entries", ErrInvalid) }
+
 // validateFormat checks the same canonical output constraints as Format
 // without sorting or allocating its discarded representation.
 func validateFormat(secrets map[string]string) error {
 	if len(secrets) > MaxEntries {
-		return fmt.Errorf("%w: too many entries", ErrInvalid)
+		return tooManyEntriesError()
 	}
 	for key, value := range secrets {
 		if err := validateAssignment(key, value); err != nil {
