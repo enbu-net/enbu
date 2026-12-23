@@ -75,3 +75,21 @@ func TestReadGrantsKeepsIndependentEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestReadGrantObjectMatchesFields(t *testing.T) {
+	t.Parallel()
+	ix := team().index()
+	for _, d := range []string{`"admin"`, `null`, `1`, `[]`} {
+		for _, a := range []string{`"env.read"`, `"member.approve"`, `"unknown"`, `null`, `true`} {
+			for _, target := range []string{`{}`, `{"env":"prod"}`, `{"device":"dev"}`, `{"role":"admin","env":"dev-env"}`, `{"env":null}`, `{"env":4}`, `{"other":"x"}`, `{1:"x"}`, `null`} {
+				value := ast.MustParseTerm(`{"device":` + d + `,"action":` + a + `,"target":` + target + `}`).Value
+				var want, got Grant
+				old := readGrantFields(value, ix, &want)
+				err := readGrant(value, ix, &got)
+				if (old == nil) != (err == nil) || old != nil && old.Error() != err.Error() || old == nil && got != want {
+					t.Fatalf("grant %v: got %v %v, want %v %v", value, got, err, want, old)
+				}
+			}
+		}
+	}
+}

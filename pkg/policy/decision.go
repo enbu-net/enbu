@@ -181,9 +181,17 @@ func grantLimitError(count int) error {
 }
 
 func readGrant(v ast.Value, ix rosterIndex, g *Grant) error {
+	if parsed, ok := readGrantObject(v, ix); ok {
+		*g = parsed
+		return nil
+	}
+	return readGrantFields(v, ix, g)
+}
+
+func readGrantFields(v ast.Value, ix rosterIndex, g *Grant) error {
 	err := readFields(v, func(key string, value ast.Value) error {
 		switch key {
-		case "device":
+		case grantDeviceKey:
 			s, err := readString(value)
 			g.Device = ix.canonical(s)
 			return err
@@ -197,7 +205,7 @@ func readGrant(v ast.Value, ix rosterIndex, g *Grant) error {
 				switch key {
 				case "env":
 					g.Target.Env = ix.canonical(s)
-				case "device":
+				case grantDeviceKey:
 					g.Target.Device = ix.canonical(s)
 				case "role":
 					g.Target.Role = s
