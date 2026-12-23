@@ -1,6 +1,7 @@
 package oci
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -26,14 +27,30 @@ func fetchLimited(ctx context.Context, r *remote.Repository, d ocispec.Descripto
 		return nil, remoteError(err)
 	}
 	defer func() { _ = reader.Close() }()
-	b, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	b, err := readDescriptorBody(reader, d.Size)
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(b)) != d.Size || digest.FromBytes(b) != d.Digest {
+	if digest.FromBytes(b) != d.Digest {
 		return nil, fmt.Errorf("%w: OCI object size or digest mismatch", storage.ErrCorrupt)
 	}
 	return b, nil
+}
+
+// readDescriptorBody reads a size that fetchLimited has already bounded.
+// A descriptor declares its length: reserve it once, then read one extra byte
+// to detect a longer body without allocating or transferring the rest.
+func readDescriptorBody(reader io.Reader, size int64) ([]byte, error) {
+	// ReadFrom needs a little spare capacity for its final EOF read.
+	var body bytes.Buffer
+	body.Grow(int(size) + 512)
+	if _, err := body.ReadFrom(io.LimitReader(reader, size+1)); err != nil {
+		return nil, err
+	}
+	if int64(body.Len()) != size {
+		return nil, fmt.Errorf("%w: OCI object size mismatch", storage.ErrCorrupt)
+	}
+	return body.Bytes(), nil
 }
 
 // repositoryUnknown reports a registry's "name unknown" answer, which is how
