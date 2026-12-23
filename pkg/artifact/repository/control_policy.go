@@ -82,8 +82,21 @@ func (c *Control) roster() policy.Roster {
 		id := deviceName(p.Device)
 		roster.Devices = append(roster.Devices, policy.Device{ID: id, Name: id})
 	}
+	// Members and bindings are ordered by device after validation.
+	// Reuse the already encoded member ID rather than allocating it
+	// again for every role binding.
+	member := 0
 	for _, b := range c.Bindings {
-		roster.Bindings = append(roster.Bindings, policy.Binding{Device: deviceName(b.Device), Role: b.Role, Env: bindingScope(b)})
+		for member < len(c.Members) && artifact.CompareDigest(c.Members[member].Device, b.Device) < 0 {
+			member++
+		}
+		var id string
+		if member < len(c.Members) && c.Members[member].Device == b.Device {
+			id = roster.Devices[member].ID
+		} else {
+			id = deviceName(b.Device)
+		}
+		roster.Bindings = append(roster.Bindings, policy.Binding{Device: id, Role: b.Role, Env: bindingScope(b)})
 	}
 	for _, s := range c.Spaces {
 		roster.Envs = append(roster.Envs, policy.Env{ID: scopeName(s.Scope), Labels: slices.Sorted(maps.Keys(s.Labels))})
