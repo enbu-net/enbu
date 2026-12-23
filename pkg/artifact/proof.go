@@ -19,7 +19,7 @@ type Proof struct {
 
 func (r *Register) Proofs() []Proof {
 	groups := make(map[Digest][]ID, len(r.applied))
-	for v := range r.known {
+	for v := range r.observed {
 		groups[v.Commit] = append(groups[v.Commit], v.Artifact)
 	}
 	out := make([]Proof, 0, len(groups))
@@ -57,7 +57,7 @@ func (r *Register) Imported(old Digest) bool {
 }
 
 func (r *Register) ResolveParent(v Version) (Version, error) {
-	if r.known[v] {
+	if r.Known(v) {
 		return v, nil
 	}
 	var found Version
@@ -66,7 +66,7 @@ func (r *Register) ResolveParent(v Version) (Version, error) {
 			continue
 		}
 		candidate := Version{Commit: id, Artifact: v.Artifact}
-		if !r.known[candidate] {
+		if !r.Known(candidate) {
 			continue
 		}
 		if found != (Version{}) {
