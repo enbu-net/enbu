@@ -87,7 +87,7 @@ func parse(data []byte, doc *Document) (map[string]string, error) {
 		}
 		secrets[key] = value
 		if len(secrets) > MaxEntries {
-			return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
+			return nil, tooManyEntriesError()
 		}
 		end := len(source) - len(rest)
 		if doc != nil {
@@ -204,15 +204,12 @@ func parseQuoted(text string) (string, string, error) {
 // refuses secrets Parse would reject, so a written file can always be read again.
 func Format(secrets map[string]string) ([]byte, error) {
 	if len(secrets) > MaxEntries {
-		return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
+		return nil, tooManyEntriesError()
 	}
 	keys := make([]string, 0, len(secrets))
 	for key, value := range secrets {
-		if !ValidName(key) {
-			return nil, fmt.Errorf("%w: invalid variable name", ErrInvalid)
-		}
-		if !utf8.ValidString(value) || strings.IndexByte(value, 0) >= 0 {
-			return nil, fmt.Errorf("%w: invalid value", ErrInvalid)
+		if err := validateAssignment(key, value); err != nil {
+			return nil, err
 		}
 		keys = append(keys, key)
 	}
@@ -227,7 +224,17 @@ func Format(secrets map[string]string) ([]byte, error) {
 	return []byte(result.String()), nil
 }
 
-// writeAssignment renders a key and value already validated by Format.
+func validateAssignment(key, value string) error {
+	if !ValidName(key) {
+		return fmt.Errorf("%w: invalid variable name", ErrInvalid)
+	}
+	if !utf8.ValidString(value) || strings.IndexByte(value, 0) >= 0 {
+		return fmt.Errorf("%w: invalid value", ErrInvalid)
+	}
+	return nil
+}
+
+// writeAssignment renders a key and value already validated for Format.
 func writeAssignment(result *strings.Builder, key, value, lineEnd string) {
 	result.WriteString(key)
 	result.WriteString("=\"")
