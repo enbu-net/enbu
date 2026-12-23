@@ -2,6 +2,8 @@ package dotenv
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -94,5 +96,30 @@ func TestMergeKeepingOurs(t *testing.T) {
 		if ok != tc.ok || string(got) != tc.want {
 			t.Errorf("%s: MergeKeepingOurs = %q, %v; want %q, %v", tc.name, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestMergeMaxDisjointEditsPreservesEachAssignmentText(t *testing.T) {
+	t.Parallel()
+	var base, ours, theirs, expected strings.Builder
+	for i := 0; i < MaxEntries; i++ {
+		key := "K_" + strconv.Itoa(i)
+		plain := key + "=base\n"
+		base.WriteString(plain)
+		if i%2 == 0 {
+			edited := "export " + key + " = 'ours'  # keep\n"
+			ours.WriteString(edited)
+			theirs.WriteString(plain)
+			expected.WriteString(edited)
+		} else {
+			edited := key + " = \"theirs\"\n"
+			ours.WriteString(plain)
+			theirs.WriteString(edited)
+			expected.WriteString(edited)
+		}
+	}
+	got, ok := Merge([]byte(base.String()), []byte(ours.String()), []byte(theirs.String()))
+	if !ok || string(got) != expected.String() {
+		t.Fatal("disjoint edits did not preserve the changed assignment text")
 	}
 }
