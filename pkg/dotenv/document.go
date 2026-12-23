@@ -79,14 +79,16 @@ func (d *Document) Values() map[string]string {
 	return out
 }
 
-// text is the text of the assignment of key.
-func (d *Document) text(key string) (string, bool) {
+// indexedEntries gives the assignment and its original text together, so a
+// merge can resolve changed keys without repeatedly scanning the document.
+func (d *Document) indexedEntries() map[string]entry {
+	out := make(map[string]entry, len(d.entries))
 	for _, e := range d.entries {
-		if e.Key == key {
-			return e.Text, true
+		if e.Key != "" {
+			out[e.Key] = e
 		}
 	}
-	return "", false
+	return out
 }
 
 // Keys returns the variable names of d in the order they appear.
