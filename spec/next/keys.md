@@ -87,11 +87,16 @@ only the current data key still opens every page. A removed person keeps
 the page keys of pages it already read, which hold nothing new to it; any
 page changed after its removal has a page key it never sees.
 
-The Anchor also names a plaintext **seat index**: pages of at most 256
+The Anchor also names a plaintext **seat index**: pages of at most 64
 `(device ID, leaf position)` pairs sorted by device ID, behind
-an index of first-card fences (about 20 KB in all for 1,000 people with
-three devices; a device reads the index and one page, about 13 KB, or
-neither when unchanged). A suspended device keeps its seat with no leaf.
+an index of first-card fences (about 4.7 KB for 1,000 people with three
+devices; a page is about 3.6 KB, and a device reads the index and one
+page, or neither when unchanged). Device IDs are random, so a person's
+three devices usually sit on three pages and every addition or removal
+rewrites three: with 256 seats a page that was about 40 KB per change at
+1,000 people, more than everything else it writes, and with 64 it is
+about 11 KB (spec/next/loadsim; 64 is within 5 % of the best page size at
+1,000 and 10,000 people). A suspended device keeps its seat with no leaf.
 This is how a device that holds no current data key yet (its first sync,
 or its first sync after a refresh) finds its leaf; it cannot read the
 roster until it has climbed.
@@ -150,10 +155,10 @@ names the person; with the data key the device then reads its own roster
 page through the fences (its rights and names).
 
 To spare round trips, the Anchor also carries a **path index**: the node
-references of every level above the 64-leaf subtrees (none up to 1,024
-people, 84 at 10,000), then one reference per subtree of 64 leaves, each
-to a page listing that subtree's node references (about 1 KB). The index
-is about 0.8 KB at 1,000 people and 11.5 KB at 10,000. A device reads the
+references of every level above the 64-leaf subtrees (none up to 256
+people, 4 at 1,000, 84 at 10,000), then one reference per subtree of 64
+leaves, each to a page listing that subtree's node references (about
+1 KB). The index is about 1 KB at 1,000 people and 12 KB at 10,000. A device reads the
 index and its page, then asks for its whole path in one parallel batch at
 any depth; a change rewrites the index and one page (the upper nodes it
 changes are on its path, which the index is rewritten for anyway).
@@ -314,12 +319,17 @@ This is the only way a device moves its pin, whether it missed one
 Anchor or thousands (a new device is the case with no pin: it skips steps
 2 and 4). A device that missed k Anchors:
 
-1. Finds the newest Root, Grant and Anchor by name (probing the next
-   names, doubling then bisecting when far behind).
+1. Finds the newest Root, Grant and Anchor by name: it probes the next
+   name, as every sync does, and when that exists probes seq + 2, 4, 8
+   and 16 in one batch, then 32 to 256, and so on, then narrows the gap
+   sixteen ways per batch: about ⌈log₂ k / 4⌉ + ⌈log₁₆ k⌉ round trips.
 2. Verifies the newest Anchor and follows its **skip links** back to its
    pin: an Anchor at seq n carries the statement IDs of the Anchors at
    n - 1, n - 2, n - 4, ... within the term, so the pin is reached in at
-   most ⌈log₂ k⌉ + 1 signed records. At each Anchor it takes the skip
+   most ⌈log₂ k⌉ + 1 signed records. Which records those are follows
+   from the pin's seq and the newest seq alone, so the device fetches
+   all of them by name in one batch and then checks that each one's skip
+   link names the next (names find records; links prove them). At each Anchor it takes the skip
    that lands lowest but not below its pin's seq, so it lands exactly on
    that seq: on its pin (accept), on another Anchor there (a fork,
    reported and halting like any other), or, across terms, not on the
@@ -366,7 +376,10 @@ in round trips (RTT) as well as requests and bytes:
   digest in local state and never fetched twice. Only names (tags) are
   looked up again.
 - No head hints: the next names are probed in parallel, and a device far
-  behind doubles then bisects (O(log k) probes). "Sync with nothing new"
+  behind probes four doublings per batch, then narrows sixteen ways per
+  batch, and fetches its whole skip path in one batch. At 1,000 missed
+  Anchors that is 10 round trips in all instead of 27 one by one
+  (spec/next/loadsim). "Sync with nothing new"
   is the parallel probes plus the Inbox listing: 2 RTT.
 - A step whose inputs are known in advance (path index, roster pages,
   device cards of new Commits) is fetched in one batch.

@@ -128,6 +128,14 @@ tasks:
       - task: spec/next
         vars: { STEPS: '{{.STEPS}}', SAMPLES: '{{.SAMPLES}}', BACKEND: '{{.BACKEND}}' }
 
+  spec/load:
+    desc: Run the next-protocol load simulator (spec/next/loadsim) and its bounds
+    dir: spec/next/loadsim
+    cmds:
+      - go vet .
+      - go test .
+      - go run .
+
   spec/next:
     desc: Explore the next-protocol models (spec/next) and check that every reachability probe is violated
     vars:

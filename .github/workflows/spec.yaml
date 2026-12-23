@@ -55,6 +55,8 @@ jobs:
         run: task spec/bmc MODULE=artifact_replica LENGTH=9
       - name: Check atomic delivery of Artifact commits
         run: task spec/bmc MODULE=artifact_register LENGTH=10
+      - name: Simulate the next protocol's load
+        run: task spec/load
       - name: Explore the next-protocol models and their probes
         run: task spec/next STEPS=20 SAMPLES=20000
       - name: Explore longer Artifact histories

@@ -40,19 +40,20 @@ Costs are stated in four separate variables, never folded into one
 Anchors and not cut yet, pending late Commits L, and pending deletions D,
 of which D_c are covered Commit roots whose tags still sit in the Inbox
 repository. The Inbox listing holds U + L + D_c Commit tags, J join
-requests not answered yet and at most 2S Snapshot tags; write
-I = U + L + D_c + J + 2S. Only H must have no effect; A, U, L and D appear in the
+requests not answered yet and at most 2W Snapshot tags (W scopes in the
+workspace); write I = U + L + D_c + J + 2W. Only H must have no effect; A, U, L and D appear in the
 formulas below and are measured as such. Request counts follow the
-discovery procedure in the README exactly (S scopes, page size P of the
+discovery procedure in the README exactly (S scopes the device reads,
+the Directory included, page size P of the
 backend's listing, n new Commits):
 
 | Operation | Requests | Bytes | Local work |
 | --- | --- | --- | --- |
 | `status` with nothing new | 0 HTTP | 0 | reads local state only |
-| Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + max(1, ⌈I / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈I / P⌉) (S = 20, I ≤ P: 42) | O(S + I) | O(S + I) |
+| Sync with nothing new | 1 Root probe + per scope the device reads 1 Grant probe and 1 Anchor probe + max(1, ⌈I / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈I / P⌉) (S = 20, I ≤ P: 42) | O(S + I) | O(S + I) |
 | Sync with n new Commits | the above + n Commit fetches (a Commit root and its Changes pack each); no cross-Commit packing in the protocol | O(new data) | O(n) |
 | Push of one edit | 1 Commit root (manifest + its layers) | O(edit) | O(edit) |
-| Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then the seat and path indexes, its seat and path pages, its tree path in one batch, and the roster index and its roster page (keys.md, Catching up) | O(log k) records + O(log N) tree nodes + 3 indexes of ⌈N / 64⌉ entries; no intermediate roster | O(log k + log N) |
+| Device back after k Anchors | 1 + ⌈log₂ k / 4⌉ + ⌈log₁₆ k⌉ probe batches, the ⌈log₂ k⌉ + 1 Anchors of the skip path by name in one batch, then the seat and path indexes, its seat and path pages, its tree path in one batch, and the roster index and its roster page (keys.md, Catching up) | O(log k) records + O(log N) tree nodes + 3 indexes of ⌈N / 64⌉ entries; no intermediate roster | O(log k + log N) |
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
 | Audit of a cut by a device that applied the same Commits | 1 Anchor and 1 coverage pack; the Snapshot pack is not fetched (`snapshot-digest`) | O(Commits since the last cut) | O(current state), recomputed locally |
@@ -94,37 +95,92 @@ test checks the split on GHCR; other backends list by prefix.
 A flat member list and keyset per Anchor would be rewritten in full at
 every membership change (about 27 MB per scope at 3,000 devices, kept
 forever), and a returning device would download all of them; the next
-protocol has only keys.md's roster pages and 4-ary key tree. Targets per membership change and per scope, with three devices per person
-(roster page ≈ 15 KB, seat page ≈ 13 KB, seal ≈ 1.1 KB, device wrap ≈ 1.9 KB):
+protocol has only keys.md's roster pages and 4-ary key tree. Targets per
+membership change and per scope, three devices per person and one
+Recovery Code, as the load simulator (below) builds the records from
+protocol.cddl:
 
-| People N | Tree depth | Authority writes per add or remove | The 3 indexes in it | A member's download per change | Device back after k changes |
-| ---: | ---: | --- | ---: | --- | --- |
-| 10 | 2 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 2 nodes (≈ 40 KB) | ≈ 0.2 KB | path index (≈ 0.05 KB) + path page + 2 nodes; seats only when its own seat moved | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 2 nodes, roster index + page |
-| 100 | 4 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 4 nodes (≈ 50 KB) | ≈ 0.4 KB | path index (≈ 0.1 KB) + path page + 4 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 4 nodes, roster index + page |
-| 1,000 | 5 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 5 nodes (≈ 60 KB) | ≈ 3.4 KB | path index (≈ 0.8 KB) + path page + 5 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 5 nodes, roster index + page |
-| 10,000 | 7 | 1 roster page + 1 seat page + 1 path page + 3 indexes + ≤ 7 nodes (≈ 120 KB) | ≈ 37 KB | path index (≈ 11.5 KB, with the 84 upper node refs) + path page + 7 nodes | ⌈log₂ k⌉ + 1 Anchors, seat and path indexes and pages, 7 nodes, roster index + page |
+| People N | Tree depth | Authority writes per add / remove | The 3 indexes in it | A member's download per change (average / largest) | Member round trips |
+| ---: | ---: | --- | ---: | --- | ---: |
+| 10 | 2 | 31 / 22 KB | 0.3 KB | 17 / 21 KB | 7 |
+| 100 | 4 | 56 / 44 KB | 0.7 KB | 19 / 32 KB | 7 |
+| 1,000 | 5 | 73 / 62 KB | 6.4 KB | 20 / 41 KB | 7 |
+| 10,000 | 7 | 126 / 111 KB | 64 KB | 47 / 67 KB | 7 |
+
+An addition at 1,000 people writes the new leaf (7 KB: its public key and
+the seed wrapped to three devices), five nodes (24 KB), the person's
+roster page (11 KB), the three seat pages its devices land on (14 KB),
+its path page, the three indexes and the Anchor (7 KB). A member downloads
+the Anchor, the tree root, the path and roster indexes and the nodes it
+shares with the changed path; the largest download is a member in the
+changed person's own subtree.
 
 The three indexes (seat, path and roster) are the only records that grow
-with N: one entry per 64 people, about 50 B each (110 B in the roster
-index, which carries the sealed page key), rewritten whole at every
-change. That is 210 B per 64 people per change, the "indexes" column
-above, against 4.7 KiB per device for the full roster of the current
-protocol. The indexes stay one level (decided 2026-12-19): a second
-level would make them O(log N) at the price of one more round trip and
-one more record kind, which pays off only around 50,000 people
-(≈ 165 KB of indexes per change), far beyond the expected size.
+with N: per 64 people about 124 B in the roster index (with the sealed
+page key), 200 B in the seat index (three devices, 64 seats per page,
+16-byte fences) and 50 B in the path index, about 375 B per 64 people per
+change, against 4.7 KiB per device for the full roster of the current
+protocol. The indexes stay one level (decided 2026-12-19): a second level
+would make them O(log N) at the price of one more round trip and one more
+record kind, which pays off only around 50,000 people (about 300 KB of
+indexes per change), far beyond the expected size.
 
-Every row is a fixed number of round trips: the Anchor; the seat index
-and path index; its own seat page and path page; its tree path in one
-parallel batch;
-then, holding the data key, the roster index and its own roster page.
-Unchanged records are cached by digest and skipped. The test that
-checks this is `task perf/growth` (test/perf/README.md, added in #988), which
-admits devices one at a time over a modeled network and fails when
-requests or round trips grow with history. Its 2026-12-19 measurements of
-the current protocol are the baseline: after the local frame cache,
-reads take 4 requests and writes 20 whatever the history, while each
-admission still downloads the whole roster (≈ 4.7 KiB per device).
+Every row is a fixed number of round trips: the probe, the Anchor, the
+tree root with the path and roster indexes, its path page with the upper
+nodes, the subtree's nodes on its path, its leaf when it changed, and its
+roster page when it changed. Unchanged records are cached by digest and
+skipped. A device back after k changes adds only the probe and walk
+rounds of keys.md (Catching up), measured at 1,000 people:
+
+| k | Anchors on the skip path | Probing and walking one record at a time | Batched by name (keys.md) |
+| ---: | ---: | --- | --- |
+| 1 | 1 | 4 RTT, 18 KB, 0.5 s | 4 RTT, 18 KB, 0.5 s |
+| 10 | 2 | 11 RTT, 35 KB, 1.3 s | 6 RTT, 41 KB, 0.7 s |
+| 100 | 3 | 18 RTT, 53 KB, 2.2 s | 8 RTT, 76 KB, 1.0 s |
+| 1,000 | 6 | 27 RTT, 92 KB, 3.3 s | 10 RTT, 139 KB, 1.2 s |
+
+(times over the "home" link of test/perf: 120 ms, 50 / 10 Mbit/s). At
+10,000 people each row adds about 30 KB and no round trip. The test of the
+implementation is `task perf/growth` (test/perf/README.md, added in
+#988), which admits devices one at a time over a modeled network and
+fails when requests or round trips grow with history. Its 2026-12-19
+measurements of the current protocol are the baseline: after the local
+frame cache, reads take 4 requests and writes 20 whatever the history,
+while each admission still downloads the whole roster (≈ 4.7 KiB per
+device).
+
+## Load simulation (spec/next/loadsim)
+
+`task spec/load` runs a simulator of the procedures above, before any
+implementation: it builds every record as a sized object from
+protocol.cddl in an in-memory store (no cryptography), runs discovery,
+catching up and membership changes against it, and counts requests by
+kind, bytes and round trips. Its tests fail when a bound of this page
+breaks (skip path length, sync requests, membership growth from 1,000 to
+10,000 people, round trips). Beyond the tables above it found:
+
+- The workspace's load on the registry is set by idle syncs. With 3,000
+  devices syncing every 5 minutes for 8 hours, 20 scopes cost about
+  12 million requests a day (420 a second during the day); 100 scopes,
+  2,000 a second. GHCR publishes no registry rate limit, so the spike
+  measures it (item 4). A device therefore probes only the scopes it
+  reads, the Directory included (S above counts those), and the app syncs
+  on focus and after a push, and backs off while idle, rather than
+  polling at a fixed rate.
+- The Inbox is one listing for the whole workspace, so a sync lists the
+  Commits of every scope since its last cut: 1,000 Commits a day are
+  11 pages of 100 on every sync (1.3 s of round trips), 10,000 a day 101
+  pages. The workload above (55 a day) fits one page. Whether GHCR serves
+  larger pages is spike item 3; past that, one Inbox repository per scope
+  is the scale-out, at the cost of one more package per scope to set up.
+- Pruning deletes one package version per covered Commit plus about
+  three roots per scope and cut. One delete a second (86,400 a day) keeps
+  up with 50,000 Commits a day; if GitHub counts package deletion among
+  its 500 content-generating requests an hour (12,000 a day), the backlog
+  passes 13 million tags within a year at that rate, and the Inbox listing
+  with it. Spike item 4 decides which.
+- A new device opens a scope in 10 round trips and 30 to 130 KB from 10 to
+  10,000 people, Root chain and Snapshot not counted.
 
 ## GHCR spike (before implementation)
 

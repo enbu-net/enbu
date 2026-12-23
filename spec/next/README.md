@@ -22,6 +22,7 @@ Compatibility with it is out of scope.
 | [next_threshold.spthy](next_threshold.spthy) | Tamarin: a Root of two device keys with threshold 2; one stolen key moves nothing |
 | [next_handover.spthy](next_handover.spthy) | Tamarin: Anchors are accepted only from the Authority their Grant names; an ended Authority's Anchors never count for a later term |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
+| [loadsim/](loadsim) | Load simulator: the records as sized objects, discovery, catching up and membership changes against an in-memory store; requests, bytes and round trips per operation (`task spec/load`) |
 
 ## Why
 
@@ -859,7 +860,7 @@ type Store interface {
   chunks a cut keeps into the Snapshot root (bytes O(values changed since
   the previous cut), Authority only). Snapshot roots are tagged
   `s-{scope}-{term}-{seq}` (at most the current and the previous per scope,
-  so the Inbox listing gains at most 2S tags). Keeping control tags out of
+  so the Inbox listing gains at most 2W tags, W scopes in the workspace). Keeping control tags out of
   the listed repository keeps the Inbox listing proportional to the
   current Anchors' Commits, pending late edits and covered Commits whose
   deletion is still queued (a Commit tag goes only with its package
@@ -891,7 +892,7 @@ listing history:
 | --- | --- | --- |
 | Root | `r-{number}` (`root.number`, not the format `version`) | probing number + 1 from the pinned Root |
 | Grant | `g-{scope}-{term}` | probing term + 1 from the pinned term; the newest Root's `grants` |
-| Anchor | `a-{scope}-{term}-{seq}` | probing seq + 1; doubling then bisecting when far behind |
+| Anchor | `a-{scope}-{term}-{seq}` | probing seq + 1; when far behind, four doublings per batch, then narrowing sixteen ways per batch (keys.md, Catching up) |
 | Directory | an ordinary scope: one artifact per scope, whose value is a `directory-entry` | reading its Snapshot and Inbox like any scope |
 
 Naming rules (correctness, not only speed):
@@ -970,7 +971,7 @@ edits are deleted:
 | --- | --- | --- |
 | Root records | forever | trust chain from genesis |
 | Grant records | forever | which Authority was valid when, and its base |
-| Anchor records | forever (about 1 KB each, found by name, never listed) | the chain a device follows to its pin |
+| Anchor records | forever (about 7 KB each, 8 KB at seq 1,000 with its skip links: the ML-DSA-87 signature alone is 4.6 KB; found by name, never listed) | the chain a device follows to its pin |
 | Roster, seat, tree and path packs, device cards | forever, shared by digest (new only for the pages and nodes a change touches: about 60 KB per membership change at 1,000 people) | who could write and read under each Anchor |
 | Coverage packs (`covered`, `handles`) and their roots | back to the horizon | status of late Commits; finite because no Anchor root references them |
 | Snapshot packs and their roots | the current one and the previous one (audit) | current state |
@@ -1284,6 +1285,7 @@ second approver for a scope's membership changes, and audit of reads
 | Tamarin `next_threshold` | Root of two device keys, threshold 2, one update deep: a followed Root update or accepted Grant was agreed by both admins, unless both keys leaked; with both leaked a thief's update is followed (exists-trace) | 4 lemmas proved; following with one signature is falsified |
 | Tamarin `next_handover` | Grants and Anchors across terms: an accepted Anchor was issued by the Authority its Grant names, unless that key or the admin key leaked; an honest Authority's Anchor is accepted only under its own Grant, so an ended Authority still signing never counts for a later term | 4 lemmas proved; accepting an Anchor under another Grant's key is falsified |
 | Tamarin | Root chains longer than one update and thresholds above 2 (counted in `next_authority`), DEK delivery, history limits for new members | To do |
+| Load simulation | `loadsim`: membership changes at 10 to 10,000 people, devices back after up to 1,000 changes, idle syncs, a year of Inbox and pruning (performance.md) | Tests pass; numbers in performance.md |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
 
 `task spec/next` runs the eight models' safety simulations, checks

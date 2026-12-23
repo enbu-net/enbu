@@ -526,7 +526,8 @@ seed-wrap = [device: device-id, wrap: bstr]
 ; which devices are suspended (keys.md, Threat model).
 seat-index = [* seat-ref]           ; ordered by first device, ascending
 seat-ref = [
-  first: device-id,                 ; lowest device-id on the page
+  first: bstr .size 16,             ; first 16 bytes of the lowest device-id on
+                                    ; the page (a fence only orders)
   page: pack-ref,                   ; seat-page pack
 ]
 seat-page = [* seat]                ; at most 256 seats, sorted by device-id
