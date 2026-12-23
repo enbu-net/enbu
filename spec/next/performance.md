@@ -53,12 +53,17 @@ backend's listing, n new Commits):
 | Open after restart | 0 HTTP; verification results come from the cache | 0 | O(current state) |
 
 Snapshot size: a candidate names its author by `key-id` (48 bytes), not
-by the 2.6 KB ML-DSA-87 public key, so a candidate is a few hundred bytes
-(about 0.3 to 0.5 MB for 1,000 live artifacts, `previous` included). Only
-the Authority writes it at a cut; devices compare `snapshot-digest`.
-With 1,000 devices, 20 scopes and daily cuts, downloading the Snapshot
-for every audit would cost about 8 GB a day across the workspace (60 GB
-with full public keys); the
+by the 2.6 KB ML-DSA-87 public key. For a small value (inline material, or
+one chunk) a candidate is then a few hundred bytes: about 0.3 to 0.5 MB
+for 1,000 live artifacts, `previous` included. That is the fixed overhead
+per candidate; a chunked value adds 48 bytes per 4 MiB chunk (about 12 KB
+for a 1 GiB value, twice that with a chunked `previous`), so a scope of
+1,000 values of 1 GiB has a Snapshot of about 12 MB. Only the Authority
+writes it at a cut; devices compare `snapshot-digest`. With 1,000
+devices, 20 scopes and daily cuts, downloading the Snapshot for every
+audit would cost about 8 GB a day across the workspace for small values
+(60 GB with full public keys), and about 240 GB a day if every scope held
+1,000 values of 1 GiB; the
 digest leaves only new devices and devices that skipped Anchors fetching
 it. Layered Snapshot packs merged geometrically (as in Git's reftable)
 would lower the Authority's write per cut from O(live artifacts) to

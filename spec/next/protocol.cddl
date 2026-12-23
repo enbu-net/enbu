@@ -314,7 +314,10 @@ candidate = [
                                     ; Authority certified the import's source at
                                     ; this cut (it is in this Anchor's handles);
                                     ; display only, resolved through the Commit
-                                    ; or the policies the device holds
+                                    ; or the membership records the device holds
+                                    ; (policies, or keys.md's roster and device
+                                    ; cards); an unknown key shows as a former
+                                    ; member
   previous: [version: version-id, value: artifact] / null,
                                     ; text and dotenv only: the version this candidate
                                     ; replaced, kept (with its material) while the
