@@ -46,8 +46,9 @@ func (w *Workspace) history(ctx context.Context, id artifact.ID, device artifact
 		}
 		batch := versions[start:min(start+width, len(versions))]
 		reads := lookup.headers(ctx, batch)
+		payloads := lookup.payloads(ctx, batch, reads)
 		for i, v := range batch {
-			row, err := lookup.row(ctx, v, reads[i])
+			row, err := lookup.row(ctx, v, payloads[i])
 			if archivedHistoryUnavailable(err) {
 				continue
 			}
@@ -97,7 +98,54 @@ func (l *historyLookup) headers(ctx context.Context, versions []artifact.Version
 	return reads
 }
 
-func (l *historyLookup) row(ctx context.Context, v artifact.Version, read historyRead) (HistoryEntry, error) {
+// Prepared entries carry checked headers; ciphertext is prefetched only
+// for two archived versions whose common epoch the device can open.
+type historyPayload struct {
+	epoch  *Epoch
+	header *Commit
+	read   historyRead
+}
+
+func (l *historyLookup) payloads(ctx context.Context, versions []artifact.Version, headers [2]historyRead) [2]historyPayload {
+	var payloads [2]historyPayload
+	w := l.workspace
+	for i, v := range versions {
+		if w.register.Live(v) {
+			continue
+		}
+		if headers[i].err != nil {
+			payloads[i].read.err = headers[i].err
+			continue
+		}
+		payloads[i].header, payloads[i].read.err = verifyCommit(headers[i].wire, v.Commit, w.epoch.Workspace, w.epoch.Scope, w.controls.commitWriter)
+	}
+	first, second := payloads[0].header, payloads[1].header
+	if ctx.Err() != nil || payloads[0].read.err != nil || payloads[1].read.err != nil || first == nil || second == nil || first.Keys != second.Keys {
+		return payloads
+	}
+	// Different epochs stay serial: an earlier failing payload must not
+	// cause an extra identity operation for a later, distinct epoch.
+	epoch, err := l.epochFor(ctx, first)
+	if err != nil {
+		// Both verified headers name this same epoch. An unavailable
+		// epoch omits both rows; a fatal error still aborts at the first.
+		payloads[0].read.err = err
+		payloads[1].read.err = err
+		return payloads
+	}
+	var wg sync.WaitGroup
+	for i := range payloads {
+		wg.Go(func() {
+			p := &payloads[i]
+			p.epoch = epoch
+			p.read.wire, p.read.err = w.repo.Store.FetchHead(ctx, storage.ArtifactChanges, address(p.header.Payload))
+		})
+	}
+	wg.Wait()
+	return payloads
+}
+
+func (l *historyLookup) row(ctx context.Context, v artifact.Version, payload historyPayload) (HistoryEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return HistoryEntry{}, err
 	}
@@ -108,7 +156,7 @@ func (l *historyLookup) row(ctx context.Context, v artifact.Version, read histor
 	// A superseded checkpoint value cannot substitute for its original.
 	if !current {
 		var err error
-		value, err = l.load(ctx, v, read)
+		value, err = l.load(ctx, v, payload)
 		if err != nil {
 			return HistoryEntry{}, err
 		}
@@ -120,20 +168,12 @@ func (l *historyLookup) row(ctx context.Context, v artifact.Version, read histor
 	return row, nil
 }
 
-// A receipt alone does not establish that the historical bytes still exist
-// or that the active device may access them. Use the same authority and
-// metadata checks as historical export before exposing a row.
-func (l *historyLookup) load(ctx context.Context, v artifact.Version, read historyRead) (*artifact.Artifact, error) {
-	if read.err != nil {
-		return nil, read.err
-	}
+// Open each authorized historical epoch at most once per listing.
+func (l *historyLookup) epochFor(ctx context.Context, header *Commit) (*Epoch, error) {
 	w := l.workspace
-	header, err := verifyCommit(read.wire, v.Commit, w.epoch.Workspace, w.epoch.Scope, w.controls.commitWriter)
-	if err != nil {
-		return nil, err
-	}
 	epoch, known := l.epochs[header.Keys]
 	if !known {
+		var err error
 		epoch, err = w.historicalEpoch(ctx, l.device, header.Keys, l.identity)
 		if err != nil && !archivedHistoryUnavailable(err) {
 			return nil, err
@@ -143,7 +183,23 @@ func (l *historyLookup) load(ctx context.Context, v artifact.Version, read histo
 	if epoch == nil {
 		return nil, artifact.ErrAuthority
 	}
-	changes, err := epoch.readChanges(ctx, w.repo.Store, header, verification{metadataOnly: true})
+	if epoch.Identity == nil || header.Workspace != epoch.Workspace || header.Scope != epoch.Scope || header.Keys != epoch.Keys {
+		return nil, artifact.ErrInvalid
+	}
+	return epoch, nil
+}
+
+// A receipt alone does not establish that the historical bytes still exist
+// or that the active device may access them. Use the same authority and
+// metadata checks as historical export before exposing a row.
+func (l *historyLookup) load(ctx context.Context, v artifact.Version, p historyPayload) (*artifact.Artifact, error) {
+	if p.read.err != nil {
+		return nil, p.read.err
+	}
+	if p.header == nil {
+		return nil, artifact.ErrInvalid
+	}
+	changes, err := l.readPayload(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +210,28 @@ func (l *historyLookup) load(ctx context.Context, v artifact.Version, read histo
 		}
 	}
 	return nil, artifact.ErrInvalid
+}
+
+func (l *historyLookup) readPayload(ctx context.Context, p historyPayload) (*artifact.Changes, error) {
+	if p.epoch != nil {
+		return p.decode()
+	}
+	epoch, err := l.epochFor(ctx, p.header)
+	if err != nil {
+		return nil, err
+	}
+	return epoch.readChanges(ctx, l.workspace.repo.Store, p.header, verification{metadataOnly: true})
+}
+
+func (p historyPayload) decode() (*artifact.Changes, error) {
+	var changes artifact.Changes
+	if err := p.epoch.openWire(storage.ArtifactChanges, p.header.Payload, p.read.wire, &changes); err != nil {
+		return nil, err
+	}
+	if err := changes.Validate(); err != nil {
+		return nil, err
+	}
+	return &changes, nil
 }
 
 func archivedHistoryUnavailable(err error) bool {
