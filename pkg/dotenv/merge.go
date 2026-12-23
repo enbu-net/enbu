@@ -41,8 +41,8 @@ func merge(base, ours, theirs []byte, keepOurs bool) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	m := documentMerge{ours: o, theirs: t, ov: o.Values(), tv: t.Values()}
-	if m.merged, ok = mergeValues(b.Values(), m.ov, m.tv, keepOurs); !ok {
+	m := documentMerge{ours: o.indexedEntries(), theirs: t.indexedEntries()}
+	if m.merged, ok = mergeValues(b.indexedEntries(), m.ours, m.theirs, keepOurs); !ok {
 		return nil, false
 	}
 	data := m.render(layout).Bytes()
@@ -70,9 +70,9 @@ func mergeLayout(b, o, t *Document) (*Document, bool) {
 // mergeValues merges the variables: a side that left one as the base had it
 // takes the other side's. A variable both changed differently fails the
 // merge, or takes ours with keepOurs.
-func mergeValues(bv, ov, tv map[string]string, keepOurs bool) (map[string]string, bool) {
+func mergeValues(bv, ov, tv map[string]entry, keepOurs bool) (map[string]string, bool) {
 	keys := map[string]bool{}
-	for _, m := range []map[string]string{bv, ov, tv} {
+	for _, m := range []map[string]entry{bv, ov, tv} {
 		for k := range m {
 			keys[k] = true
 		}
@@ -83,17 +83,17 @@ func mergeValues(bv, ov, tv map[string]string, keepOurs bool) (map[string]string
 		oval, inO := ov[k]
 		tval, inT := tv[k]
 		switch {
-		case inO == inB && oval == bval:
+		case inO == inB && oval.Value == bval.Value:
 			if inT {
-				merged[k] = tval
+				merged[k] = tval.Value
 			}
-		case inT == inB && tval == bval, inO == inT && oval == tval:
+		case inT == inB && tval.Value == bval.Value, inO == inT && oval.Value == tval.Value:
 			if inO {
-				merged[k] = oval
+				merged[k] = oval.Value
 			}
 		case keepOurs:
 			if inO {
-				merged[k] = oval
+				merged[k] = oval.Value
 			}
 		default:
 			return nil, false
@@ -104,21 +104,19 @@ func mergeValues(bv, ov, tv map[string]string, keepOurs bool) (map[string]string
 
 // documentMerge lays merged variables out as text.
 type documentMerge struct {
-	ours, theirs *Document
-	ov, tv       map[string]string
+	ours, theirs map[string]entry
 	merged       map[string]string
 }
 
 // text is the line of a changed or added variable: the text of the side that
 // wrote it. Whichever side is "ours", the result is the same.
 func (m *documentMerge) text(k string) string {
-	a, ok := m.ours.text(k)
-	if !ok || m.ov[k] != m.merged[k] {
-		a = ""
+	a, c := "", ""
+	if e, ok := m.ours[k]; ok && e.Value == m.merged[k] {
+		a = e.Text
 	}
-	c, ok := m.theirs.text(k)
-	if !ok || m.tv[k] != m.merged[k] {
-		c = ""
+	if e, ok := m.theirs[k]; ok && e.Value == m.merged[k] {
+		c = e.Text
 	}
 	switch {
 	case a == "":
