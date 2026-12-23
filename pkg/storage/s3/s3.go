@@ -86,23 +86,6 @@ func (s s3) base() string {
 func (s s3) key(name string) string { return s.base() + "revisions/" + name }
 
 // open returns an object for ranged reads and its size.
-func (s s3) open(ctx context.Context, name string) (*minio.Object, int64, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
-	if err != nil {
-		return nil, 0, s3Error(err)
-	}
-	info, err := obj.Stat()
-	if err != nil {
-		_ = obj.Close()
-		return nil, 0, s3Error(err)
-	}
-	if info.Size > storage.MaxFrameBytes {
-		_ = obj.Close()
-		return nil, 0, storage.ErrTooLarge
-	}
-	return obj, info.Size, nil
-}
-
 // compareObject reads the already validated bytes back in one sequential GET.
 // The expected length is already bounded, so a separate HEAD is unnecessary.
 // Reading directly also avoids treating stale HEAD metadata as the GET's size.
@@ -164,13 +147,16 @@ func (s s3) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest)
 	if err != nil {
 		return nil, err
 	}
-	obj, size, err := s.open(ctx, name)
+	// Core exposes the metadata and stream of the same GET. No preliminary
+	// HEAD/range request, and a stale HEAD cannot describe a different body.
+	core := minio.Core{Client: s.client}
+	body, info, _, err := core.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
 	if err != nil {
-		return nil, err
+		return nil, s3Error(err)
 	}
-	defer func() { _ = obj.Close() }()
-	head, err := kind.ReadHead(obj, size, rev)
-	return head, err
+	defer func() { _ = body.Close() }()
+	head, err := kind.ReadHeadStream(body, info.Size, rev)
+	return head, s3Error(err)
 }
 
 func (s s3) Discover(ctx context.Context, kind storage.Kind) ([]digest.Digest, error) {

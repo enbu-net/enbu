@@ -40,15 +40,52 @@ func (k Kind) HeadLimit() int64 {
 
 // ReadHead verifies the entire CBOR frame against its content address.
 func (k Kind) ReadHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, error) {
+	return k.readSizedHead(io.NewSectionReader(r, 0, size), size, rev)
+}
+
+func (k Kind) readSizedHead(r io.Reader, size int64, rev digest.Digest) ([]byte, error) {
 	if err := k.checkHeadSize(size); err != nil {
 		return nil, err
 	}
 	b := make([]byte, size)
-	if _, err := io.ReadFull(io.NewSectionReader(r, 0, size), b); err != nil {
+	if _, err := io.ReadFull(r, b); err != nil {
 		return nil, err
 	}
 	if Sum(b) != rev {
 		return nil, ErrCorrupt
+	}
+	return b, nil
+}
+
+// ReadHeadStream verifies an entire streamed frame against its content address.
+// The reported size must match the body; -1 means an unknown size, so read only
+// up to one byte past the bounded frame limit. No metadata read is necessary.
+func (k Kind) ReadHeadStream(r io.Reader, size int64, rev digest.Digest) ([]byte, error) {
+	if size == -1 {
+		if !k.ArtifactObject() {
+			return nil, ErrCorrupt
+		}
+		b, err := io.ReadAll(io.LimitReader(r, k.HeadLimit()+1))
+		if err != nil {
+			return nil, err
+		}
+		if err := k.checkHeadSize(int64(len(b))); err != nil {
+			return nil, err
+		}
+		if Sum(b) != rev {
+			return nil, ErrCorrupt
+		}
+		return b, nil
+	}
+	b, err := k.readSizedHead(r, size, rev)
+	if err != nil {
+		return nil, err
+	}
+	var extra [1]byte
+	if n, err := io.ReadFull(r, extra[:]); n != 0 {
+		return nil, ErrCorrupt
+	} else if !errors.Is(err, io.EOF) {
+		return nil, err
 	}
 	return b, nil
 }
