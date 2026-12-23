@@ -103,17 +103,37 @@ func (s s3) open(ctx context.Context, name string) (*minio.Object, int64, error)
 	return obj, info.Size, nil
 }
 
-func (s s3) readAll(ctx context.Context, name string) ([]byte, error) {
-	obj, size, err := s.open(ctx, name)
+// compareObject reads the already validated bytes back in one sequential GET.
+// The expected length is already bounded, so a separate HEAD is unnecessary.
+// Reading directly also avoids treating stale HEAD metadata as the GET's size.
+// Never accept an early EOF or keep a second full frame.
+func (s s3) compareObject(ctx context.Context, name string, expected []byte) error {
+	obj, err := s.client.GetObject(ctx, s.bucket, s.key(name), minio.GetObjectOptions{})
 	if err != nil {
-		return nil, err
+		return s3Error(err)
 	}
 	defer func() { _ = obj.Close() }()
-	data := make([]byte, size)
-	if _, err := obj.ReadAt(data, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, s3Error(err)
+	buf := make([]byte, min(len(expected), 32<<10))
+	for start := 0; start < len(expected); start += len(buf) {
+		end := min(start+len(buf), len(expected))
+		part := buf[:end-start]
+		if _, err := io.ReadFull(obj, part); err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return fmt.Errorf("%w: %w", storage.ErrCorrupt, io.ErrUnexpectedEOF)
+			}
+			return s3Error(err)
+		}
+		if !bytes.Equal(part, expected[start:end]) {
+			return storage.ErrCorrupt
+		}
 	}
-	return data, nil
+	var tail [1]byte
+	if n, err := io.ReadFull(obj, tail[:]); n != 0 {
+		return storage.ErrCorrupt
+	} else if !errors.Is(err, io.EOF) {
+		return s3Error(err)
+	}
+	return nil
 }
 
 func (s s3) Publish(ctx context.Context, o storage.Object) error {
@@ -131,28 +151,12 @@ func (s s3) Publish(ctx context.Context, o storage.Object) error {
 	if err != nil && !isExists(err) {
 		return s3Error(err)
 	}
-	if isExists(err) {
-		// The name is taken. Names are content-derived, so it must hold exactly this object.
-		got, err := s.readAll(ctx, name)
-		if err != nil {
-			return err
-		}
-		if !bytes.Equal(got, data) {
-			return fmt.Errorf("%w: %s already holds different content", storage.ErrCorrupt, name)
-		}
-		return nil
+	// Names are content-derived. A winning upload and an existing name must
+	// both hold the exact bytes that ValidateObject checked above.
+	if err := s.compareObject(ctx, name, data); err != nil {
+		return fmt.Errorf("read back %s: %w", name, err)
 	}
-	// Read back by name: the size and the head, without transferring the payload.
-	obj, size, err := s.open(ctx, name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = obj.Close() }()
-	if size != int64(len(data)) {
-		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
-	}
-	_, err = o.Kind.ReadHead(obj, size, o.Rev)
-	return err
+	return nil
 }
 
 func (s s3) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
