@@ -18,7 +18,7 @@ func Apply(data []byte, keys []string, values map[string]string) ([]byte, error)
 // ApplyWithOrigins takes final names mapped to the original rows they edit.
 // An empty mapping means every row is new; nil treats unchanged names as origins.
 func ApplyWithOrigins(data []byte, keys []string, values, origins map[string]string) ([]byte, error) {
-	if _, err := Format(values); err != nil {
+	if err := validateFormat(values); err != nil {
 		return nil, err
 	}
 	doc, err := ParseDocument(data)
@@ -37,7 +37,7 @@ func ApplyWithOrigins(data []byte, keys []string, values, origins map[string]str
 				doc.entries[n-1].Text += lineEnd
 			}
 			// editExisting removed every kept key from pending. A pending
-			// key is new, and Format already validated the whole map.
+			// key is new, and validateFormat already validated the whole map.
 			var text strings.Builder
 			writeAssignment(&text, key, value, lineEnd)
 			doc.entries = append(doc.entries, entry{Key: key, Value: value, Text: text.String()})
