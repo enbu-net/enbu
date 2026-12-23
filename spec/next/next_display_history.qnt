@@ -3,10 +3,12 @@
 // numbers project to an increasing cut number. The first rekey admits two
 // ordinary readers. We model possession of audience keys and individually
 // delivered summary copies, not cryptography, byte counts, or revocation.
-// An undecoded dependency is FETCHING, not BAD. A Commit verified only
-// after a cut named an older Anchor: it is LATE (resolved for the frontier,
-// never accepted directly; README, Late edits), and only its republished
-// import under the current Anchor can enter a page.
+// An undecoded dependency is FETCHING, not BAD. A Commit names the Anchor
+// it was made under; one that names an older Anchor than the current one
+// when it is verified (made before a cut, or found or verified after it) is
+// LATE: resolved for the frontier, never accepted directly (README, Late
+// edits); only its republished import under the current Anchor can enter a
+// page.
 module next_display_history {
   type Page = { cut: int, generation: int, groups: Set[int], deletes: Set[int], omitted: int }
   type State = {
@@ -29,7 +31,7 @@ module next_display_history {
     heldPages: Set[Page],
     publishedPages: List[Page],
     truncated: bool,
-    foundAt: int -> int,           // Commit -> the cut under whose Anchor it was found
+    names: int -> int,             // Commit -> the Anchor (cut number) it names
   }
 
   pure val COMMITS = 1.to(5)
@@ -52,18 +54,21 @@ module next_display_history {
     readerKeys: Map(1 -> Set(0), 2 -> Set(), 3 -> Set()),
     shares: READERS.mapBy(_ => Set()), sourceAudience: Map(),
     current: [], previous: [], heldPages: Set(), publishedPages: [], truncated: false,
-    foundAt: COMMITS.mapBy(_ => -1),
+    names: COMMITS.mapBy(_ => -1),
   }
 
-  action discover(c: int): bool = all {
-    s.status.get(c) == UNSEEN,
+  // Discover a Commit that names Anchor `a` (the current one or an older).
+  action discoverNaming(c: int, a: int): bool = all {
+    s.status.get(c) == UNSEEN, 0 <= a, a <= s.cutNumber,
     s' = s.with("status", s.status.set(c, FETCHING)).with("bodies", s.bodies.union(Set(c)))
-      .with("foundAt", s.foundAt.set(c, s.cutNumber)),
+      .with("names", s.names.set(c, a)),
   }
+
+  action discover(c: int): bool = discoverNaming(c, s.cutNumber)
 
   action verifyAs(c: int, deleting: bool): bool = all {
     s.status.get(c) == FETCHING,
-    if (s.foundAt.get(c) == s.cutNumber)
+    if (s.names.get(c) == s.cutNumber)
       s' = s.with("status", s.status.set(c, ACCEPTED)).with("accepted", s.accepted.union(Set(c)))
         .with("acceptedDeletes", if (deleting) s.acceptedDeletes.union(Set(c)) else s.acceptedDeletes)
     else
@@ -149,7 +154,8 @@ module next_display_history {
   action step: bool = any {
     nondet c = COMMITS.oneOf()
     nondet deleting = Set(false, true).oneOf()
-    any { discover(c), verifyAs(c, deleting), quarantine(c), pruneBody(c) },
+    nondet older = 0.to(s.cutNumber).oneOf()
+    any { discover(c), discoverNaming(c, older), verifyAs(c, deleting), quarantine(c), pruneBody(c) },
     nondet rotate = Set(false, true).oneOf()
     cut(rotate),
     nondet page = s.heldPages.oneOf()
@@ -167,7 +173,7 @@ module next_display_history {
     Set(ACCEPTED, BAD, LATE).contains(s.status.get(c)))
   // Only Commits under the current Anchor are accepted; a late one never
   // reaches a page or the deletable set by itself.
-  val lateNotAccepted = s.accepted.forall(c => s.foundAt.get(c) == s.cutNumber)
+  val lateNotAccepted = s.accepted.forall(c => s.names.get(c) == s.cutNumber)
     and COMMITS.filter(c => s.status.get(c) == LATE).forall(c => not(s.covered.contains(c)) and not(s.mayRetire.contains(c)))
   val unfinishedNotLost = COMMITS.filter(c => s.status.get(c) == FETCHING).forall(c =>
     s.bodies.contains(c) and not(s.covered.contains(c)))
@@ -196,6 +202,13 @@ module next_display_history {
     .then(verify(1)).then(advance).then(advance)
     .expect(s.frontier == 2 and not(s.covered.contains(1)) and s.status.get(1) == LATE)
     .then(cut(false)).expect(not(s.covered.contains(1)) and not(s.mayRetire.contains(1)))
+
+  // A Commit made under Anchor 0 but found only after the cut is late too.
+  run foundAfterCutTest = init
+    .then(discover(2)).then(verify(2)).then(cut(false))
+    .then(discoverNaming(1, 0)).then(verify(1))
+    .expect(s.status.get(1) == LATE and not(s.accepted.contains(1)))
+    .then(cut(false)).expect(not(s.covered.contains(1)) and safety)
 
   run invalidDoesNotEnterHistoryTest = init
     .then(discover(1)).then(quarantine(1)).then(advance).then(cut(false))
