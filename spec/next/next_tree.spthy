@@ -1,0 +1,107 @@
+/*
+ * The key tree of keys.md, symbolically, for unbounded sessions: each
+ * session is one scope's tree of three persons A, B and C under two nodes
+ * N (A, B) and M (C), the root sealed to N, M and a Recovery Code key.
+ * HPKE Seal is public-key encryption to a node's or person's public key;
+ * the data key is a hash of the root secret.
+ *
+ * Changes (keys.md, Operations), each in its own Anchor:
+ * - Remove C: M is vacated; a fresh root sealed only to N's current key
+ *   and to a new Recovery Code key (the old code is replaced too).
+ * - Remove C after the Authority device that made N is distrusted: N is
+ *   refreshed as well (the taint rule), then the root.
+ * - Add D: a new node M' for C and D, a fresh root sealed to N and M'.
+ *
+ * Every person, the old code and the device that made N may be corrupted
+ * at any time and reveal what they hold. The lemmas say who must have been
+ * corrupted for the adversary to know a root secret.
+ */
+theory next_tree
+begin
+
+builtins: asymmetric-encryption, hashing
+
+rule Gen1:
+  [ Fr(~a), Fr(~b), Fr(~c), Fr(~n), Fr(~m), Fr(~r1), Fr(~old) ]
+--[ Gen1(~r1, ~a, ~b, ~c, ~old, ~n) ]->
+  [ Out(<pk(~a), pk(~b), pk(~c), pk(~n), pk(~m), pk(~old)>)
+  , Out(<aenc(~n, pk(~a)), aenc(~n, pk(~b)), aenc(~m, pk(~c)),
+         aenc(~r1, pk(~n)), aenc(~r1, pk(~m)), aenc(~r1, pk(~old))>)
+  , Tree(~a, ~b, ~c, ~n, ~m, ~r1, ~old)
+  , !Person(~a), !Person(~b), !Person(~c), !Code(~old), !Maker(~n) ]
+
+// Removing C: the root is refreshed and sealed only to N's current key and
+// to the new code; nothing is sealed to the old root, to M or to the old code.
+rule RemoveC:
+  [ Tree(a, b, c, n, m, r1, old), Fr(~r2), Fr(~new) ]
+--[ Removed(~r2, a, b, ~new, n) ]->
+  [ Out(pk(~new)), Out(<aenc(~r2, pk(n)), aenc(~r2, pk(~new))>), !Code(~new) ]
+
+// The same removal once the device that made N is distrusted: N gets a
+// fresh secret sealed to A and B, the root is sealed to the new N.
+rule RemoveCTainted:
+  [ Tree(a, b, c, n, m, r1, old), Fr(~n2), Fr(~r2), Fr(~new) ]
+--[ RemovedTainted(~r2, a, b, ~new) ]->
+  [ Out(<pk(~n2), pk(~new)>)
+  , Out(<aenc(~n2, pk(a)), aenc(~n2, pk(b)), aenc(~r2, pk(~n2)), aenc(~r2, pk(~new))>)
+  , !Code(~new) ]
+
+// The broken variant: the removal keeps N although its maker is
+// distrusted. `taintNeeded` shows the adversary then learns the root.
+rule RemoveCUntainted:
+  [ Tree(a, b, c, n, m, r1, old), Fr(~r2), Fr(~new) ]
+--[ RemovedUntainted(~r2, a, b, ~new) ]->
+  [ Out(pk(~new)), Out(<aenc(~r2, pk(n)), aenc(~r2, pk(~new))>), !Code(~new) ]
+
+// Adding D: a new node for C and D and a fresh root; D gets nothing
+// sealed under an earlier secret.
+rule AddD:
+  [ Tree(a, b, c, n, m, r1, old), Fr(~d), Fr(~m2), Fr(~r2) ]
+--[ Added(~d, r1) ]->
+  [ Out(<pk(~d), pk(~m2)>)
+  , Out(<aenc(~m2, pk(c)), aenc(~m2, pk(~d)), aenc(~r2, pk(n)), aenc(~r2, pk(~m2))>)
+  , !Person(~d) ]
+
+rule CorruptPerson:
+  [ !Person(k) ] --[ Corrupt(k) ]-> [ Out(k) ]
+
+rule CorruptCode:
+  [ !Code(k) ] --[ Corrupt(k) ]-> [ Out(k) ]
+
+// The distrusted Authority device knows every secret it drew.
+rule CorruptMaker:
+  [ !Maker(n) ] --[ Corrupt(n) ]-> [ Out(n) ]
+
+// After C's removal the new root is known only through A, B or the new code,
+// even if C, the old code and M's maker revealed everything they held.
+// N is kept, so its maker must stay trusted.
+lemma removal_secret:
+  "All r2 a b new n #i #j. Removed(r2, a, b, new, n) @ i & K(r2) @ j
+    ==> (Ex #k. Corrupt(a) @ k) | (Ex #k. Corrupt(b) @ k) | (Ex #k. Corrupt(new) @ k)
+      | (Ex #k. Corrupt(n) @ k)"
+
+// With the taint rule the maker of N may be corrupted too.
+lemma tainted_removal_secret:
+  "All r2 a b new #i #j. RemovedTainted(r2, a, b, new) @ i & K(r2) @ j
+    ==> (Ex #k. Corrupt(a) @ k) | (Ex #k. Corrupt(b) @ k) | (Ex #k. Corrupt(new) @ k)"
+
+// Without it, a corrupted maker of N gives the adversary the new root
+// while A, B and the new code stay uncorrupted.
+lemma taintNeeded:
+  exists-trace
+  "Ex r2 a b new #i #j. RemovedUntainted(r2, a, b, new) @ i & K(r2) @ j
+    & not (Ex #k. Corrupt(a) @ k) & not (Ex #k. Corrupt(b) @ k) & not (Ex #k. Corrupt(new) @ k)"
+
+// A person added later never learns an earlier root, even corrupted:
+// only someone who held it (A, B, C, the old code or N's maker) reveals it.
+lemma join_secret:
+  "All d r1 a b c old n #i #j #l. Added(d, r1) @ i & Gen1(r1, a, b, c, old, n) @ l & K(r1) @ j
+    ==> (Ex #k. Corrupt(a) @ k) | (Ex #k. Corrupt(b) @ k) | (Ex #k. Corrupt(c) @ k)
+      | (Ex #k. Corrupt(old) @ k) | (Ex #k. Corrupt(n) @ k)"
+
+// Sanity: the adversary can learn a removal's new root through the new code.
+lemma removal_reachable:
+  exists-trace
+  "Ex r2 a b new n #i #j. Removed(r2, a, b, new, n) @ i & K(r2) @ j"
+
+end

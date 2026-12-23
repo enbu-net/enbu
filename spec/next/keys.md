@@ -318,7 +318,13 @@ Anchor or thousands (a new device is the case with no pin: it skips steps
 2. Verifies the newest Anchor and follows its **skip links** back to its
    pin: an Anchor at seq n carries the statement IDs of the Anchors at
    n - 1, n - 2, n - 4, ... within the term, so the pin is reached in at
-   most ⌈log₂ k⌉ + 1 signed records. Across terms it follows the Grant
+   most ⌈log₂ k⌉ + 1 signed records. At each Anchor it takes the skip
+   that lands lowest but not below its pin's seq, so it lands exactly on
+   that seq: on its pin (accept), on another Anchor there (a fork,
+   reported and halting like any other), or, across terms, not on the
+   pin's term and seq at all (the base skips the pin: review).
+   `next_catchup` checks that this accepts exactly the descendants of the
+   pin, reports a fork only where one exists, and stays within the bound. Across terms it follows the Grant
    chain one Grant per term, since each Recovery-only Grant needs its own
    review: O(t) records for t terms crossed (terms are rare; a returning
    device usually crosses none).
@@ -369,7 +375,8 @@ in round trips (RTT) as well as requests and bytes:
 | Layer | Tool | What |
 | --- | --- | --- |
 | Tree secrecy, taint, suspension, catching up | Quint `next_keys.qnt` (simulation and, for small bounds, Apalache) | Symbolic knowledge closure: who can open which secret from every wrap ever published; the six rules above as invariants; catching up by `approval` agrees with replaying every Anchor (`catchUp`), across a reviewed handover too; mutants that drop a rule must be caught |
-| Wrapping and removal | Tamarin (extend `spec/join.spthy`) | Secrecy of the new root secret against a removed person who keeps every old secret, unbounded sessions |
+| Catching up | Quint `next_catchup.qnt` | Skip-link walk accepts exactly the pin's descendants, reports forks only where they exist, stays within ⌊log₂ k⌋ + 1 records |
+| Wrapping and removal | Tamarin `next_tree.spthy` | Secrecy of the new root secret against a removed person who keeps every old secret, the taint rule against a distrusted maker, join secrecy; unbounded sessions (proved) |
 | Implementation against the model | Go model-based test | Replays Quint traces (ITF) through the real tree code and compares who can open what |
 | Primitive | Go standard library | `crypto/hpke` (RFC 9180, X-Wing hybrid), `crypto/hkdf`, `crypto/rand`; age as today. No custom cryptography |
 | Cost | `test/perf` with a latency and bandwidth model | Membership growth one person at a time, dormant devices returning after k changes, request and round-trip budgets that fail CI when a cost grows with history |

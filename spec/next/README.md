@@ -16,6 +16,8 @@ Compatibility with it is out of scope.
 | [keys.md](keys.md) | Membership and key distribution, the only one: device identity, person keys, roster pages, a 4-ary key tree (rLKH over `crypto/hpke`), taint, suspension by an admin and resume, catching up |
 | [next_keys.qnt](next_keys.qnt) | The key tree symbolically: who can open which secret from every wrap ever published; removal, suspension, resume, a distrusted Authority device, a device asleep for many generations and catching up by `approval`; eight broken variants that `safety` must catch |
 | [next_display_history.qnt](next_display_history.qnt) | Display history across cuts: bounded history pages, historical audience keys, explicit shares, independent retention and a retry frontier (abstract model) |
+| [next_catchup.qnt](next_catchup.qnt) | Catching up, the one way a pin moves: skip links within a term and the chain across terms, equivocating Authorities and stale bases; three broken variants that `safety` must catch |
+| [next_tree.spthy](next_tree.spthy) | Tamarin: the key tree's removal (with and without the taint rule) and join secrecy, for unbounded sessions |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
@@ -466,10 +468,10 @@ This section does not hide the current Snapshot or its sync metadata.
 and rekey never grant prior history. To share an available page on
 purpose, the current Authority that can also open that exact historical
 page must explicitly approve the scope, target current reader and page.
-Make an individually encrypted copy for the reader's approved device
-recipient, carrying the signed `history-grant` and exact plaintext
+Make an individually encrypted copy for the recipient on the target
+device's card, carrying the signed `history-grant` and exact plaintext
 summary (see CDDL). The reader verifies the Authority of the cited
-Anchor, the signed recipient and page reference, and the plaintext
+Anchor, the signed target device and page reference, and the plaintext
 digest before adding it to an explicitly shared history view. The
 Authority attests that the copy matches the source, since a new reader
 cannot decrypt the source to verify that itself. Deliver this copy
@@ -785,7 +787,7 @@ type Store interface {
 
   | Repository | Holds | Listed |
   | --- | --- | --- |
-  | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (roster, seat, tree and path packs and the device cards); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
+  | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (a Grant with its Authority's device card; an Anchor with the roster, seat, tree and path packs and the device cards it introduced); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
   | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value) | yes, the Inbox |
 
   A pack-ref in an Anchor to its Snapshot, history-index or history-page
@@ -1211,12 +1213,14 @@ shows approval per scope ("production: waiting for こたのPC").
 | Quint `next_keys` | Key tree (rLKH): person keys, removal, suspension by an admin (several devices in one Anchor), resume, a distrusted Authority device and the taint rule, a device asleep for three or more generations reaching the root from the current tree alone, no earlier root for a later device (new person or new device of a person) and none from while a device was suspended, a device that slept catching up by `approval` values (across a reviewed handover too) with the same answer as replaying every Anchor | 11 tests; 20000 traces of 20 steps; 5 probes reached; dropping the taint rule, keeping the root, an MLS-style join shortcut, wrapping a node to its own previous secret, keeping the person key on device removal, handing an added or resumed device the current person key, comparing approvals with the pin across a reviewed handover, or keeping the approval on resume is caught (each by the invariant it breaks) |
 | Quint `next_display_history` | Abstract bounded summaries, body pruning independence, pre-join disclosure prevention, per-reader explicit shares, safe progress past fully resolved inputs | Included in local examples and safety simulation; not a model of cryptography, byte sizes, or backend availability |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
-| Tamarin | Root threshold, Grant authenticity, handover, key tree and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
+| Quint `next_catchup` | Catching up by skip links within a term and the first Anchor's `previous` across terms; a restored backup equivocating at any position; a later term continuing from an Anchor older than the pin; accepting exactly the pin's descendants (`sound`, `complete`), a fork reported only where two Anchors share the pin's position (`forkTrue`), at most ⌊log₂ k⌋ + 1 records for k missed Anchors in a term (`bounded`) | 4 tests; 20000 traces of 20 steps; 4 probes reached; comparing only the landing position, skip targets taken from storage instead of the Authority's chain, or jumping below the pin is caught |
+| Tamarin `next_tree` | Key tree, unbounded sessions: after a person's removal the new root is known only through a remaining person, the new Recovery Code or (when the node is kept) the node's maker; with the taint rule the distrusted maker learns nothing; without it, it does (exists-trace); a person added later never learns an earlier root | 5 lemmas proved in seconds; sealing the new root to the replaced code is falsified |
+| Tamarin | Root threshold, Grant authenticity, handover, DEK delivery, history limits for new members, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
 
-`task spec/next` runs the seven models' safety simulations, checks
+`task spec/next` runs the eight models' safety simulations, checks
 that every reachability probe is violated and that every broken variant
-of `next_keys` is caught, so a model change that stops
+of `next_keys` and `next_catchup` is caught, so a model change that stops
 reaching a situation fails instead of passing vacuously. It runs on every
 pull request that touches `spec/`.
 
@@ -1266,7 +1270,7 @@ one boundary: `next_authority` who may act, `next_cut` what a cut and an
 import keep, `next_gc` what may be deleted and when, `next_recovery` key
 replacement, `next_history` what a new reader may decrypt, `next_keys`
 who can open the key tree, `next_display_history` what the history list
-keeps and shows. Apalache will check bounded depths of the same models,
+keeps and shows, `next_catchup` how a pin moves. Apalache will check bounded depths of the same models,
 Tamarin the cryptographic claims (signatures, wraps, Recovery Code), DST
 the implementation against the models' histories, and contract tests
 each backend's storage properties.
