@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -207,19 +206,10 @@ func (p *Policy) run(ctx context.Context, query rego.PreparedEvalQuery, in input
 		return nil, err
 	}
 	in.Roster = withUnlisted(in.Roster)
-	// The input goes through JSON so the module sees exactly the documented
-	// field names, whatever the Go types look like.
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return nil, fmt.Errorf("encode policy input: %w", err)
-	}
-	var doc any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("decode policy input: %w", err)
-	}
+	doc := inputDocument(in)
 	ctx, cancel := clock.WithTimeout(ctx, p.clock, p.timeout)
 	defer cancel()
-	// doc is the fresh, private JSON-decoded input. EvalInput would
+	// doc is the fresh, private JSON-shaped input. EvalInput would
 	// round-trip it again before building the same AST; build it directly.
 	parsed, err := ast.InterfaceToValue(doc)
 	var rs rego.ResultSet
