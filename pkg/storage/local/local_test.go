@@ -150,4 +150,29 @@ func TestLocalDiscoverAcrossBatches(t *testing.T) {
 	if _, err := st.Discover(canceled, storage.ArtifactControl); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled discover: %v", err)
 	}
+
+	// Discover checks before every 128-name batch. Cancel on the second
+	// check, after the first batch was consumed; no partial list may escape.
+	batchCtx, batchCancel := context.WithCancel(ctx)
+	defer batchCancel()
+	between := &cancelBetweenBatches{Context: batchCtx, cancel: batchCancel}
+	got, err = st.Discover(between, storage.ArtifactControl)
+	if !errors.Is(err, context.Canceled) || got != nil || between.checks != 2 {
+		t.Fatalf("between batches: %d checks, %d refs, err=%v", between.checks, len(got), err)
+	}
+}
+
+// This test context cancels deterministically at the second cancellation check.
+type cancelBetweenBatches struct {
+	context.Context
+	cancel context.CancelFunc
+	checks int
+}
+
+func (c *cancelBetweenBatches) Err() error {
+	c.checks++
+	if c.checks == 2 {
+		c.cancel()
+	}
+	return c.Context.Err()
 }
