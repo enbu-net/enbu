@@ -195,24 +195,9 @@ func (l *historyLookup) load(ctx context.Context, v artifact.Version, p historyP
 	if p.header == nil {
 		return nil, artifact.ErrInvalid
 	}
-	var changes *artifact.Changes
-	if p.epoch != nil {
-		changes = new(artifact.Changes)
-		if err := p.epoch.openWire(storage.ArtifactChanges, p.header.Payload, p.read.wire, changes); err != nil {
-			return nil, err
-		}
-		if err := changes.Validate(); err != nil {
-			return nil, err
-		}
-	} else {
-		epoch, err := l.epochFor(ctx, p.header)
-		if err != nil {
-			return nil, err
-		}
-		changes, err = epoch.readChanges(ctx, l.workspace.repo.Store, p.header, verification{metadataOnly: true})
-		if err != nil {
-			return nil, err
-		}
+	changes, err := l.readPayload(ctx, p)
+	if err != nil {
+		return nil, err
 	}
 	for i := range changes.Edits {
 		e := &changes.Edits[i]
@@ -221,6 +206,28 @@ func (l *historyLookup) load(ctx context.Context, v artifact.Version, p historyP
 		}
 	}
 	return nil, artifact.ErrInvalid
+}
+
+func (l *historyLookup) readPayload(ctx context.Context, p historyPayload) (*artifact.Changes, error) {
+	if p.epoch != nil {
+		return p.decode()
+	}
+	epoch, err := l.epochFor(ctx, p.header)
+	if err != nil {
+		return nil, err
+	}
+	return epoch.readChanges(ctx, l.workspace.repo.Store, p.header, verification{metadataOnly: true})
+}
+
+func (p historyPayload) decode() (*artifact.Changes, error) {
+	var changes artifact.Changes
+	if err := p.epoch.openWire(storage.ArtifactChanges, p.header.Payload, p.read.wire, &changes); err != nil {
+		return nil, err
+	}
+	if err := changes.Validate(); err != nil {
+		return nil, err
+	}
+	return &changes, nil
 }
 
 func archivedHistoryUnavailable(err error) bool {
