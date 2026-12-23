@@ -137,7 +137,7 @@ func (d *Decision) splitGrants(grants []Grant) {
 	}
 	clear(grants[len(listed):])
 	if len(listed) > 0 {
-		d.Grants = listed[:len(listed):len(listed)]
+		d.Grants = slices.Clip(listed)
 	}
 }
 
