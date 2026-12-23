@@ -147,6 +147,7 @@ func BenchmarkBlobChunkPrefetchLarge(b *testing.B) {
 func BenchmarkBlobChunkPrefetchLargeLocal(b *testing.B) { benchmarkBlobChunks(b, 0, chunkBytes, 5) }
 
 func benchmarkBlobChunks(b *testing.B, delay time.Duration, width, count int) {
+	b.Helper()
 	e, store, ref, _, _ := blobFixture(b, width, count)
 	probe := &blobProbeStore{Store: store, delay: delay}
 	b.ReportAllocs()

@@ -121,30 +121,39 @@ func (r *blobReader) chunks(ctx context.Context, items []child) error {
 		if end-start == 1 {
 			return r.chunk(ctx, &items[start])
 		}
-		var wires [width][]byte
-		var errs [width]error
-		var wg sync.WaitGroup
-		for i := start; i < end; i++ {
-			wg.Go(func() {
-				wires[i-start], errs[i-start] = r.store.FetchHead(ctx, storage.ArtifactChunk, address(items[i].Object))
-			})
+		if err := r.chunkPair(ctx, items[start:end]); err != nil {
+			return err
 		}
-		wg.Wait()
-		for i := start; i < end; i++ {
-			if err := errs[i-start]; err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			var c chunk
-			if err := r.epoch.openWire(storage.ArtifactChunk, items[i].Object, wires[i-start], &c); err != nil {
-				clear(c.Data)
-				return err
-			}
-			if err := r.writeChunk(&items[i], &c); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+// chunkPair fetches at most two chunks in parallel, then verifies and writes
+// each in order. Only ciphertext is shared across the worker boundary.
+func (r *blobReader) chunkPair(ctx context.Context, items []child) error {
+	var wires [2][]byte
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i := range items {
+		wg.Go(func() {
+			wires[i], errs[i] = r.store.FetchHead(ctx, storage.ArtifactChunk, address(items[i].Object))
+		})
+	}
+	wg.Wait()
+	for i := range items {
+		if err := errs[i]; err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var c chunk
+		if err := r.epoch.openWire(storage.ArtifactChunk, items[i].Object, wires[i], &c); err != nil {
+			clear(c.Data)
+			return err
+		}
+		if err := r.writeChunk(&items[i], &c); err != nil {
+			return err
 		}
 	}
 	return nil
