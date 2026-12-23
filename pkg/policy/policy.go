@@ -219,7 +219,13 @@ func (p *Policy) run(ctx context.Context, query rego.PreparedEvalQuery, in input
 	}
 	ctx, cancel := clock.WithTimeout(ctx, p.clock, p.timeout)
 	defer cancel()
-	rs, err := query.Eval(ctx, append(opts, rego.EvalInput(doc))...)
+	// doc is the fresh, private JSON-decoded input. EvalInput would
+	// round-trip it again before building the same AST; build it directly.
+	parsed, err := ast.InterfaceToValue(doc)
+	var rs rego.ResultSet
+	if err == nil {
+		rs, err = query.Eval(ctx, append(opts, rego.EvalParsedInput(parsed))...)
+	}
 	// OPA reports a cancellation as its own error, and checks for one only now
 	// and then, so a quick evaluation can finish after its context ended.
 	// Either way the cause is the context, never the policy.
