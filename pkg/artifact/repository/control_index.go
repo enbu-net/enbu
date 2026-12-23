@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"encoding/hex"
 	"maps"
 	"slices"
 
@@ -106,14 +107,32 @@ func (origin *VerifiedControl) keyPlan(scope artifact.ID) (KeyPlan, signing.Publ
 	if err != nil {
 		return plan, signing.PublicKey{}, err
 	}
-	readers := map[string]bool{}
-	for _, name := range origin.decision.Readers(scopeName(scope)) {
-		readers[name] = true
-	}
-	for _, p := range origin.control.Members {
-		if readers[deviceName(p.Device)] {
-			plan.Readers = append(plan.Readers, Reader{Device: p.Device, Recipient: p.Recipient})
+	plan.Readers = plannedReaders(origin.control.Members, origin.decision.Readers(scopeName(scope)))
+	return plan, manager, nil
+}
+
+// plannedReaders intersects device-sorted members with the sorted policy
+// holder names. Lowercase fixed-length hex preserves digest byte order;
+// comparing encoded member IDs on the stack avoids an allocating map and
+// one string allocation per member.
+func plannedReaders(members []Principal, names []string) []Reader {
+	var out []Reader
+	var encoded [2 * len(artifact.Digest{})]byte
+	at := 0
+	for _, p := range members {
+		if at == len(names) {
+			break
+		}
+		hex.Encode(encoded[:], p.Device[:])
+		for at < len(names) && names[at] < string(encoded[:]) {
+			at++
+		}
+		if at < len(names) && names[at] == string(encoded[:]) {
+			if out == nil {
+				out = make([]Reader, 0, min(len(names), len(members)))
+			}
+			out = append(out, Reader{Device: p.Device, Recipient: p.Recipient})
 		}
 	}
-	return plan, manager, nil
+	return out
 }

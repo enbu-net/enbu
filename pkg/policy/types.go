@@ -327,6 +327,39 @@ func (d *Decision) Holders(action Action, target Target) []string {
 	return out
 }
 
+// HolderChanges reports whether devices are removed or added between two
+// decisions for the same action and target. Grants are sorted by device,
+// so scanning each filtered list in order avoids allocating holder lists.
+func (d *Decision) HolderChanges(next *Decision, action Action, target Target) (removed, added bool) {
+	oldGrants, oldTarget := d.grantsFor(target)
+	newGrants, newTarget := next.grantsFor(target)
+	for {
+		for len(oldGrants) > 0 && (oldGrants[0].Action != action || oldGrants[0].Target != oldTarget) {
+			oldGrants = oldGrants[1:]
+		}
+		for len(newGrants) > 0 && (newGrants[0].Action != action || newGrants[0].Target != newTarget) {
+			newGrants = newGrants[1:]
+		}
+		if len(oldGrants) == 0 || len(newGrants) == 0 {
+			return removed || len(oldGrants) > 0, added || len(newGrants) > 0
+		}
+		switch {
+		case oldGrants[0].Device < newGrants[0].Device:
+			removed = true
+			oldGrants = oldGrants[1:]
+		case oldGrants[0].Device > newGrants[0].Device:
+			added = true
+			newGrants = newGrants[1:]
+		default:
+			oldGrants = oldGrants[1:]
+			newGrants = newGrants[1:]
+		}
+		if removed && added {
+			return true, true
+		}
+	}
+}
+
 // Readers lists the devices that may read env, sorted.
 func (d *Decision) Readers(env string) []string {
 	return d.Holders(EnvRead, Target{Env: env})
