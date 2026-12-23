@@ -22,10 +22,10 @@ runs:
         path: ${{ runner.temp }}/enbu-aqua
         key: v3-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-scope }}-${{ hashFiles('aqua.yaml', '.github/actions/setup-tools/action.yaml') }}
     - name: Discard incomplete tool cache
-      if: steps.tools_cache.outcome == 'failure'
+      if: inputs.cache == 'true' && (steps.tools_cache.outcome == 'failure' || steps.tools_cache.outputs.cache-hit != 'true')
       shell: bash
       run: |
-        echo "::warning::Tool cache restore failed; installing into a clean aqua root"
+        echo "No complete exact tool cache restored; installing into a clean aqua root"
         rm -rf -- "${RUNNER_TEMP:?}/enbu-aqua"
     # A cached root already holds this aqua version, so only a cold cache
     # downloads from GitHub Releases. Those downloads fail with 504 for minutes
