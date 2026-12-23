@@ -107,9 +107,13 @@ func (d *Document) Unset(key string) {
 }
 
 func (d *Document) Bytes() []byte {
-	var b strings.Builder
+	size := 0
 	for _, e := range d.entries {
-		b.WriteString(e.Text)
+		size += len(e.Text)
 	}
-	return []byte(b.String())
+	b := make([]byte, 0, size)
+	for _, e := range d.entries {
+		b = append(b, e.Text...)
+	}
+	return b
 }

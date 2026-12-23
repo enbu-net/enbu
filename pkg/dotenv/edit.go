@@ -153,9 +153,23 @@ func encodeLike(original, text []byte) []byte {
 		}
 		return text
 	}
-	encoded := append([]byte(nil), original[:2]...)
-	for _, unit := range utf16.Encode([]rune(string(text))) {
-		encoded = order.AppendUint16(encoded, unit)
+	// Count the UTF-16 units, then encode directly into the final byte order.
+	// The former rune and uint16 slices duplicated the complete document.
+	size := 2
+	source := string(text)
+	for _, r := range source {
+		size += 2
+		if r > 0xffff {
+			size += 2
+		}
+	}
+	encoded := make([]byte, 2, size)
+	copy(encoded, original[:2])
+	var units [2]uint16
+	for _, r := range source {
+		for _, unit := range utf16.AppendRune(units[:0], r) {
+			encoded = order.AppendUint16(encoded, unit)
+		}
 	}
 	return encoded
 }
