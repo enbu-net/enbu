@@ -1,11 +1,13 @@
 package signing
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha512"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"math/big"
@@ -357,7 +359,32 @@ func TestVerifiedKeyFramesEachInput(t *testing.T) {
 	t.Parallel()
 	pk := PublicKey{Alg: Ed25519, Bytes: []byte("ab")}
 	shifted := PublicKey{Alg: Ed25519, Bytes: []byte("a")}
-	if verifiedKey(pk, []byte("c"), []byte("d")) == verifiedKey(shifted, []byte("bc"), []byte("d")) {
+	if verifiedKey(pk, "c", nil, []byte("d")) == verifiedKey(shifted, "bc", nil, []byte("d")) {
 		t.Fatal("moving a byte between inputs kept the key")
+	}
+}
+
+func TestVerifiedKeyMatchesOriginalEncoding(t *testing.T) {
+	t.Parallel()
+	for _, size := range []int{0, 1, 512, 1 << 20} {
+		body := bytes.Repeat([]byte{0xa5}, size)
+		for _, alg := range []Algorithm{Ed25519, P256} {
+			pk := PublicKey{Alg: alg, Bytes: []byte{1, 0, 2}}
+			for _, domain := range []string{DomainState, DomainControl} {
+				sig := []byte{3, 0, 4}
+				h := sha512.New384()
+				for _, part := range [][]byte{[]byte(pk.Alg), pk.Bytes, Message(domain, body), sig} {
+					var n [8]byte
+					binary.BigEndian.PutUint64(n[:], uint64(len(part)))
+					h.Write(n[:])
+					h.Write(part)
+				}
+				var want [48]byte
+				h.Sum(want[:0])
+				if got := verifiedKey(pk, domain, body, sig); got != want {
+					t.Fatal("streaming cache key differs from original framed digest")
+				}
+			}
+		}
 	}
 }
