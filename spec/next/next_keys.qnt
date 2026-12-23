@@ -21,7 +21,17 @@
 // root is not refreshed, 3 a join wraps the parent to the new leaf instead
 // of refreshing the path, 4 a refreshed node is also wrapped to its own
 // previous secret, 5 removing a device keeps the person key, 6 adding or
-// resuming a device wraps the person's current key to it without a refresh.
+// resuming a device wraps the person's current key to it without a refresh,
+// 7 a device catching up compares approvals with its pin even across a
+// reviewed handover, 8 resuming a device keeps its old approval value.
+//
+// Catching up (keys.md, Catching up after a long sleep): one observer
+// device pins the roster (`observe`) and later reads only the current
+// roster. For a device it saw revoked it decides by the `approval` value:
+// accepted again only if the current roster lists it active with another
+// value than its baseline (the pin, or the first Anchor of the newest
+// reviewed handover it crossed). The ghost `reapproved` replays every
+// Anchor instead; `catchUp` requires both to agree.
 module next_keys_core {
   const MUTANT: int
 
@@ -42,6 +52,13 @@ module next_keys_core {
     pausedAt: int -> int,     // ghost: device -> generation its suspension made, or NONE
     resumed: bool,            // ghost for the probe
     next: int,
+    approval: int -> int,     // device -> approval value in the current roster, or NONE
+    watching: bool,           // the observer has pinned
+    pinStatus: int -> int,    // the observer's pinned roster: device -> status
+    pinApproval: int -> int,  //   and approval value
+    baseApproval: int -> int, // approvals at the observer's baseline (pin or reviewed handover)
+    reapproved: Set[int],     // ghost: devices explicitly (re)approved after that baseline
+    crossed: bool,            // ghost for the probe: a reviewed handover after the pin
   }
 
   pure val NONE = -1000
@@ -129,6 +146,12 @@ module next_keys_core {
 
   pure def withRoots(st: State, k: int): bool = generation(st) < k
 
+  // An explicit (re)approval of device d by the Authority: a new random
+  // approval value (modelled as a fresh int) in the roster.
+  pure def approve(st: State, d: int): State =
+    st.with("approval", st.approval.put(d, st.next)).with("next", st.next + 1)
+      .with("reapproved", if (st.watching) st.reapproved.union(Set(d)) else st.reapproved)
+
   action addPerson(p: int, slot: int): bool = all {
     withRoots(s, MAX_GEN),
     s.joined.get(p) == NONE,
@@ -141,7 +164,7 @@ module next_keys_core {
       st2.with("wraps", st2.wraps.union(Set((st2.node.get(parent(slot)), st2.leaf.get(slot)))))
          .with("roots", st2.roots.append(st2.node.get(6)))
     else refresh(st2, slot)
-    s' = st3.with("joined", st3.joined.put(p, generation(st3)))
+    s' = approve(st3, 10 * p + 1).with("joined", st3.joined.put(p, generation(st3)))
             .with("unseen", st3.unseen.put(10 * p + 1, 0.to(generation(st3) - 1)))
   }
 
@@ -156,7 +179,7 @@ module next_keys_core {
 
   action addDevice(d: int): bool = all {
     withRoots(s, MAX_GEN), s.status.get(d) == 0, inTree(s, personOf(d)),
-    val st1 = admitDevice(s, d)
+    val st1 = approve(admitDevice(s, d), d)
     s' = st1.with("unseen", st1.unseen.put(d, 0.to(generation(st1) - 1))),
   }
 
@@ -206,8 +229,10 @@ module next_keys_core {
     withRoots(s, MAX_GEN), s.status.get(d) == 2,
     val p = personOf(d)
     val st0 = s.with("resumed", true)
-    val st1 = if (inTree(s, p)) admitDevice(st0, d)
+    val st1a = if (inTree(s, p)) admitDevice(st0, d)
       else refresh(newLeaf(st0.with("status", st0.status.put(d, 1)).with("slots", st0.slots.put(free, p)), free), free)
+    val st1 = if (MUTANT == 8) st1a.with("reapproved", if (s.watching) st1a.reapproved.union(Set(d)) else st1a.reapproved)
+      else approve(st1a, d)
     all {
       inTree(s, p) or s.slots.get(free) == NONE,
       s' = st1.with("unseen", st1.unseen.put(d, st1.unseen.get(d).union(s.pausedAt.get(d).to(generation(st1) - 1))))
@@ -231,6 +256,26 @@ module next_keys_core {
     s' = if (MUTANT == 1) st1 else refreshAll(st1),
   }
 
+  // The observer pins the current roster (and later goes to sleep).
+  action observe: bool = all {
+    not(s.watching),
+    s' = s.with("watching", true).with("pinStatus", s.status).with("pinApproval", s.approval)
+          .with("baseApproval", s.approval).with("reapproved", Set()),
+  }
+
+  // A normal handover the observer can follow only after review (a
+  // Recovery-only Grant, or a base that skips its pin). The new Authority
+  // carries the roster; with `redraw` it also draws new approval values for
+  // everyone it lists, which is an addition "on the way" and re-approves
+  // nobody (README, Trust plane). Approvals after this first Anchor count.
+  action reviewedHandover(redraw: bool): bool = all {
+    s.watching,
+    val listed = DEVICES.filter(d => s.status.get(d) == 1 or s.status.get(d) == 2)
+    val st1 = if (redraw) listed.fold(s, (acc, d) => acc.with("approval", acc.approval.put(d, acc.next)).with("next", acc.next + 1))
+      else s
+    s' = st1.with("baseApproval", st1.approval).with("reapproved", Set()).with("crossed", true),
+  }
+
   action idle: bool = s' = s
 
   action init = s' = {
@@ -243,6 +288,9 @@ module next_keys_core {
     auth: 91, distrusted: Set(), roots: [3],
     joined: PERSONS.mapBy(_ => NONE), resumed: false, next: 4,
     unseen: DEVICES.mapBy(_ => Set()), pausedAt: DEVICES.mapBy(_ => NONE),
+    approval: DEVICES.mapBy(_ => NONE), watching: false,
+    pinStatus: DEVICES.mapBy(_ => 0), pinApproval: DEVICES.mapBy(_ => NONE),
+    baseApproval: DEVICES.mapBy(_ => NONE), reapproved: Set(), crossed: false,
   }
 
   action step = any {
@@ -259,6 +307,9 @@ module next_keys_core {
     nondet p = PERSONS.oneOf()
     removePerson(p),
     distrust,
+    observe,
+    nondet redraw = Bool.oneOf()
+    reviewedHandover(redraw),
     idle,
   }
 
@@ -288,7 +339,20 @@ module next_keys_core {
     cur.subseteq(s.wraps) and
     DEVICES.forall(d => not(active(s, d) and inTree(s, personOf(d))) or close(Set(-d), cur).contains(root(s)))
 
-  val safety: bool = secrecy and noPastForJoiner and untainted and presentSuffices
+  // The observer saw these devices revoked (suspended or removed) at its pin.
+  pure def revokedAtPin(st: State): Set[int] =
+    DEVICES.filter(d => st.pinStatus.get(d) == 2 or st.pinStatus.get(d) == 3)
+
+  // Catching up from the current roster alone (keys.md) accepts a device
+  // the observer saw revoked exactly when replaying every Anchor would: an
+  // explicit re-approval after its baseline.
+  pure def skipAccepts(st: State, d: int): bool =
+    active(st, d) and st.approval.get(d) != (if (MUTANT == 7) st.pinApproval else st.baseApproval).get(d)
+  pure def replayAccepts(st: State, d: int): bool = active(st, d) and st.reapproved.contains(d)
+  val catchUp: bool =
+    not(s.watching) or revokedAtPin(s).forall(d => skipAccepts(s, d) == replayAccepts(s, d))
+
+  val safety: bool = secrecy and noPastForJoiner and untainted and presentSuffices and catchUp
 
   // ---- Probes: situations the exploration must reach ----
 
@@ -299,6 +363,8 @@ module next_keys_core {
   val noResume: bool = not(s.resumed)
   val noDistrust: bool = s.distrusted.size() == 0 or generation(s) < 4
   val noSuspended: bool = not(DEVICES.exists(d => s.status.get(d) == 2))
+  // A device the observer saw suspended is resumed after a reviewed handover.
+  val noCrossedResume: bool = not(s.crossed and revokedAtPin(s).exists(d => replayAccepts(s, d)))
 }
 
 module next_keys { import next_keys_core(MUTANT = 0).* }
@@ -308,6 +374,8 @@ module next_keys_joinShortcut { import next_keys_core(MUTANT = 3).* }
 module next_keys_selfWrap { import next_keys_core(MUTANT = 4).* }
 module next_keys_keepPersonKey { import next_keys_core(MUTANT = 5).* }
 module next_keys_reuseSeed { import next_keys_core(MUTANT = 6).* }
+module next_keys_pinApproval { import next_keys_core(MUTANT = 7).* }
+module next_keys_keepApproval { import next_keys_core(MUTANT = 8).* }
 
 // Examples of the specified protocol (quint test --main next_keys_test).
 module next_keys_test {
@@ -365,6 +433,22 @@ module next_keys_test {
     init.then(addPerson(1, 0)).then(addDevice(12)).then(suspend(Set(12))).then(addPerson(2, 1)).then(resume(12, 0))
       .expect(safety and not(knowsDevice(s, 12).contains(s.roots[3])) and not(knowsDevice(s, 12).contains(s.roots[4]))
         and knowsDevice(s, 12).contains(root(s)))
+
+  // A device the observer saw suspended comes back: after a resume it is
+  // accepted again from the current roster alone; a reviewed handover that
+  // redraws every approval value re-approves nobody, and only a resume
+  // after it counts (MUTANT 7 fails the second, MUTANT 8 the first).
+  run catchUpTest =
+    init.then(addPerson(1, 0)).then(addDevice(12)).then(suspend(Set(12))).then(observe)
+      .then(addPerson(2, 1)).then(resume(12, 0))
+      .expect(safety and skipAccepts(s, 12) and replayAccepts(s, 12))
+
+  run reviewedCatchUpTest =
+    init.then(addPerson(1, 0)).then(addDevice(12)).then(suspend(Set(12))).then(observe)
+      .then(resume(12, 0)).then(reviewedHandover(true))
+      .expect(safety and not(skipAccepts(s, 12)))
+      .then(suspend(Set(12))).then(resume(12, 0))
+      .expect(safety and skipAccepts(s, 12))
 
   // A person who joins later cannot open earlier roots.
   run joinTest =

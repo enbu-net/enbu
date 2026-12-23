@@ -48,7 +48,7 @@ backend's listing, n new Commits):
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
 | Audit of a cut by a device that applied the same Commits | 1 Anchor and 1 coverage pack; the Snapshot pack is not fetched (`snapshot-digest`) | O(Commits since the last cut) | O(current state), recomputed locally |
-| Removing readers | 1 Snapshot root with every current value's chunks encrypted again, 1 Anchor; removals in one Anchor share it | O(live bytes of the scope) written once per removal Anchor | O(live bytes) |
+| Removing readers | 1 Anchor with the new data key at once; then every current value's chunks encrypted again, spread over the following Anchors in bounded shares; removals made before it finishes share the work | O(live bytes of the scope) written once per removal | O(live bytes) |
 | Pruning | O(deletion plan) deletes, resumable, rate-limited (GHCR ≥ 1 s apart) | — | O(plan) |
 | Open after restart | 0 HTTP; verification results come from the cache | 0 | O(current state) |
 
@@ -144,7 +144,8 @@ failing test rather than a silent assumption.
 
 A signed per-workspace index of the newest control names could replace
 the 2S probes later, as a hint only (never proof of freshness or
-completeness); it is not part of this draft. Batching several Commits into
+completeness); it is not part of this draft. keys.md's head hints only
+set where probing starts and replace no probe. Batching several Commits into
 one fetch (a sync pack) is likewise left until measurements show the n
 Commit fetches matter.
 

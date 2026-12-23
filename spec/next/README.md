@@ -14,7 +14,7 @@ Compatibility with it is out of scope.
 | [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, Coverage and plan roots apart from the Anchor, carry roots, an old Authority still deleting, a stale handover base, emergency terms |
 | [next_history.qnt](next_history.qnt) | `previous` across reader additions: a new reader never decrypts a value replaced before it joined, late Commits included |
 | [keys.md](keys.md) | Membership and key distribution at scale: person keys, roster pages, a 4-ary key tree (rLKH over `crypto/hpke`), taint, suspension by an admin and resume, skip links; replaces the flat `policy` and `keyset` packs where they disagree |
-| [next_keys.qnt](next_keys.qnt) | The key tree symbolically: who can open which secret from every wrap ever published; removal, suspension, resume, a distrusted Authority device, a device asleep for many generations; five broken variants that `safety` must catch |
+| [next_keys.qnt](next_keys.qnt) | The key tree symbolically: who can open which secret from every wrap ever published; removal, suspension, resume, a distrusted Authority device, a device asleep for many generations and catching up by `approval`; eight broken variants that `safety` must catch |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
@@ -288,13 +288,18 @@ before it joined stays closed without re-encrypting any blob.
 | Cut (history cleanup) | yes | no | no | kept |
 | Writer change | yes | yes | no | kept |
 | Reader added | yes | yes | yes; the Anchor's Snapshot is written under it | current values' DEKs reused, no blob re-encrypted |
-| Reader removed | yes | yes | yes; the Anchor's Snapshot is written under it | new DEK for every current value; its chunks re-encrypted |
+| Reader removed | yes | yes | yes, at once; the Anchor's Snapshot is written under it | new DEK for every current value; its chunks re-encrypted over the following Anchors |
 
-**Removing a reader re-encrypts the current values.** The Anchor that
-removes one or more readers writes its Snapshot with a fresh DEK for every
-current value of the scope and every chunk of that value encrypted again
-under it, whatever the value's kind or size. Several removals in one
-Anchor share one re-encryption. So a removed reader who kept old DEKs or
+**Removing a reader re-encrypts the current values**, in two steps. The
+Anchor that removes one or more readers publishes the new data key at once,
+so every Commit made under it or later is closed to them. Its Snapshot
+still carries the current values' old DEKs, which those readers already
+held, so it reveals nothing new. The Authority then gives every current
+value of the scope a fresh DEK and encrypts every chunk of it again,
+whatever the value's kind or size, and publishes the result in the
+following Anchors, a bounded number of bytes per Anchor, until no current
+value uses a DEK issued before the removal. Removals made before that
+finishes share the remaining work. So a removed reader who kept old DEKs or
 pack keys cannot decrypt any value stored after its removal, even one
 whose plaintext did not change, and never needs to have downloaded the
 blob before. The old chunks stay only as long as the usual retention
@@ -309,18 +314,21 @@ Rules that keep this whole:
 - An auto-import or reviewed recovery under the removal Anchor or later
   re-encrypts the material it carries, instead of reusing the late
   Commit's DEK.
-- Until the re-encrypting Anchor is published, the removal is not in
-  effect for reading; the UI shows "removing Alice: re-encrypting 3 of
-  12 environments" as progress, never as done, and the step resumes after
-  a crash (the Anchor is published only once its Snapshot is complete).
+- The removal is in effect for new data as soon as its Anchor is
+  published, however large the scope. Until re-encryption has finished,
+  the values the removed reader could already read stay readable with the
+  DEKs it kept (storage still holds their old chunks); the UI shows
+  "removing Alice: re-encrypting 3 of 12 environments" as progress, never
+  as done, and the step resumes after a crash (each Anchor is published
+  only once its share is complete).
 
 Re-encryption cannot take back what the removed person already read.
 After every removal the app lists the values that person could read
 (each `.env` key and each file of each scope they were in), so whoever
 manages the scope can change them where they are issued, with "I've
 changed it" per entry; the list stays until every entry is marked or
-dismissed. Cost: one rewrite of the scope's live bytes per removal Anchor
-(O(live values), not O(members)); storage holds the old copy until the
+dismissed. Cost: one rewrite of the scope's live bytes per removal
+(O(live values), not O(members)), spread over Anchors; storage holds the old copy until the
 next deletion plan runs.
 
 Coverage is kept back to a horizon (`anchor.horizon`): the oldest Anchor
@@ -624,7 +632,7 @@ type Store interface {
 
   | Repository | Holds | Listed |
   | --- | --- | --- |
-  | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (keyset, policy); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
+  | `{name}-control` | Root, Grant and Anchor manifests, each with its permanent packs (keyset and policy, or keys.md's roster, seat, tree and path packs and the device cards); Coverage roots and deletion-plan roots, one manifest each | never; probed by name (Discovery) |
   | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value) | yes, the Inbox |
 
   A pack-ref in an Anchor to its Snapshot pack therefore resolves to
@@ -632,7 +640,9 @@ type Store interface {
   `{name}-control`.
 
   An Anchor's own root holds only what is kept as long as the Anchor:
-  its keyset and policy packs. Its Coverage and deletion plan are kept
+  its keyset and policy packs, or with keys.md the roster, seat, tree and
+  path packs and device cards it introduced; unchanged ones are shared by
+  digest with earlier Anchors' roots, which are never deleted. Its Coverage and deletion plan are kept
   for a shorter time, so each sits in a root of its own, tagged
   `c-{scope}-{term}-{seq}` and `d-{scope}-{term}-{seq}` after the Anchor
   (S3: their own key prefixes). The Anchor signs their pack digests, as it
@@ -786,7 +796,10 @@ current Grant and the newest Anchor; it needs no Anchor before the newest
 because it has no earlier pin to protect. A device behind its pin fetches
 the missing Anchors of its term (one request each, in parallel once the
 end is found) because revocations apply in order; this is proportional to
-administrative changes, not to edits.
+administrative changes, not to edits. With keys.md's roster and key tree it
+follows skip links instead and never replays intermediate rosters: a
+device it saw revoked counts as re-approved only through a new `approval`
+value (keys.md, Catching up after a long sleep).
 
 Retention. Administrative history is small and stays, so authorization
 history remains verifiable; only data-plane objects whose size follows
@@ -799,6 +812,7 @@ edits are deleted:
 | Anchor records | forever (about 1 KB each, found by name, never listed) | the `previous` chain a device replays from its pin |
 | Keyset packs (plaintext) | forever, deduplicated by digest | who could write and read under each Anchor |
 | Policy packs | forever, deduplicated by digest (new only on an administrative change) | why each Anchor's writers and readers were allowed |
+| keys.md roster, seat, tree and path packs, device cards | forever, shared by digest (new only for the pages and nodes a change touches: about 60 KB per membership change at 1,000 people) | the same, at O(log N) per change |
 | Coverage packs (`covered`, `handles`) and their roots | back to the horizon | status of late Commits; finite because no Anchor root references them |
 | Snapshot packs and their roots | the current one and the previous one (audit) | current state |
 | Commit roots and Changes packs | until covered and not held by the Snapshot, or listed in `handles` | late-edit recovery |
@@ -1048,7 +1062,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting from a stale branch after a handover it has not seen, a handover from an older Anchor than the newest, emergency terms, equivocation; plans run without any probe; Coverage and plan roots apart from the Anchor, the horizon moving, carry roots across a handover, a base whose plan root is gone, old-term roots reclaimed after the old Authority stops, repeated handovers | 22 tests; 50000 traces of 20 steps; 9 probes reached (including an actual equivocation, which `retained` no longer exempts; `coverageKept` does, see Model limits); a handover without a carry root is caught |
 | Quint `next_history` | `previous` across reader additions, edits at and after the join, late Commits from before it | 4 tests; 20000 traces of 20 steps; 2 probes reached; clearing `previous` only at the joining Anchor is caught |
 | Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
-| Quint `next_keys` | Key tree (rLKH): person keys, removal, suspension by an admin (several devices in one Anchor), resume, a distrusted Authority device and the taint rule, a device asleep for three or more generations reaching the root from the current tree alone, no earlier root for a later device (new person or new device of a person) and none from while a device was suspended | 9 tests; 20000 traces of 20 steps; 4 probes reached; dropping the taint rule, keeping the root, an MLS-style join shortcut, wrapping a node to its own previous secret, keeping the person key on device removal, or handing an added or resumed device the current person key is caught (each by the invariant it breaks) |
+| Quint `next_keys` | Key tree (rLKH): person keys, removal, suspension by an admin (several devices in one Anchor), resume, a distrusted Authority device and the taint rule, a device asleep for three or more generations reaching the root from the current tree alone, no earlier root for a later device (new person or new device of a person) and none from while a device was suspended, a device that slept catching up by `approval` values (across a reviewed handover too) with the same answer as replaying every Anchor | 11 tests; 20000 traces of 20 steps; 5 probes reached; dropping the taint rule, keeping the root, an MLS-style join shortcut, wrapping a node to its own previous secret, keeping the person key on device removal, handing an added or resumed device the current person key, comparing approvals with the pin across a reviewed handover, or keeping the approval on resume is caught (each by the invariant it breaks) |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |

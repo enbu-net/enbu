@@ -94,6 +94,17 @@ This is how a device that holds no current data key yet (its first sync,
 or its first sync after a refresh) finds its leaf; it cannot read the
 roster until it has climbed.
 
+### Device identity
+
+In an Anchor with `keys`, a device is named by its card digest (the
+device-card object ID): `commit.author`, `origin.author` and the
+Snapshot's `candidate.author` are card digests. A verifier fetches the
+card by digest, checks that SHA-384 of its key is the signature's
+`signer`, and finds its rights through its seat (card to leaf), the leaf's
+person and that person's roster page by the fences: a few fetches, all
+cached by digest, never a scan of the roster. A suspended device has no
+leaf and so no rights.
+
 ### Key tree
 
 Each scope has a 4-ary tree whose leaves are the persons with `read` in
@@ -217,6 +228,17 @@ to every present child's **current** public key; increment `generation`.
 | Normal handover between trusted Authorities | — | none required; the new Authority may refresh the whole tree at its first Anchor |
 | Two Authorities raced (concurrent Grants of one term) | — | the winner (README, Trust plane) refreshes every node the loser made; Commits under the loser's Anchors are imported like late edits |
 
+Every change above that takes a device or a person out of the tree
+(removal, suspension, a lost device, a distrusted Authority device) is a
+reader removal in the sense of the README (Cut), and so is the rekey of a
+Recovery Code replacement: the new data key at once, then every current
+value of the scope encrypted again over the following Anchors. That is
+O(live bytes) per scope, shared by every removal made before it finishes.
+The admin screen shows the size before a pause or removal ("about 3.2 GB
+will be encrypted again") and offers to pause several devices together.
+Adding a person or a device, resuming and writer changes re-encrypt
+nothing.
+
 Rules that the model checks (next_keys.qnt):
 
 1. **Children only.** A new secret is sealed only to the current public
@@ -299,11 +321,19 @@ A device that missed k Anchors:
 4. Does not re-verify the roster or keyset of intermediate Anchors. It
    keeps every revocation it saw before sleeping (its pinned roster) and
    refuses any of those devices, like a new device's starting point
-   (README, Discovery and cache), unless the current roster shows the
-   device with a different `approval` value than the one it pinned: each
+   (README, Discovery and cache), unless the current roster lists the
+   device active with an `approval` value other than its baseline: each
    (re)approval draws a new one, so an explicit re-approval is visible
-   without replaying the Anchors in between. The intermediate Anchors were signed by
-   the same Authority chain it verifies.
+   without replaying the Anchors in between. The baseline is the value it
+   pinned (kept, with the card digest, for every device it saw revoked)
+   or, after a handover it followed only after review, the value in that
+   term's first Anchor, because an addition on the way re-approves nobody
+   (README, Trust plane); an emergency term's first Anchor is the
+   Root-approved membership itself. The intermediate Anchors were signed
+   by the same Authority chain it verifies. `next_keys` checks this as
+   `catchUp`: the answer equals that of replaying every Anchor, and
+   comparing with the pin across a reviewed handover, or keeping the value
+   on resume, is caught.
 
 If it was suspended meanwhile, its seat in step 3 has no leaf, and it goes
 to the resume request without downloading anything else.
@@ -318,9 +348,14 @@ in round trips (RTT) as well as requests and bytes:
 - Immutable objects (cards, pages, nodes, packs, Commits) are cached by
   digest in local state and never fetched twice. Only names (tags) are
   looked up again.
-- A per-workspace head hint (unsigned; verified after use) names the
-  newest Root number and per scope the newest Grant term and Anchor seq.
-  "Sync with nothing new" is the hint plus the Inbox listing: 2 RTT.
+- Head hints (unsigned; verified after use): per scope one, written only
+  by that scope's Authority, with the newest Grant term and Anchor seq,
+  and one written only by Root signers with the newest Root number, so no
+  two writers overwrite each other's hint. A hint only sets where probing
+  starts (it spares a device far behind the doubling); the device still
+  probes the next names, all in parallel, so a stale hint costs a probe,
+  never a missed Anchor. "Sync with nothing new" is the parallel probes
+  plus the Inbox listing: 2 RTT.
 - A step whose inputs are known in advance (path index, roster pages,
   device cards of new Commits) is fetched in one batch.
 
@@ -328,7 +363,7 @@ in round trips (RTT) as well as requests and bytes:
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| Tree secrecy, taint, suspension, catching up | Quint `next_keys.qnt` (simulation and, for small bounds, Apalache) | Symbolic knowledge closure: who can open which secret from every wrap ever published; the six rules above as invariants; mutants that drop a rule must be caught |
+| Tree secrecy, taint, suspension, catching up | Quint `next_keys.qnt` (simulation and, for small bounds, Apalache) | Symbolic knowledge closure: who can open which secret from every wrap ever published; the six rules above as invariants; catching up by `approval` agrees with replaying every Anchor (`catchUp`), across a reviewed handover too; mutants that drop a rule must be caught |
 | Wrapping and removal | Tamarin (extend `spec/join.spthy`) | Secrecy of the new root secret against a removed person who keeps every old secret, unbounded sessions |
 | Implementation against the model | Go model-based test | Replays Quint traces (ITF) through the real tree code and compares who can open what |
 | Primitive | Go standard library | `crypto/hpke` (RFC 9180, X-Wing hybrid), `crypto/hkdf`, `crypto/rand`; age as today. No custom cryptography |

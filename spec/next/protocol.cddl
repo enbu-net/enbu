@@ -155,8 +155,10 @@ commit = [
   workspace: id,
   scope: id,
   anchor: record-ref,
-  author: digest,                   ; must be a writer in the Anchor's keyset, like
-                                    ; origin.author inside the changes pack
+  author: digest,                   ; SHA-384 of the signer's public key, a writer
+                                    ; in the Anchor's keyset; with keys (keys.md),
+                                    ; the device-card object ID of a writer in the
+                                    ; roster. origin.author follows the same rule
   changes: pack-ref,
 ]
 
@@ -259,7 +261,8 @@ changes = [
 ; audit information only (it need not be stored).
 origin = [
   commit: record-ref,               ; the source Commit
-  author: digest,                   ; signer of the original edit
+  author: digest,                   ; signer of the original edit (named like
+                                    ; commit.author)
   reviewed: bool,                   ; true only when this Commit is signed by
                                     ; `author`: a person's choice, which may keep
                                     ; a creation whose Anchor is behind the horizon
@@ -324,7 +327,8 @@ snapshot = [* candidate]
 candidate = [
   version: version-id,
   value: artifact / null,
-  author: key-id,                   ; the signer, or origin.author when the
+  author: key-id / digest,          ; with keys (keys.md) a device-card object ID;
+                                    ; the signer, or origin.author when the
                                     ; Authority certified the import's source at
                                     ; this cut (it is in this Anchor's handles);
                                     ; display only, resolved through the Commit
@@ -429,7 +433,8 @@ keys-head = [
 ]
 
 recovery-seal = [
-  to: public-key,                   ; the recovery-signer's code key
+  to: key-id,                       ; the recovery-signer's code key; the seal is
+                                    ; to its `recipient`
   enc: bstr,                        ; HPKE encapsulated key; info as for child-seal
                                     ; with level = 0 and index = 0
   ct: bstr,                         ; sealed tree root secret
