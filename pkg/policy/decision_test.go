@@ -2,7 +2,10 @@ package policy
 
 import (
 	"errors"
+	"slices"
 	"testing"
+
+	"github.com/open-policy-agent/opa/v1/ast"
 )
 
 // Grants are read from OPA's values as strictly as JSON read them.
@@ -41,5 +44,34 @@ allow_change := false
 	d := evaluate(t, compile(t, head+`grants := [{"device": "admin", "action": "member.approve", "target": {}}]`), team())
 	if !d.Allowed("admin", MemberApprove, Target{}) {
 		t.Error("a grant in an array was not read")
+	}
+}
+
+func TestReadGrantsKeepsIndependentEntries(t *testing.T) {
+	t.Parallel()
+	input := ast.MustParseTerm(`[
+		{"device": "dev", "action": "env.read", "target": {"env": "dev-env"}},
+		{"device": "admin", "action": "member.approve", "target": {}},
+		{"device": "admin", "action": "env.write", "target": {"env": "prod"}}
+	]`)
+	want := []Grant{
+		{Device: "dev", Action: EnvRead, Target: Target{Env: "dev-env"}},
+		{Device: "admin", Action: MemberApprove},
+		{Device: "admin", Action: EnvWrite, Target: Target{Env: "prod"}},
+	}
+	ix := team().index()
+	got, err := readGrants(input.Value, ix)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("readGrants = %v, %v; want %v", got, err, want)
+	}
+	bad := ast.MustParseTerm(`[{"device": "dev", "action": "env.read", "target": {"env": "dev-env"}}, {"device": 1}]`)
+	if got, err := readGrants(bad.Value, ix); got != nil || !errors.Is(err, ErrInvalidDecision) {
+		t.Fatalf("malformed array returned %v, %v", got, err)
+	}
+	for _, input := range []string{`[]`, `set()`, `null`} {
+		got, err := readGrants(ast.MustParseTerm(input).Value, ix)
+		if err != nil || len(got) != 0 || (got == nil) != (input == "null") {
+			t.Fatalf("empty %s returned %v, %v", input, got, err)
+		}
 	}
 }
