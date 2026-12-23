@@ -16,7 +16,6 @@ var ErrDependency = errors.New("artifact change depends on an unapplied version"
 type Register struct {
 	applied  map[Digest]bool
 	origins  map[Digest][]Digest
-	known    map[Version]bool
 	observed map[Version][]Version
 	live     map[ID]map[Digest]bool
 }
@@ -47,7 +46,6 @@ func (r *Register) applyValidated(commit Digest, changes *Changes) error {
 	if r.applied == nil {
 		r.applied = make(map[Digest]bool)
 		r.origins = make(map[Digest][]Digest)
-		r.known = make(map[Version]bool)
 		r.observed = make(map[Version][]Version)
 		r.live = make(map[ID]map[Digest]bool)
 	}
@@ -63,7 +61,6 @@ func (r *Register) applyValidated(commit Digest, changes *Changes) error {
 		}
 		heads[commit] = true
 		v := Version{Commit: commit, Artifact: e.Artifact}
-		r.known[v] = true
 		r.observed[v] = slices.Clone(e.Observed)
 	}
 	if changes.Origins != nil {
@@ -88,7 +85,7 @@ func (r *Register) Heads(id ID) []Version {
 func (r *Register) CheckParents(edits []Change) error {
 	for i := range edits {
 		for _, parent := range edits[i].Observed {
-			if !r.known[parent] {
+			if !r.Known(parent) {
 				return ErrDependency
 			}
 		}
@@ -96,7 +93,12 @@ func (r *Register) CheckParents(edits []Change) error {
 	return nil
 }
 
-func (r *Register) Known(v Version) bool         { return r.known[v] }
+// An accepted version always has an observed entry, including genesis edits
+// with an empty parent list. Keep one index for both lookups.
+func (r *Register) Known(v Version) bool {
+	_, ok := r.observed[v]
+	return ok
+}
 func (r *Register) Applied(id Digest) bool       { return r.applied[id] }
 func (r *Register) Live(v Version) bool          { return r.live[v.Artifact][v.Commit] }
 func (r *Register) Observed(v Version) []Version { return slices.Clone(r.observed[v]) }

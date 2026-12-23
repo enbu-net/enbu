@@ -14,9 +14,9 @@ import (
 // Never infer a history direction from an incomplete accepted graph.
 func (r *Register) Versions(id ID) ([]Version, error) {
 	parents := make(map[Version][]Version)
-	for v := range r.known {
+	for v, observed := range r.observed {
 		if v.Artifact == id {
-			parents[v] = r.observed[v]
+			parents[v] = observed
 		}
 	}
 	order, ok := causal.Order(parents, CompareVersions)

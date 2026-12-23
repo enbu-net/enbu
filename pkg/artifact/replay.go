@@ -92,7 +92,7 @@ func (r *Register) replayParents(id Digest, c *Changes, queue map[Digest]*Change
 	var refs []Digest
 	for i := range c.Edits {
 		for _, v := range c.Edits[i].Observed {
-			if r.known[v] {
+			if r.Known(v) {
 				continue
 			}
 			if r.applied[v.Commit] || !queue[v.Commit].mayContain(v.Artifact) {
