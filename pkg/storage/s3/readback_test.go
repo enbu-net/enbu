@@ -145,7 +145,7 @@ func TestReadBackDistinguishesTransportTruncationFromStoredSize(t *testing.T) {
 			store, counts := readbackFixtureSized(t, data, tc.body, true, tc.declared)
 			o := storage.Object{Kind: storage.ArtifactControl, Rev: storage.Sum(data), Head: data}
 			err := store.Publish(t.Context(), o)
-			if !errors.Is(err, tc.want) || tc.want == io.ErrUnexpectedEOF && errors.Is(err, storage.ErrCorrupt) {
+			if !errors.Is(err, tc.want) || errors.Is(tc.want, io.ErrUnexpectedEOF) && errors.Is(err, storage.ErrCorrupt) {
 				t.Fatalf("publish: %v; want %v", err, tc.want)
 			}
 			if counts.put.Load() != 1 || counts.head.Load() != 0 || counts.get.Load() != 1 {
