@@ -51,7 +51,18 @@ func compareBinding(a, b Binding) int {
 	if order := strings.Compare(a.Role, b.Role); order != 0 {
 		return order
 	}
-	return strings.Compare(bindingScope(a), bindingScope(b))
+	// Scope names are fixed-width lowercase hex. Comparing the original
+	// bytes gives that same ordering without allocating two strings.
+	switch {
+	case a.Scope == nil && b.Scope == nil:
+		return 0
+	case a.Scope == nil:
+		return -1
+	case b.Scope == nil:
+		return 1
+	default:
+		return bytes.Compare(a.Scope[:], b.Scope[:])
+	}
 }
 
 func bindingScope(b Binding) string {
@@ -152,8 +163,15 @@ func (v *VerifiedControl) required(next *VerifiedControl) ([]policy.Request, err
 }
 
 func appendBindingChanges(out []policy.Request, to, from []Binding, action policy.Action) []policy.Request {
+	// Both lists are checked to be in canonical order during Control
+	// validation. As we visit to in order, the cursor into from never
+	// needs to move backwards.
+	at := 0
 	for _, b := range to {
-		if _, ok := slices.BinarySearchFunc(from, b, compareBinding); !ok {
+		for at < len(from) && compareBinding(from[at], b) < 0 {
+			at++
+		}
+		if at == len(from) || compareBinding(from[at], b) != 0 {
 			out = append(out, policy.Request{Action: action, Target: policy.Target{Role: b.Role, Env: bindingScope(b)}})
 		}
 	}
