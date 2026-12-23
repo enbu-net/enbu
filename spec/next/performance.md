@@ -47,9 +47,31 @@ backend's listing, n new Commits):
 | Device back after k Anchors | O(log k) probes + ⌈log₂ k⌉ + 1 Anchors through skip links, then the seat and path indexes, its seat and path pages, its tree path in one batch, and the roster index and its roster page (keys.md, Catching up) | O(log k) records + O(log N) tree nodes + 3 indexes of ⌈N / 64⌉ entries; no intermediate roster or keyset | O(log k + log N) |
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
+| Audit of a cut by a device that applied the same Commits | 1 Anchor and 1 coverage pack; the Snapshot pack is not fetched (`snapshot-digest`) | O(Commits since the last cut) | O(current state), recomputed locally |
 | Removing readers | 1 Snapshot root with every current value's chunks encrypted again, 1 Anchor; removals in one Anchor share it | O(live bytes of the scope) written once per removal Anchor | O(live bytes) |
 | Pruning | O(deletion plan) deletes, resumable, rate-limited (GHCR ≥ 1 s apart) | — | O(plan) |
 | Open after restart | 0 HTTP; verification results come from the cache | 0 | O(current state) |
+
+Snapshot size: a candidate names its author by `key-id` (48 bytes), not
+by the 2.6 KB ML-DSA-87 public key. For a small value (inline material, or
+one chunk) a candidate is then a few hundred bytes: about 0.3 to 0.5 MB
+for 1,000 live artifacts, `previous` included. That is the fixed overhead
+per candidate; a chunked value adds 48 bytes per 4 MiB chunk (about 12 KB
+for a 1 GiB value, twice that with a chunked `previous`), so a scope of
+1,000 values of 1 GiB has a Snapshot of about 12 MB. Only the Authority
+writes it at a cut; devices compare `snapshot-digest`. With 1,000
+devices, 20 scopes and daily cuts, downloading the Snapshot for every
+audit would cost about 8 GB a day across the workspace for small values
+(60 GB with full public keys), and about 240 GB a day if every scope held
+1,000 values of 1 GiB; the
+digest leaves only new devices and devices that skipped Anchors fetching
+it. Layered Snapshot packs merged geometrically (as in Git's reftable)
+would lower the Authority's write per cut from O(live artifacts) to
+O(changes · log); they are not adopted until a scope reaches about
+100,000 live artifacts or cuts become very frequent, because an Anchor
+that adds a reader must merge every layer anyway (old layers hold
+replaced candidates and their DEKs) and one that removes a reader already
+writes O(live bytes).
 
 On GHCR the Inbox listing must contain Inbox tags only: control records
 live in a separate OCI repository of the workspace (see the README), so

@@ -353,12 +353,21 @@ an edit-delete conflict.
 
 Snapshot audit: a device that applied the same Commits recomputes
 `previous snapshot ∪ coverage \ replaced \ dropped tombstones` and
-compares; a mismatch is a warning and stops administration. The previous
-Snapshot comes from the device's own pin (kept in its local state), so
-deleting the previous Snapshot root does not stop the audit; a device
-that never held the previous Snapshot (a new device, or one that skipped
-Anchors) cannot audit that cut and accepts it as a new device would.
-`next_cut.qnt` checks this as `compaction`.
+compares it with the Anchor's `snapshot-digest`, a keyed digest of the
+Snapshot's audit view (values reduced to their plaintext identity;
+[protocol.cddl](protocol.cddl)). It reads the coverage pack (O(Commits
+since the last cut), which it needs anyway to know what the cut applied
+and which sources it certified) but not the Snapshot pack, so a cut costs
+each device nothing proportional to the scope's size. A mismatch is a
+warning and stops administration; the device then fetches the Snapshot
+pack to show the difference. The previous Snapshot comes from the
+device's own pin (kept in its local state), so deleting the previous
+Snapshot root does not stop the audit; a device that never held the
+previous Snapshot (a new device, or one that skipped Anchors) cannot
+audit that cut, fetches the Snapshot pack and accepts it as a new device
+would. A device fetches the pack later only for material it does not
+hold, for example the new DEKs after a reader removal. `next_cut.qnt`
+checks this as `compaction`.
 
 ### Late edits and auto-import
 
