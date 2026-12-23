@@ -19,6 +19,13 @@ requests through the storage adapter, not by timing alone.
 | Cuts | every 256 Commits or daily, whichever first |
 | Terms | a handover every year, one emergency recovery every 10 years |
 
+A history list adds at most one bounded display page per nonempty cut and
+keeps up to 64 page references per scope. Benchmarks must count those
+bytes and the work of carrying the bounded index separately from edit
+history; opening the history screen may fetch pages, but no-change sync
+must not fetch history payloads. The same current state comparison keeps
+the current page window fixed. History never pins old Commit bodies.
+
 ## Conditions
 
 The core condition: growing cumulative history from 10,000 to 1,000,000

@@ -71,6 +71,8 @@ tasks:
       - quint test --backend typescript next/next_history.qnt
       - quint typecheck next/next_keys.qnt
       - quint test --backend typescript --main next_keys_test next/next_keys.qnt
+      - quint typecheck next/next_display_history.qnt
+      - quint test --backend typescript --main next_display_history next/next_display_history.qnt
       - cddl compile-cddl --cddl next/protocol.cddl
   spec/bmc:
     desc: Check the selected Artifact model with Apalache
@@ -138,7 +140,7 @@ tasks:
       MUTANTS: >-
         next_keys_noTaint next_keys_keepRoot next_keys_joinShortcut next_keys_selfWrap next_keys_keepPersonKey next_keys_reuseSeed next_keys_pinApproval next_keys_keepApproval
     cmds:
-      - for: [next_cut, next_authority, next_gc, next_recovery, next_history, next_keys]
+      - for: [next_cut, next_authority, next_gc, next_recovery, next_history, next_keys, next_display_history]
         cmd: quint run spec/next/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
       # A probe names a situation the safety run must reach; finding no
       # violation means the exploration stopped reaching it. Only a reported
