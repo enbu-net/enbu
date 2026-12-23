@@ -178,36 +178,70 @@ func equalLines(a, b []string) bool {
 // match returns, for each line of a, the index of the line of b it is paired
 // with in a longest common subsequence, or -1.
 func match(a, b []string) []int {
+	left, right := lineIDs(a, b)
+	trace := lcsTrace(left, right)
 	n, m := len(a), len(b)
-	// lcs[i][j] is the length of the LCS of a[i:] and b[j:].
-	lcs := make([][]int32, n+1)
-	for i := range lcs {
-		lcs[i] = make([]int32, m+1)
-	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if a[i] == b[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
-			} else {
-				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
-			}
-		}
-	}
 	out := make([]int, n)
 	for i := range out {
 		out[i] = -1
 	}
 	for i, j := 0, 0; i < n && j < m; {
+		cell := i*m + j
 		switch {
-		case a[i] == b[j]:
+		case left[i] == right[j]:
 			out[i] = j
 			i++
 			j++
-		case lcs[i+1][j] >= lcs[i][j+1]:
+		case trace[cell/8]&(1<<(cell%8)) == 0:
 			i++
 		default:
 			j++
 		}
 	}
 	return out
+}
+
+// lineIDs interns lines by exact equality once rather than comparing every
+// pair of potentially long strings in the dynamic program.
+func lineIDs(a, b []string) ([]int, []int) {
+	ids := make(map[string]int, len(a)+len(b))
+	intern := func(lines []string) []int {
+		out := make([]int, len(lines))
+		for i, line := range lines {
+			id, ok := ids[line]
+			if !ok {
+				id = len(ids)
+				ids[line] = id
+			}
+			out[i] = id
+		}
+		return out
+	}
+	return intern(a), intern(b)
+}
+
+// lcsTrace needs only the next row and current row of LCS lengths. When
+// the lines differ, one bit records which side to skip; equal lines always
+// move diagonally. A clear bit retains the skip-A preference on ties.
+// Text bounds both dimensions to maxTextLines.
+func lcsTrace(left, right []int) []byte {
+	n, m := len(left), len(right)
+	trace := make([]byte, (n*m+7)/8)
+	next, row := make([]int, m+1), make([]int, m+1)
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			switch {
+			case left[i] == right[j]:
+				row[j] = next[j+1] + 1
+			case next[j] >= row[j+1]:
+				row[j] = next[j]
+			default:
+				row[j] = row[j+1]
+				cell := i*m + j
+				trace[cell/8] |= 1 << (cell % 8)
+			}
+		}
+		next, row = row, next
+	}
+	return trace
 }
