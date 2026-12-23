@@ -3,6 +3,7 @@ package storage_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -26,6 +27,22 @@ func TestVerifyHeadMatchesReadHead(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A short read on a later, otherwise empty chunk must be classified as
+// UnexpectedEOF, just like reading the full declared frame at once.
+func TestVerifyHeadTruncatedAfterFullChunks(t *testing.T) {
+	t.Parallel()
+	data := bytes.Repeat([]byte{42}, 64<<10)
+	size := int64(len(data)) + 1
+	rev := storage.Sum(data)
+	_, readErr := storage.ArtifactPage.ReadHead(bytes.NewReader(data), size, rev)
+	if !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		t.Fatalf("ReadHead: %v", readErr)
+	}
+	if err := storage.ArtifactPage.VerifyHead(bytes.NewReader(data), size, rev); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("VerifyHead: %v", err)
 	}
 }
 
