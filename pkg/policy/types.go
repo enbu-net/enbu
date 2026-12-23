@@ -302,6 +302,19 @@ func (d *Decision) Allowed(device string, action Action, target Target) bool {
 	return found
 }
 
+// HasHolder reports whether any device may take action on target, without
+// building the list of all holders. Unlisted environments are handled in
+// exactly the same way as Holders.
+func (d *Decision) HasHolder(action Action, target Target) bool {
+	grants, target := d.grantsFor(target)
+	for _, g := range grants {
+		if g.Action == action && g.Target == target {
+			return true
+		}
+	}
+	return false
+}
+
 // Holders lists the devices allowed to take action on target, sorted.
 func (d *Decision) Holders(action Action, target Target) []string {
 	grants, target := d.grantsFor(target)

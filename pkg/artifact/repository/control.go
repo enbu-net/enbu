@@ -259,14 +259,14 @@ func evaluateControl(ctx context.Context, id artifact.Digest, c *Control, author
 	if err != nil {
 		return nil, policyFailure(ctx, err)
 	}
-	if len(d.Holders(policy.PolicyChange, policy.Target{})) == 0 {
+	if !d.HasHolder(policy.PolicyChange, policy.Target{}) {
 		return nil, artifact.ErrAuthority
 	}
 	if len(c.Parents) == 0 && !d.Allowed(deviceName(c.Author), policy.PolicyChange, policy.Target{}) {
 		return nil, artifact.ErrAuthority
 	}
-	for _, space := range c.Spaces {
-		if len(d.Readers(scopeName(space.Scope))) == 0 {
+	for _, env := range roster.Envs {
+		if !d.HasHolder(policy.EnvRead, policy.Target{Env: env.ID}) {
 			return nil, artifact.ErrAuthority
 		}
 	}

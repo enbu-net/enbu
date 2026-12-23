@@ -214,7 +214,7 @@ func (v *VerifiedControl) spaceRequests(next *VerifiedControl, out []policy.Requ
 		readersChanged := !slices.Equal(v.decision.Readers(target.Env), next.decision.Readers(target.Env))
 		oldWriters := v.decision.Holders(policy.EnvWrite, target)
 		nextWriters := next.decision.Holders(policy.EnvWrite, target)
-		writerRemoved := slices.ContainsFunc(oldWriters, func(id string) bool { return !slices.Contains(nextWriters, id) })
+		writerRemoved := writerRemovedFrom(oldWriters, nextWriters)
 		checkpointChanged := !sameCheckpoint(s.Checkpoint, old.Checkpoint)
 		if readersChanged || writerRemoved || checkpointChanged || s.Keys != old.Keys {
 			if s.Keys == old.Keys || s.Checkpoint == nil || !checkpointChanged {
@@ -230,6 +230,22 @@ func (v *VerifiedControl) spaceRequests(next *VerifiedControl, out []policy.Requ
 		out = append(out, policy.Request{Action: policy.PolicyChange})
 	}
 	return out, nil
+}
+
+// writerRemovedFrom reports whether a writer from the old decision is
+// absent from the next decision. Holders returns both lists in device order,
+// so one forward cursor is enough.
+func writerRemovedFrom(old, next []string) bool {
+	at := 0
+	for _, id := range old {
+		for at < len(next) && next[at] < id {
+			at++
+		}
+		if at == len(next) || next[at] != id {
+			return true
+		}
+	}
+	return false
 }
 
 func sameCheckpoint(a, b *artifact.Digest) bool {
