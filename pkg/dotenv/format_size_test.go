@@ -2,6 +2,7 @@ package dotenv
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -18,9 +19,7 @@ func TestFormatValidationMatchesCanonicalOutput(t *testing.T) {
 	keys, many := bulkValues(MaxEntries)
 	values = append(values, many)
 	tooMany := make(map[string]string, len(many)+1)
-	for k, v := range many {
-		tooMany[k] = v
-	}
+	maps.Copy(tooMany, many)
 	tooMany[keys[0]+"_EXTRA"] = "x"
 	values = append(values, tooMany)
 	for i, secrets := range values {
