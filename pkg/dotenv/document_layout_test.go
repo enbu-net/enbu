@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestParseDocumentKeepsLongCommentRuns(t *testing.T) {
+func TestParseDocumentKeepsLongCommentRuns(t *testing.T) { //nolint:paralleltest // AllocsPerRun requires serial tests and temporarily changes GOMAXPROCS.
 	prefix := "\ufeff" + strings.Repeat("# heading\r\n\r\n", 512)
 	middle := strings.Repeat("  # middle\n\n", 512)
 	suffix := strings.Repeat("# trailing\n", 512) + "# no final newline"
@@ -45,7 +45,7 @@ func BenchmarkParseDocumentComments(b *testing.B) {
 			b.SetBytes(int64(len(source)))
 			b.ReportAllocs()
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for range b.N {
 				if _, err := ParseDocument(source); err != nil {
 					b.Fatal(err)
 				}
