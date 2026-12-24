@@ -93,6 +93,8 @@ func report(w io.Writer, people []int) {
 func main() {
 	big := flag.Bool("big", true, "include 10,000 people")
 	flag.IntVar(&seatsPerPage, "seats", seatsPerPage, "seats per seat page")
+	flag.IntVar(&probeConcurrency, "probes", probeConcurrency, "name probes a device has outstanding at once (0: unbounded)")
+	flag.IntVar(&fetchConcurrency, "fetches", fetchConcurrency, "object transfers a device has outstanding at once (0: unbounded)")
 	flag.Parse()
 	people := []int{10, 100, 1000}
 	if *big {

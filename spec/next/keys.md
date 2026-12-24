@@ -329,7 +329,11 @@ Anchor or thousands (a new device is the case with no pin: it skips steps
    most ⌈log₂ k⌉ + 1 signed records. Which records those are follows
    from the pin's seq and the newest seq alone, so the device fetches
    all of them by name in one batch and then checks that each one's skip
-   link names the next (names find records; links prove them). At each Anchor it takes the skip
+   link names the next (names find records; links prove them). The batch
+   is at most ⌈log₂ k⌉ + 1 names, so storage cannot make it fetch more;
+   an Anchor whose link check fails is dropped, and the walk goes on
+   from the last verified Anchor by its links, one record at a time, as
+   main verifies a parent before fetching its children (#1049). At each Anchor it takes the skip
    that lands lowest but not below its pin's seq, so it lands exactly on
    that seq: on its pin (accept), on another Anchor there (a fork,
    reported and halting like any other), or, across terms, not on the
@@ -370,16 +374,21 @@ to the join request without downloading anything else.
 Bytes matter less than waiting. The targets in performance.md are stated
 in round trips (RTT) as well as requests and bytes:
 
-- Every independent fetch of one step is issued in parallel (bounded
-  concurrency), so a step costs one RTT, not one per object.
+- Every independent fetch of one step is issued in parallel, bounded:
+  at most 16 name probes (small manifest GETs over one HTTP/2 connection)
+  and 4 object transfers outstanding, the waves of four in which main
+  already reads independent pages (#1017); ciphertext held until verified
+  stays within that bound. A step of n fetches then costs
+  ⌈n / limit⌉ RTT, usually one. Probes and reads are one GET each, never
+  a HEAD first: the size comes with the body (#1043).
 - Immutable objects (cards, pages, nodes, packs, Commits) are cached by
   digest in local state and never fetched twice. Only names (tags) are
   looked up again.
 - No head hints: the next names are probed in parallel, and a device far
   behind probes four doublings per batch, then narrows sixteen ways per
   batch, and fetches its whole skip path in one batch. At 1,000 missed
-  Anchors that is 10 round trips in all instead of 27 one by one
-  (spec/next/loadsim). "Sync with nothing new"
+  Anchors that is 11 round trips in all instead of 27 one by one
+  (spec/next/loadsim, with the bounds above). "Sync with nothing new"
   is the parallel probes plus the Inbox listing: 2 RTT.
 - A step whose inputs are known in advance (path index, roster pages,
   device cards of new Commits) is fetched in one batch.

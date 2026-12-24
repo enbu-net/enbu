@@ -65,12 +65,40 @@ type Round struct {
 	used bool
 }
 
+// A device bounds the requests it has outstanding at once, separately for
+// name probes (small manifest GETs, many over one HTTP/2 connection) and for
+// object transfers (ciphertext, held in memory until verified; main reads
+// them in pairs or waves of four, #1017 and #1044). A batch then takes the
+// larger of ⌈probes / probeConcurrency⌉ and ⌈transfers / fetchConcurrency⌉
+// round trips; 0 means unbounded.
+var (
+	probeConcurrency = 16
+	fetchConcurrency = 4
+)
+
+func waves(n, limit int) int {
+	if n == 0 {
+		return 0
+	}
+	if limit <= 0 {
+		return 1
+	}
+	return (n + limit - 1) / limit
+}
+
+func (m *Meter) probes() int {
+	return m.Requests[reqManifest] + m.Requests[reqMiss] + m.Requests[reqList]
+}
+
 func (m *Meter) round(f func(r *Round)) {
+	probes, total := m.probes(), m.Total()
 	r := &Round{m: m}
 	f(r)
-	if r.used {
-		m.Rounds++
+	if !r.used {
+		return
 	}
+	p := m.probes() - probes
+	m.Rounds += max(1, waves(p, probeConcurrency), waves(m.Total()-total-p, fetchConcurrency))
 }
 
 // Cache is a device's local object cache: immutable objects are never

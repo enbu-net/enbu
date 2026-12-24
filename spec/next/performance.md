@@ -137,9 +137,12 @@ rounds of keys.md (Catching up), measured at 1,000 people:
 | 1 | 1 | 4 RTT, 18 KB, 0.5 s | 4 RTT, 18 KB, 0.5 s |
 | 10 | 2 | 11 RTT, 35 KB, 1.3 s | 6 RTT, 41 KB, 0.7 s |
 | 100 | 3 | 18 RTT, 53 KB, 2.2 s | 8 RTT, 76 KB, 1.0 s |
-| 1,000 | 6 | 27 RTT, 92 KB, 3.3 s | 10 RTT, 139 KB, 1.2 s |
+| 1,000 | 6 | 27 RTT, 92 KB, 3.3 s | 11 RTT, 139 KB, 1.3 s |
 
-(times over the "home" link of test/perf: 120 ms, 50 / 10 Mbit/s). At
+(times over the "home" link of test/perf: 120 ms, 50 / 10 Mbit/s, with
+at most 16 probes and 4 transfers outstanding, keys.md Round trips). The
+current protocol's returning device takes 15 to 18 rounds after #1017 on
+a mock OCI registry at 1,000 devices. At
 10,000 people each row adds about 30 KB and no round trip. The test of the
 implementation is `task perf/growth` (test/perf/README.md, added in
 #988), which admits devices one at a time over a modeled network and
@@ -179,7 +182,11 @@ breaks (skip path length, sync requests, membership growth from 1,000 to
   its 500 content-generating requests an hour (12,000 a day), the backlog
   passes 13 million tags within a year at that rate, and the Inbox listing
   with it. Spike item 4 decides which.
-- A new device opens a scope in 10 round trips and 30 to 130 KB from 10 to
+- Idle syncs are mostly probes, so their round trips follow the probe
+  bound: 20 scopes take 3 RTT with 16 probes outstanding, 11 with 4, and
+  100 scopes 15 with 16. Probes are small, so their bound is set apart
+  from the transfer bound.
+- A new device opens a scope in 10 or 11 round trips and 30 to 120 KB from 10 to
   10,000 people, Root chain and Snapshot not counted.
 
 ## GHCR spike (before implementation)
@@ -198,7 +205,7 @@ spec, decides the placement fallback and the freshness numbers:
 3. Tag listing: pages, `n` limits, ordering and the `last` behaviour with
    a few thousand tags.
 4. Rate limits: package-version deletion spacing, burst behaviour of
-   manifest pushes and HEAD probes.
+   manifest pushes and name probes (GET by tag, never HEAD).
 5. Access: two packages, repository-inherited access, a reader token that
    can read both and write neither.
 
@@ -261,7 +268,11 @@ guarantees in the README:
 ## Reporting
 
 Every benchmark run records, per operation: HTTP requests by kind (GET
-manifest, GET blob, PUT, LIST page, DELETE), bytes up and down, local CPU
-time and peak memory, for both history sizes, and fails when a condition
+manifest, GET blob, PUT, LIST page, DELETE), round trips and peak request
+concurrency, bytes up and down, local CPU time and peak memory, for both
+history sizes, and fails when a condition
 above is not met. The current `test/perf` meter (request counts per
-operation) is the starting point.
+operation) is the starting point, and the speed work on main
+(#1017 to #1049) set the method: a loopback OCI registry with a fixed
+delay per GET, alternating runs against the exact base, medians, and the
+GET count and peak concurrency reported unchanged or explained.

@@ -21,11 +21,12 @@ func TestHopsBound(t *testing.T) {
 	}
 }
 
-// Batched catch-up grows only by the probe rounds (log16 k): at most 10
-// round trips up to k = 1,000, never more than the specified procedure.
+// Batched catch-up grows only by the probe rounds (log16 k): at most 11
+// round trips up to k = 1,000 with the default concurrency, never more than
+// the specified procedure.
 func TestBackRoundTrips(t *testing.T) {
 	for _, b := range Back(100, []int{1, 10, 100, 1000}) {
-		if b.Batch.Rounds > 10 || b.Batch.Rounds > b.Spec.Rounds {
+		if b.Batch.Rounds > 11 || b.Batch.Rounds > b.Spec.Rounds {
 			t.Errorf("k %d: %d round trips batched, %d as specified", b.K, b.Batch.Rounds, b.Spec.Rounds)
 		}
 		if b.Walked > bits.Len(uint(b.K)) {
