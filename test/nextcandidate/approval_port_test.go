@@ -13,9 +13,7 @@ import (
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextissuancelocal"
-	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -24,6 +22,7 @@ import (
 )
 
 type approvalPortFixture struct {
+	readPin       func() (*nexttrust.CandidatePinState, error)
 	f             *taggedWorkspaceFixture
 	reader        *nexttrust.CandidateScaleAdmissionInput
 	join          nexttrust.CandidateReaderApproval
@@ -37,7 +36,7 @@ type approvalPortFixture struct {
 	coldPort      func() (*app.NextCandidateApprovalWorkspace, error)
 }
 
-func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
+func newApprovalPortFixtureMode(t *testing.T, signed bool) *approvalPortFixture {
 	t.Helper()
 	ctx := t.Context()
 	f := newTaggedWorkspaceFixture(t)
@@ -58,14 +57,8 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 		t.Fatal(err)
 	}
 	stateDir := t.TempDir()
-	store, err := nextpinlocal.Open(stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	if _, err = store.Commit(ctx, genPin, 0); err != nil {
-		t.Fatal(err)
-	}
+	store := newApprovalFixtureStore(t, f, stateDir, signed, g.Bundles[1].Objects[1], s, initial)
+	store.commit(genPin, gen, 0)
 	mem, _, err := nexttrust.BuildCandidateFixtureReader(g.Bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 5, MaxObjects: 64, MaxBytes: 8 << 20})
 	if err != nil {
 		t.Fatal(err)
@@ -86,15 +79,13 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Commit(ctx, firstPin, 1); err != nil {
-		t.Fatal(err)
-	}
+	store.commit(firstPin, prior, 1)
 	join := f.join(g, 3)
 	f.r.mu.Lock()
 	f.r.writable = true
 	f.r.pending = make(map[string]string)
 	f.r.mu.Unlock()
-	svc, err := nextissuancelocal.NewMembership(store, f.host, controlRepo, dataRepo, f.bindings, nextfixtureoci.LocalFixturePublicationBudget{Roots: f.oci, MaxBlobBytes: recordLimit, MaxPublishedBytes: 16 << 20, Mode: nextfixtureoci.ReuseUploadedBlobInOperation})
+	svc, err := store.service(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +108,15 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 	initialClean.Identity = nil
 	coldWitness := &nextissuancelocal.ScaleBootstrapWitness{Initial: initialClean, Coverage: g.Coverage, Steps: []nextissuancelocal.ScaleBootstrapStep{{Cut: first.Cut, Admission: reader}}, KnownJoins: []nexttrust.CandidateFixtureLocator{join.Join}, MaxRoutes: 256, MaxRetained: 128}
 	coldPort := func() (*app.NextCandidateApprovalWorkspace, error) {
-		rebuilt, err := svc.ReconstructScaleStatusSession(ctx, coldWitness, f.budget, identity)
+		coldService := svc
+		if signed {
+			var e error
+			coldService, e = store.service(true)
+			if e != nil {
+				return nil, e
+			}
+		}
+		rebuilt, err := coldService.ReconstructScaleStatusSession(ctx, coldWitness, f.budget, identity)
 		if err != nil {
 			return nil, err
 		}
@@ -140,12 +139,21 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &approvalPortFixture{coldPort: coldPort, freshPort: freshPort, foreignPrior: foreignPrior, f: f, reader: reader, join: join, session: session, wrongIdentity: wrongIdentity, stateDir: stateDir, fake: fake, port: port}
+	return &approvalPortFixture{readPin: store.read, coldPort: coldPort, freshPort: freshPort, foreignPrior: foreignPrior, f: f, reader: reader, join: join, session: session, wrongIdentity: wrongIdentity, stateDir: stateDir, fake: fake, port: port}
 }
 func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	t.Parallel()
+	for _, mode := range approvalModes() {
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+			checkCandidateApprovalPortActualPartialRetry(t, mode.signed)
+		})
+	}
+}
+func checkCandidateApprovalPortActualPartialRetry(t *testing.T, signed bool) {
+	t.Helper()
 	ctx := t.Context()
-	x := newApprovalPortFixture(t)
+	x := newApprovalPortFixtureMode(t, signed)
 	f, reader, join, session, fake, port := x.f, x.reader, x.join, x.session, x.fake, x.port
 
 	ready, err := port.RecoveryStatus(ctx)
@@ -301,4 +309,9 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	if err != nil || current != done {
 		t.Fatal(current, err)
 	}
+	persisted, e := x.readPin()
+	if e != nil || persisted.Value.Sequence != 2 || persisted.LocalGeneration != 3 {
+		t.Fatal("persisted exact candidate position differs", persisted, e)
+	}
+
 }

@@ -339,3 +339,38 @@ prior witness path and signed exact read-only checkpoint remain
 distinct; the latter must not mint authority issuance proof. No new
 remote owner discovery, current-term activation, normative CDDL or
 live GHCR.
+
+## Existing tagged candidate app/CLI/desktop RPC in both modes
+
+The existing direct app approval, terminal CLI approval and desktop
+JSON-RPC approval integration suites now run their unchanged scenarios
+in both the original v1 and explicit signed checkpoint modes. Only
+test fixture wiring changes; no production command, RPC method or
+native GUI registration is made. The signed fixture initializes the
+same exact generated genesis and actual verified first admission in a
+dedicated signed store. It then uses the same shared candidate app
+and existing terminal/RPC ports for the next same-person admission.
+
+Actual loopback tests in each of the six cases (3 suites × 2 store
+modes) pass. The existing exact review/comparison, operation/generation
+token, expiration, user cancellation/non-TTY, invalid input, corrupt
+pending, wrong identity/foreign prior, stale/duplicate request and no-write
+assertions are preserved. The real partial upload exposes pending
+review, not success; explicit valid retry performs actual publication
+and verified next state, with exact persisted seq2/gen3 independently
+checked in each fixture. Signed CLI retry creates a new command and
+port, fresh rooted signed store handle and new signed service, and
+reconstructs the prior through the earlier bounded actual pre-GC
+witness. Signed RPC also opens a fresh port with that reconstructed
+prior and rejects the old port's token. The resulting current state,
+roster and recovery observations match the actual verified completion.
+
+Focused six cases observed 4.890 seconds total on the local single-CPU
+test configuration; this is a correctness gate, not a native GUI or
+production latency claim. The upper suite uses actual loopback OCI,
+synthetic keys and a new local store handle in the same test process.
+Actual process-death before/after atomic replacement is separately
+tested in the lower store, not falsely claimed of the terminal/RPC
+process here. Existing v1 mode is still tested and no default
+registration, normative owner discovery or post-GC authority issuance
+is added.

@@ -35,8 +35,17 @@ func (approvalTerminalWriter) IsTerminal() bool { return true }
 
 func TestCandidateCLIApprovalActualPartialThenFreshRetry(t *testing.T) {
 	t.Parallel()
+	for _, mode := range approvalModes() {
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+			checkCandidateCLIApprovalActualPartialThenFreshRetry(t, mode.signed)
+		})
+	}
+}
+func checkCandidateCLIApprovalActualPartialThenFreshRetry(t *testing.T, signed bool) {
+	t.Helper()
 	ctx := t.Context()
-	x := newApprovalPortFixture(t)
+	x := newApprovalPortFixtureMode(t, signed)
 	f := x.f
 	join := hex.EncodeToString(x.join.Join.Owner.Statement[:])
 	code := hex.EncodeToString(x.join.ExpectedNonce[:])
@@ -183,5 +192,9 @@ func TestCandidateCLIApprovalActualPartialThenFreshRetry(t *testing.T) {
 	}
 	if e = json.Unmarshal([]byte(out), &recovery); e != nil || !recovery.OK || recovery.Data.Pending || recovery.Data.LocalGeneration != 3 || writes() != before {
 		t.Fatal(recovery, e)
+	}
+	persisted, e := x.readPin()
+	if e != nil || persisted.Value.Sequence != 2 || persisted.LocalGeneration != 3 {
+		t.Fatal("persisted exact candidate position differs", persisted, e)
 	}
 }

@@ -25,8 +25,17 @@ type candidateApprovalRPCReply struct {
 
 func TestCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T) {
 	t.Parallel()
+	for _, mode := range approvalModes() {
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+			checkCandidateDesktopApprovalRPCActualPartialRetry(t, mode.signed)
+		})
+	}
+}
+func checkCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T, signed bool) {
+	t.Helper()
 	ctx := t.Context()
-	x := newApprovalPortFixture(t)
+	x := newApprovalPortFixtureMode(t, signed)
 	f := x.f
 	port := &desktop.NextCandidateApprovalWorkspace{Workspace: x.port}
 	callRaw := func(raw []byte) candidateApprovalRPCReply {
@@ -155,6 +164,17 @@ func TestCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T) {
 	if old.Sequence != 1 || old.LocalGeneration != 2 || old.LiveVersions != 1 {
 		t.Fatal(old)
 	}
+	if signed {
+		resumed, e := x.coldPort()
+		if e != nil {
+			t.Fatal("fresh signed RPC prior reconstruction", e)
+		}
+		port = &desktop.NextCandidateApprovalWorkspace{Workspace: resumed}
+		deny(call("NextCandidateRetry", req...), apperr.CodeConflict)
+		if writes() != before {
+			t.Fatal("fresh signed RPC reconstruction wrote")
+		}
+	}
 	req = reviewSelect(true)
 	bad = slices.Clone(req)
 	bad[2] = "00"
@@ -183,5 +203,9 @@ func TestCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T) {
 	decode(call("NextCandidateRosterPage", 0, false), &page)
 	if page.LocalGeneration != 3 || len(page.Choices) != 1 || len(page.Choices[0].Devices) != 2 {
 		t.Fatal(page)
+	}
+	persisted, e := x.readPin()
+	if e != nil || persisted.Value.Sequence != 2 || persisted.LocalGeneration != 3 {
+		t.Fatal("persisted exact candidate position differs", persisted, e)
 	}
 }
