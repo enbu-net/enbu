@@ -186,6 +186,7 @@ func TestCandidateActual1000People3000Devices(t *testing.T) {
 		t.Fatal("old local layer budget unexpectedly accepted", v, err)
 	}
 	m0, b0, o0 := registry.counts()
+	mb0, bb0 := registry.manifestBytes, registry.blobBytes
 	cb.MaxObjectsPerRoot = 8192
 	high, err := nextfixtureoci.NewLocalReader(host, testControlRepo, testDataRepo, bindings, cb)
 	if err != nil {
@@ -199,7 +200,14 @@ func TestCandidateActual1000People3000Devices(t *testing.T) {
 	if o1 != o0 {
 		t.Fatal("non-read request")
 	}
-	t.Logf("4096 layer local budget still rejects root; separately budgeted 8192 local read only: manifest GET%d blob GET%d", m1-m0, b1-b0)
+	t.Logf("4096 layer local budget still rejects root; separately budgeted 8192 local read only: manifest GET%d blob GET%d (%d/%d bytes)", m1-m0, b1-b0, registry.manifestBytes-mb0, registry.blobBytes-bb0)
+	var bm, bb, bmb, bbb int
+	fresh, err := nexttrust.CheckCandidateBootstrapFlatFreshForTest(t.Context(), high, &in, b, func() { bm, bb, _ = registry.counts(); bmb, bbb = registry.manifestBytes, registry.blobBytes })
+	if err != nil || fresh == nil || fresh.View != out.ViewDigest || fresh.RosterBootstrapPages != 0 {
+		t.Fatal(fresh, err)
+	}
+	fm, fb, _ := registry.counts()
+	t.Logf("flat fresh selected replay GET%d/%d (%d/%d bytes); verified prior emergency pages not repeated", fm-bm, fb-bb, registry.manifestBytes-bmb, registry.blobBytes-bbb)
 	bytes := 0
 	for _, raw := range f.bundles[2].Objects {
 		bytes += len(raw)
@@ -214,4 +222,5 @@ func TestCandidateActual1000People3000Devices(t *testing.T) {
 	existing.pair = members[420].extra[1].pair
 	more := []nexttrust.CandidateTreeEditRecipientForTest{treeEditRecipient(&members[420]), {Device: members[420].extra[0].device.id, Identity: members[420].extra[0].pair.Identity}}
 	checkActualSamePersonAdmission(t, f, members, &existing, members[420].extra[1].approval, more, 6, b)
+	checkBootstrapShards(t, f, members, &in, b, out)
 }

@@ -33,9 +33,10 @@ type fixtureOCIResponse struct {
 	redirect bool
 }
 type fixtureOCIRegistry struct {
-	mu                      sync.Mutex
-	responses               map[string]fixtureOCIResponse
-	manifests, blobs, other int
+	mu                       sync.Mutex
+	responses                map[string]fixtureOCIResponse
+	manifests, blobs, other  int
+	manifestBytes, blobBytes int
 }
 type fixtureOCIOptions struct{ duplicateJSON, duplicateDescriptor, badManifest, badBlob, badSize, redirect, wrongRootBinding bool }
 
@@ -71,6 +72,11 @@ func (r *fixtureOCIRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request)
 	if response.redirect {
 		http.Redirect(w, req, "/unexpected", http.StatusFound)
 		return
+	}
+	if strings.Contains(req.URL.Path, "/manifests/") {
+		r.manifestBytes += len(response.body)
+	} else {
+		r.blobBytes += len(response.body)
 	}
 	w.Header().Set("Content-Type", response.media)
 	w.Header().Set("Docker-Content-Digest", response.digest.String())

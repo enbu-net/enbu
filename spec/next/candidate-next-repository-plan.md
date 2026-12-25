@@ -1574,3 +1574,52 @@ before exposing an opt-in runnable command. Keep descriptor/state
 in a dedicated candidate namespace. Real installed Windows/macOS
 GUI and VS Code tests come only after the shared interface and
 storage/crypto contracts are reviewed, in existing runner jobs.
+
+### Bootstrap-only signed shard capacity experiment (not normative)
+
+A test-only explicit signed directory binds the exact initial Anchor
+control locator and ordered 2/4/16 prefix partitions. Each shard
+has a distinct fixture-only root-address domain derived from the
+actual Anchor ref and ordinal, exact control placement, signed
+object count, canonical descriptor-index digest, actual OCI
+manifest SHA-256 and independently checked SHA-384 object identities.
+The directory itself is an exact content-addressed blob in an
+independent OCI manifest. Its signer must match the authority in
+the actual independently checked signed Root/Grant/Anchor. Only
+public trust records can be read before directory signature checking.
+An initial full manifest descriptor union must reproduce the exact
+original canonical logical index, reject absent/duplicate/wrong
+partition entries, and respect the unchanged 4,096 descriptor
+per-manifest cap. Missing shard, wrong transport digest and
+wrong authority signature are tested. No global list/search, no
+provider write or root retirement semantics.
+
+Actual local HTTP experiment on the same 1,000-person/3,000-device
+fixture; temporarily larger flat reference is comparison only.
+One run (random synthetic age ciphertexts vary partition population):
+
+| Root layout | Largest layer count | Cold manifest/blob GET | Cold manifest/blob bytes | Fresh selected manifest/blob GET | Fresh selected manifest/blob bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flat (reference 8192 budget only) | 4416 | 6/48 | 1305586/434099 | 4/28 | 1303162/141275 |
+| 2 shards (4096 cap) | 2226 | 8/53 | 1307422/464045 | 5/28 | 1303933/141275 |
+| 4 shards (4096 cap) | 1148 | 10/53 | 1308964/464605 | 7/28 | 1305475/141275 |
+| 16 shards (4096 cap) | 301 | 22/53 | 1318216/467963 | 15/28 | 990002/141275 |
+
+Fresh selected measurement begins only after a complete checked
+initial emergency proof and directory inventory; all selected
+network manifest caches are empty. The checked in-memory prior
+directory/trust proof is retained, not reconstructed from disk or
+assumed on a cold client. All layouts produce the identical live
+view digest, actual HPKE five, selected roster pages two, no
+repeated complete roster page scan. Fresh selected cost excludes
+the verified prior emergency proof as reported separately.
+
+Recommendation: two initial fixed prefix shards are a capacity fix
+with minimal extra request/byte overhead in this test, not a
+performance win or provider-parity guarantee. Sixteen partitions
+save about 24% selected manifest bytes but add eleven manifest GETs
+versus flat; normal backend latency can dominate. The earlier
+per-cut nested-index proposal is different and remains held.
+No production reader/writer adoption, changed 4096 cap, normative
+root design, durable directory, GHCR write or provider-retention
+claim is made by this test.
