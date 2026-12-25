@@ -107,10 +107,11 @@ func verifyComposite(pk PublicKey, domain string, body, sig []byte) error {
 		return ErrInvalidSignature
 	}
 	inner := compositeMessage(pk.Alg, domain, body)
-	if mldsa.Verify(pq, Message(compositeDomain, inner), sig[:mldsa.MLDSA87SignatureSize], &mldsa.Options{Context: mldsaContext}) != nil {
+	message := Message(compositeDomain, inner)
+	if mldsa.Verify(pq, message, sig[:mldsa.MLDSA87SignatureSize], &mldsa.Options{Context: mldsaContext}) != nil {
 		return ErrInvalidSignature
 	}
-	return verifyComponent(classical, Message(compositeDomain, inner), sig[mldsa.MLDSA87SignatureSize:])
+	return verifyComponent(classical, message, sig[mldsa.MLDSA87SignatureSize:])
 }
 
 type compositeSigner struct {

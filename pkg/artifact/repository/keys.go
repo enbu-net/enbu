@@ -130,6 +130,10 @@ func (p *KeyPlan) Open(frame []byte, id artifact.Digest, manager signing.PublicK
 	if err != nil {
 		return nil, err
 	}
+	return k.open(id, device, identity)
+}
+
+func (k *keys) open(id artifact.Digest, device artifact.Digest, identity agefile.Identity) (*Epoch, error) {
 	for _, w := range k.Wraps {
 		if w.Device == device {
 			return openWrapped(w.File, k.descriptor(id), device, identity)
@@ -157,6 +161,10 @@ func (p *KeyPlan) verify(frame []byte, id artifact.Digest, manager signing.Publi
 	if err := verifyStatement(frame, id, manager, &k); err != nil {
 		return nil, err
 	}
+	return p.validateKeys(&k, manager)
+}
+
+func (p *KeyPlan) validateKeys(k *keys, manager signing.PublicKey) (*keys, error) {
 	author, err := authorID(manager)
 	if err != nil {
 		return nil, err
@@ -172,7 +180,7 @@ func (p *KeyPlan) verify(frame []byte, id artifact.Digest, manager signing.Publi
 			return nil, artifact.ErrInvalid
 		}
 	}
-	return &k, nil
+	return k, nil
 }
 
 func openWrapped(file []byte, expected *Epoch, device artifact.Digest, identity agefile.Identity) (*Epoch, error) {

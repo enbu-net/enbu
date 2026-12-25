@@ -10,13 +10,43 @@ import (
 
 var ErrDependency = errors.New("artifact change depends on an unapplied version")
 
+// The first Artifact is stored inline: most Commits edit only one.
+// Additional IDs are in the canonical order of the validated Changes.
+type commitArtifacts struct {
+	first ID
+	rest  []ID
+}
+
+func (c commitArtifacts) ids() iter.Seq[ID] {
+	return func(yield func(ID) bool) {
+		if !yield(c.first) {
+			return
+		}
+		for _, id := range c.rest {
+			if !yield(id) {
+				return
+			}
+		}
+	}
+}
+
+func committedArtifacts(edits []Change) commitArtifacts {
+	ids := commitArtifacts{first: edits[0].Artifact}
+	if len(edits) > 1 {
+		ids.rest = make([]ID, len(edits)-1)
+		for i := range ids.rest {
+			ids.rest[i] = edits[i+1].Artifact
+		}
+	}
+	return ids
+}
+
 // Register indexes accepted version IDs for one workspace and scope. The owner
 // serializes access and retains the immutable objects containing their values.
 // A live tombstone has a version just like an edit.
 type Register struct {
-	applied  map[Digest]bool
+	applied  map[Digest]commitArtifacts
 	origins  map[Digest][]Digest
-	known    map[Version]bool
 	observed map[Version][]Version
 	live     map[ID]map[Digest]bool
 }
@@ -24,7 +54,7 @@ type Register struct {
 // ApplyVerified applies a whole Commit once. Its caller verifies the digest,
 // signature, Control, scope, epoch and material dependencies before calling.
 func (r *Register) ApplyVerified(commit Digest, changes *Changes) error {
-	if r.applied[commit] {
+	if r.Applied(commit) {
 		return nil
 	}
 	if err := changes.validateCommit(commit); err != nil {
@@ -45,9 +75,8 @@ func (r *Register) applyValidated(commit Digest, changes *Changes) error {
 		return err
 	}
 	if r.applied == nil {
-		r.applied = make(map[Digest]bool)
+		r.applied = make(map[Digest]commitArtifacts)
 		r.origins = make(map[Digest][]Digest)
-		r.known = make(map[Version]bool)
 		r.observed = make(map[Version][]Version)
 		r.live = make(map[ID]map[Digest]bool)
 	}
@@ -63,13 +92,12 @@ func (r *Register) applyValidated(commit Digest, changes *Changes) error {
 		}
 		heads[commit] = true
 		v := Version{Commit: commit, Artifact: e.Artifact}
-		r.known[v] = true
 		r.observed[v] = slices.Clone(e.Observed)
 	}
 	if changes.Origins != nil {
 		r.origins[commit] = slices.Clone(changes.Origins)
 	}
-	r.applied[commit] = true
+	r.applied[commit] = committedArtifacts(changes.Edits)
 	return nil
 }
 
@@ -88,7 +116,7 @@ func (r *Register) Heads(id ID) []Version {
 func (r *Register) CheckParents(edits []Change) error {
 	for i := range edits {
 		for _, parent := range edits[i].Observed {
-			if !r.known[parent] {
+			if !r.Known(parent) {
 				return ErrDependency
 			}
 		}
@@ -96,8 +124,16 @@ func (r *Register) CheckParents(edits []Change) error {
 	return nil
 }
 
-func (r *Register) Known(v Version) bool         { return r.known[v] }
-func (r *Register) Applied(id Digest) bool       { return r.applied[id] }
+// An accepted version always has an observed entry, including genesis edits
+// with an empty parent list. Keep one index for both lookups.
+func (r *Register) Known(v Version) bool {
+	_, ok := r.observed[v]
+	return ok
+}
+func (r *Register) Applied(id Digest) bool {
+	_, ok := r.applied[id]
+	return ok
+}
 func (r *Register) Live(v Version) bool          { return r.live[v.Artifact][v.Commit] }
 func (r *Register) Observed(v Version) []Version { return slices.Clone(r.observed[v]) }
 func (r *Register) Commits() iter.Seq[Digest]    { return maps.Keys(r.applied) }

@@ -38,9 +38,30 @@ func DecodeBounded(b []byte, v any, limit int) error {
 	if err := frameDecoder.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	canonical, err := EncodeBounded(v, limit)
-	if err != nil || !bytes.Equal(b, canonical) {
+	if frameEncoderErr != nil {
+		return ErrInvalid
+	}
+	// The same deterministic encoder writes its output into an exact byte
+	// comparator. The encoder owns its temporary buffer; a second full
+	// canonical frame copy is unnecessary when we only compare it. Keep the
+	// input length check above: exact equality also bounds the canonical encoding.
+	match := frameMatch{remaining: b}
+	if err := frameEncoder.NewEncoder(&match).Encode(v); err != nil || len(match.remaining) != 0 {
 		return ErrInvalid
 	}
 	return nil
+}
+
+// frameMatch accepts only the exact original bytes in order. Input size is
+// checked by DecodeBounded, so equality also enforces the encoding limit.
+type frameMatch struct {
+	remaining []byte
+}
+
+func (m *frameMatch) Write(p []byte) (int, error) {
+	if len(p) > len(m.remaining) || !bytes.Equal(p, m.remaining[:len(p)]) {
+		return 0, ErrInvalid
+	}
+	m.remaining = m.remaining[len(p):]
+	return len(p), nil
 }

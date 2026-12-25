@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha512"
 	"slices"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -30,30 +32,37 @@ func statementLimit(v any) int {
 }
 
 func statementRoot(frame []byte) []byte {
+	root, _ := statementPages(frame)
+	return root
+}
+
+// statementPages computes the exact ordered page addresses once. Publishing
+// uses these same addresses; each backend still validates its object bytes.
+func statementPages(frame []byte) ([]byte, []artifact.Digest) {
 	if len(frame) <= artifact.MaxFrameBytes {
-		return frame
+		return frame, nil
 	}
-	table := pageTable{Size: len(frame)}
+	table := pageTable{Size: len(frame), Pages: make([]artifact.Digest, 0, (len(frame)-1)/artifact.MaxFrameBytes+1)}
 	for page := range slices.Chunk(frame, artifact.MaxFrameBytes) {
 		table.Pages = append(table.Pages, sha512.Sum384(page))
 	}
 	raw, _ := artifact.EncodeFrame(&table) // bounded to 32 fixed-size entries
-	return raw
+	return raw, table.Pages
 }
 
 func publishManagement(ctx context.Context, s storage.Store, kind storage.Kind, id artifact.Digest, frame []byte) error {
 	if len(frame) > maxManagementBytes {
 		return artifact.ErrInvalid
 	}
-	root := statementRoot(frame)
+	root, pages := statementPages(frame)
 	if sha512.Sum384(root) != id {
 		return artifact.ErrInvalid
 	}
-	if len(frame) > artifact.MaxFrameBytes {
-		for page := range slices.Chunk(frame, artifact.MaxFrameBytes) {
-			if err := s.Publish(ctx, storage.Object{Kind: storage.ArtifactPage, Rev: storage.Sum(page), Head: page}); err != nil {
-				return err
-			}
+	for i, rev := range pages {
+		lo := i * artifact.MaxFrameBytes
+		hi := min(lo+artifact.MaxFrameBytes, len(frame))
+		if err := s.Publish(ctx, storage.Object{Kind: storage.ArtifactPage, Rev: address(rev), Head: frame[lo:hi]}); err != nil {
+			return err
 		}
 	}
 	return s.Publish(ctx, storage.Object{Kind: kind, Rev: address(id), Head: root})
@@ -88,32 +97,99 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	if cached := reads.lookup(key); cached != nil {
 		return cached, nil
 	}
-	result := make([]byte, 0, table.Size)
-	for _, ref := range table.Pages {
-		page, err := s.FetchHead(ctx, storage.ArtifactPage, address(ref))
-		if err != nil {
-			return nil, err
-		}
-		if err := checkManagementFrame(page, storage.ArtifactPage, ref); err != nil {
-			return nil, err
-		}
-		if len(page) != min(artifact.MaxFrameBytes, table.Size-len(result)) {
-			return nil, artifact.ErrInvalid
-		}
-		result = append(result, page...)
+	result, err := fetchManagementPages(ctx, s, &table)
+	if err != nil {
+		return nil, err
 	}
 	reads.remember(key, result)
 	return result, nil
 }
 
-// VerifyStagedControl checks an unpublished management draft against the
-// current, verified parents before retrying its publication.
-func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Store, current *Controls, scope artifact.ID, root, author artifact.Digest) error {
-	frame, err := fetchManagement(ctx, stage, storage.ArtifactControl, root)
+// Only immutable, independently addressed pages are read concurrently.
+// The first read can establish the registry's dependency locator; subsequent
+// reads use bounded waves, preserving page order, individual digest/length
+// checks and the first error in table order. No partial result is cached.
+func fetchManagementPages(ctx context.Context, s storage.Store, table *pageTable) ([]byte, error) {
+	result := make([]byte, table.Size)
+	if err := fetchManagementPage(ctx, s, table.Pages[0], result[:artifact.MaxFrameBytes]); err != nil {
+		return nil, err
+	}
+	const width = 4
+	for start := 1; start < len(table.Pages); start += width {
+		end := min(start+width, len(table.Pages))
+		var wg sync.WaitGroup
+		var errs [width]error
+		for i := start; i < end; i++ {
+			wg.Go(func() {
+				lo := i * artifact.MaxFrameBytes
+				hi := min(lo+artifact.MaxFrameBytes, len(result))
+				errs[i-start] = fetchManagementPage(ctx, s, table.Pages[i], result[lo:hi])
+			})
+		}
+		wg.Wait()
+		for _, err := range errs[:end-start] {
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return result, nil
+}
+
+func fetchManagementPage(ctx context.Context, s storage.Store, ref artifact.Digest, dst []byte) error {
+	page, err := s.FetchHead(ctx, storage.ArtifactPage, address(ref))
 	if err != nil {
 		return err
 	}
-	draft, err := parseControl(frame, root)
+	if err := checkManagementFrame(page, storage.ArtifactPage, ref); err != nil {
+		return err
+	}
+	if len(page) != len(dst) {
+		return artifact.ErrInvalid
+	}
+	copy(dst, page)
+	return nil
+}
+
+// fetchControlDraft binds the complete ordered canonical page table and every
+// assembled page before decoding. A frame larger than MaxFrameBytes can only
+// come from those checked pages (or an owned copy of them). Hashing the same
+// pages again would construct the exact same canonical table and address.
+// Keep the raw-frame check for an unpaged or caller-supplied Control.
+func fetchControlDraft(ctx context.Context, s storage.Store, id artifact.Digest) (*controlDraft, error) {
+	frame, err := fetchManagement(ctx, s, storage.ArtifactControl, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(frame) <= artifact.MaxFrameBytes {
+		return parseControl(frame, id)
+	}
+	return decodeControl(frame, id)
+}
+
+// fetchKeys is the only alternate address-verification path for Keys. A paged
+// frame from fetchManagement has its canonical ordered table, individual
+// page addresses and lengths checked before assembly (including cache hits).
+// Unpaged and caller-supplied frames keep verify's raw-frame address check.
+func (p *KeyPlan) fetchKeys(ctx context.Context, s storage.Store, id artifact.Digest, manager signing.PublicKey) (*keys, error) {
+	frame, err := fetchManagement(ctx, s, storage.ArtifactKeys, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(frame) <= artifact.MaxFrameBytes {
+		return p.verify(frame, id, manager)
+	}
+	var k keys
+	if err := verifyAddressedStatement(frame, manager, &k, maxManagementBytes); err != nil {
+		return nil, err
+	}
+	return p.validateKeys(&k, manager)
+}
+
+// VerifyStagedControl checks an unpublished management draft against the
+// current, verified parents before retrying its publication.
+func (r *Repository) VerifyStagedControl(ctx context.Context, stage storage.Store, current *Controls, scope artifact.ID, root, author artifact.Digest) error {
+	draft, err := fetchControlDraft(ctx, stage, root)
 	if err != nil {
 		return err
 	}

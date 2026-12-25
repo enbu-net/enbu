@@ -446,6 +446,22 @@ func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
     return new
 }
 
+func fontSizeFromSettingsDocument(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
+    struct SettingsFont: Decodable { let fontSize: Int }
+    let openJSON = try wait("owned Open as JSON control") {
+        find(ax) { node in
+            ownerPID(node) == pid && matches(node, [kAXButtonRole, kAXCheckBoxRole, "AXToggleButton"], ["Open as JSON"])
+        }
+    }
+    try press(openJSON, "open Settings JSON from the native Settings view")
+    return try wait("Font size in the visible Settings document") {
+        guard let editor = find(ax, { node in
+            ownerPID(node) == pid && text(node, [kAXRoleAttribute]).contains(kAXTextAreaRole)
+        }), let value = attr(editor, kAXValueAttribute) as? String else { return nil }
+        return (try? JSONDecoder().decode(SettingsFont.self, from: Data(value.utf8)))?.fontSize
+    }
+}
+
 func resize(_ ax: AXUIElement) throws {
     let window = try mainWindow(ax)
     var size = CGSize(width: 680, height: 560)
@@ -687,6 +703,11 @@ func run(_ bundle: URL) throws {
     _ = try wait("Settings route before editing Font size") { heading(ax, "Settings") ? true : nil }
     let editedFontSize = try changeNativeFontSize(ax, app.processIdentifier)
     output("Native Settings: live compact Font size changed to \(editedFontSize)")
+    let committedFontSize = try fontSizeFromSettingsDocument(ax, app.processIdentifier)
+    guard committedFontSize == editedFontSize else {
+        throw Failure("font size edit did not reach Settings before restart: expected \(editedFontSize), saw \(committedFontSize)")
+    }
+    output("Native Settings: Settings document confirmed Font size \(committedFontSize) before restart")
 
     // WebKit persists the settings through localStorage. A forced SIGTERM
     // immediately after the keyboard edit is not the user's normal close

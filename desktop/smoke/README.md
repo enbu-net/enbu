@@ -35,7 +35,10 @@ failure diagnostics, not assertions.
   Folder selection uses accessibility controls. In compact Settings, the
   driver confirms the staged app and its Font size field own focus before
   sending an arrow key to that app's process only. It verifies the new
-  live value and reopens Settings after restart to check persistence.
+  live value, the value after moving focus away, and the same setting in the
+  read-only check of the Settings JSON view. It closes the owned window,
+  requires a normal process exit, then reopens Settings after restart to
+  check persistence. This does not assert durability after forced termination.
   CI uses the runner's `hdiutil` to create a
   fresh UDZO DMG with the release layout (app and Applications link), mounts
   it read-only, copies just the signed bundle, detaches it, and runs the copy.

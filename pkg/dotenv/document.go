@@ -1,9 +1,6 @@
 package dotenv
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 // Document is a .env file kept as it was written, line for line, so a change
 // to one variable leaves its comments, order and quoting alone.
@@ -21,63 +18,17 @@ type entry struct {
 
 // ParseDocument reads data as Parse does and keeps its layout.
 func ParseDocument(data []byte) (*Document, error) {
-	if _, err := Parse(data); err != nil {
-		return nil, err
-	}
-	text, err := Text(data)
-	if err != nil {
-		return nil, err
-	}
-	rest := string(text)
 	doc := &Document{}
-	other := func(s string) {
-		if n := len(doc.entries); n > 0 && doc.entries[n-1].Key == "" {
-			doc.entries[n-1].Text += s
-			return
-		}
-		doc.entries = append(doc.entries, entry{Text: s})
-	}
-	for rest != "" {
-		line, _, found := strings.Cut(rest, "\n")
-		if found {
-			line += "\n"
-		}
-		trimmed := strings.TrimLeft(line, " \t\r\n\ufeff")
-		if trimmed == "" || trimmed[0] == '#' {
-			other(line)
-			rest = rest[len(line):]
-			continue
-		}
-		// An assignment spans its line, and the following lines a quoted
-		// value goes on to.
-		n := assignmentLength(rest)
-		one, err := Parse([]byte(rest[:n]))
-		if err != nil || len(one) != 1 {
-			return nil, fmt.Errorf("%w: unexpected assignment", ErrInvalid)
-		}
-		for k, v := range one {
-			doc.entries = append(doc.entries, entry{Key: k, Value: v, Text: rest[:n]})
-		}
-		rest = rest[n:]
+	if _, err := parse(data, doc); err != nil {
+		return nil, err
 	}
 	return doc, nil
 }
 
-// assignmentLength is how many bytes of rest, which starts with an
-// assignment Parse accepts, the assignment spans, through its newline.
-func assignmentLength(rest string) int {
-	equals := strings.IndexByte(rest, '=')
-	after := strings.TrimLeft(rest[equals+1:], " \t")
-	end := len(rest) - len(after)
-	if after != "" && (after[0] == '\'' || after[0] == '"') {
-		if _, tail, err := parseQuoted(after); err == nil {
-			end = len(rest) - len(tail)
-		}
+func (d *Document) appendOther(text string) {
+	if d != nil && text != "" {
+		d.entries = append(d.entries, entry{Text: text})
 	}
-	if i := strings.IndexByte(rest[end:], '\n'); i >= 0 {
-		return end + i + 1
-	}
-	return len(rest)
 }
 
 func (d *Document) Values() map[string]string {
@@ -90,14 +41,16 @@ func (d *Document) Values() map[string]string {
 	return out
 }
 
-// text is the text of the assignment of key.
-func (d *Document) text(key string) (string, bool) {
+// indexedEntries gives the assignment and its original text together, so a
+// merge can resolve changed keys without repeatedly scanning the document.
+func (d *Document) indexedEntries() map[string]entry {
+	out := make(map[string]entry, len(d.entries))
 	for _, e := range d.entries {
-		if e.Key == key {
-			return e.Text, true
+		if e.Key != "" {
+			out[e.Key] = e
 		}
 	}
-	return "", false
+	return out
 }
 
 // Keys returns the variable names of d in the order they appear.
@@ -154,9 +107,13 @@ func (d *Document) Unset(key string) {
 }
 
 func (d *Document) Bytes() []byte {
-	var b strings.Builder
+	size := 0
 	for _, e := range d.entries {
-		b.WriteString(e.Text)
+		size += len(e.Text)
 	}
-	return []byte(b.String())
+	b := make([]byte, 0, size)
+	for _, e := range d.entries {
+		b = append(b, e.Text...)
+	}
+	return b
 }

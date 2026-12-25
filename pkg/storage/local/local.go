@@ -145,8 +145,7 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 	if size != int64(len(data)) {
 		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	_, err = o.Kind.ReadHead(f, size, o.Rev)
-	return err
+	return o.Kind.VerifyHead(f, size, o.Rev)
 }
 
 func (s local) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {

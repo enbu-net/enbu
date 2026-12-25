@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha512"
 	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -16,13 +17,13 @@ import (
 func TestManagementReadsCheckRootsAndOwnTheirBytes(t *testing.T) {
 	t.Parallel()
 	ctx := WithManagementReads(t.Context())
-	roots, pages := 0, 0
+	var roots, pages atomic.Int64
 	store := storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, rev digest.Digest) ([]byte, error) {
 			if kind == storage.ArtifactPage {
-				pages++
+				pages.Add(1)
 			} else {
-				roots++
+				roots.Add(1)
 			}
 			return next.FetchHead(ctx, kind, rev)
 		},
@@ -41,8 +42,8 @@ func TestManagementReadsCheckRootsAndOwnTheirBytes(t *testing.T) {
 			clear(got)
 		}
 	}
-	if roots != 6 || pages != 4 {
-		t.Fatalf("got %d roots and %d pages; want 6 fresh roots and two pages per namespace", roots, pages)
+	if roots.Load() != 6 || pages.Load() != 4 {
+		t.Fatalf("got %d roots and %d pages; want 6 fresh roots and two pages per namespace", roots.Load(), pages.Load())
 	}
 	if err := store.Delete(ctx, storage.ArtifactControl, address(id)); err != nil {
 		t.Fatal(err)

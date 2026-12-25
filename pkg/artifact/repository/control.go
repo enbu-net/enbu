@@ -127,8 +127,19 @@ func (v *VerifiedControl) Writer(scope artifact.ID, device artifact.Digest) (sig
 	return p.signingKey(), nil
 }
 
-func deviceName(id artifact.Digest) string { return hex.EncodeToString(id[:]) }
-func scopeName(id artifact.ID) string      { return hex.EncodeToString(id[:]) }
+// Encode into fixed-size stack storage. Only the returned string needs
+// to survive the call; hex.EncodeToString also allocates a scratch slice.
+func deviceName(id artifact.Digest) string {
+	var buf [2 * len(id)]byte
+	hex.Encode(buf[:], id[:])
+	return string(buf[:])
+}
+
+func scopeName(id artifact.ID) string {
+	var buf [2 * len(id)]byte
+	hex.Encode(buf[:], id[:])
+	return string(buf[:])
+}
 
 // A draft may supply parent references for loading. Only verify can
 // promote these exact parsed bytes to a VerifiedControl.
@@ -142,6 +153,12 @@ func parseControl(frame []byte, id artifact.Digest) (*controlDraft, error) {
 	if len(frame) > maxManagementBytes || sha512.Sum384(statementRoot(frame)) != id {
 		return nil, artifact.ErrInvalid
 	}
+	return decodeControl(frame, id)
+}
+
+// decodeControl accepts only bytes whose content address was already checked,
+// either by parseControl or by assembling a canonical, verified page table.
+func decodeControl(frame []byte, id artifact.Digest) (*controlDraft, error) {
 	d := &controlDraft{id: id}
 	if err := artifact.DecodeBounded(frame, &d.envelope, maxManagementBytes); err != nil {
 		return nil, err
@@ -242,14 +259,14 @@ func evaluateControl(ctx context.Context, id artifact.Digest, c *Control, author
 	if err != nil {
 		return nil, policyFailure(ctx, err)
 	}
-	if len(d.Holders(policy.PolicyChange, policy.Target{})) == 0 {
+	if !d.HasHolder(policy.PolicyChange, policy.Target{}) {
 		return nil, artifact.ErrAuthority
 	}
 	if len(c.Parents) == 0 && !d.Allowed(deviceName(c.Author), policy.PolicyChange, policy.Target{}) {
 		return nil, artifact.ErrAuthority
 	}
-	for _, space := range c.Spaces {
-		if len(d.Readers(scopeName(space.Scope))) == 0 {
+	for _, env := range roster.Envs {
+		if !d.HasHolder(policy.EnvRead, policy.Target{Env: env.ID}) {
 			return nil, artifact.ErrAuthority
 		}
 	}
