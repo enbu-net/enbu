@@ -1,0 +1,113 @@
+package nexttrust
+
+import (
+	"context"
+
+	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
+	"github.com/enbu-net/enbu/pkg/signing"
+)
+
+type candidateScaleAdmissionIntent struct {
+	approval CandidateReaderApproval
+	slot     uint64
+	person   nextwire.PersonID
+	commits  []CandidateFixtureLocator
+}
+type candidateScaleAdmissionPlan struct {
+	Cut                                                   CandidateFixtureCut
+	Bundles                                               []CandidateFixtureBundle
+	Participant                                           nextwire.DeviceID
+	Approval                                              nextwire.ApprovalID
+	Generation                                            uint64
+	TreeReads, TreeIntroduced, RosterChanged, SeatChanged int
+}
+
+// This isolated direct-path scale candidate composes verified join,
+// tree/page editing and exact data/history roots. It emits introduced
+// control objects only; retained ownership must be independently
+// resolved from actually verified prior roots, not global lookup.
+func candidateAuthorScaleAdmission(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, initial *CandidateFixtureInput, intent *candidateScaleAdmissionIntent, signer signing.Signer, b CandidateFirstCutBudget) (*candidateScaleAdmissionPlan, error) {
+	s := old.scope
+	if s.trust.device != s.trust.grant.body.Authority || !signer.Public().Equal(s.trust.card.Key) || s.membership == nil || old.rekey.pending() || len(intent.commits) > 1 {
+		return nil, artifact.ErrAuthority
+	}
+	join, wire, err := candidateVerifyAuthorityJoin(ctx, reader, s.trust, initial.Identity, &intent.approval, b.Fixture)
+	if err != nil {
+		return nil, err
+	}
+	if s.membership.hasDevice(join.Device) || s.membership.hasLeaf(intent.slot) {
+		return nil, ErrCandidateMembershipTransition
+	}
+	member, err := candidateMakeReaderPerson(intent.person, intent.approval.Name, join.Device)
+	if err != nil {
+		return nil, err
+	}
+	member.Leaf = &intent.slot
+	leaf, leafID, pub, err := candidateAuthorNewLeaf(s.trust.anchor.body, &member, &join.Request.Card, s.trust.device, join.Device, b.Fixture)
+	if err != nil {
+		return nil, err
+	}
+	edit := &candidateTreePathEdit{slot: intent.slot, add: &candidateTreeAuthorChild{slot: intent.slot & 3, id: leafID, pub: pub}, leafWire: leaf}
+	tree, err := candidateEditAuthenticatedTree(ctx, reader, s, edit, b.Fixture)
+	if err != nil {
+		return nil, err
+	}
+	defer tree.close()
+	return candidateSealScaleAdmission(ctx, reader, old, intent, &member, wire, join.Device, tree, signer, b)
+}
+func candidateSealScaleAdmission(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, intent *candidateScaleAdmissionIntent, member *nextwire.RosterPerson, cardWire []byte, device nextwire.DeviceID, tree *candidateTreePathPlan, signer signing.Signer, b CandidateFirstCutBudget) (*candidateScaleAdmissionPlan, error) {
+	s := old.scope
+	prev := s.trust.anchor
+	if prev.body.Seq >= CandidateBoundedHistoryLimit {
+		return nil, nextwire.ErrPayloadBudget
+	}
+	keys := prev.body.Keys
+	keys.Generation++
+	keys.Tree = tree.root
+	keys.Skips = candidateExpectedSkips(old.anchors, prev.body.Seq+1)
+	cut := &nextwire.Anchor{Workspace: prev.body.Workspace, Scope: prev.body.Scope, Grant: prev.grant.ref, Seq: prev.body.Seq + 1, Previous: &prev.ref, Horizon: &prev.ref, Keys: keys}
+	key, err := candidateScopeKey(tree.secret, cut.Workspace, cut.Scope, cut.Keys.Generation)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	rosterEdit := &candidateRosterPageEdit{mode: CandidateMembershipReaderAdmission, person: member.ID, device: device, added: member}
+	roster, err := candidateAuthorRosterPageEdit(ctx, reader, s, rosterEdit, cut, key, b.Fixture)
+	if err != nil {
+		return nil, err
+	}
+	seatEdit := &candidateSeatPageEdit{mode: CandidateMembershipReaderAdmission, device: device, leaf: intent.slot}
+	seat, err := candidateAuthorSeatPageEdit(ctx, reader, s, seatEdit, cut, b.Fixture)
+	if err != nil {
+		return nil, err
+	}
+	cut.Keys.Roster = roster.index
+	cut.Keys.Seats = seat.index
+	// Direct-path fixture profile; sparse path-index mutation remains a
+	// separate proposal. The signed empty index is independently checked.
+	plain, err := artifact.EncodeBounded([]any{[]any{}, []any{}}, b.Fixture.Payload.MaxBytes)
+	if err != nil {
+		return nil, err
+	}
+	paths, pathID, err := nextwire.EncodePack(cut.Workspace, cut.Scope, nextwire.PathIndex, plain, b.Fixture.MaxPackBytes)
+	if err != nil {
+		return nil, err
+	}
+	cut.Keys.Paths = pathID
+	control := make([][]byte, 0, len(tree.introduced)+len(roster.introduced)+len(seat.introduced)+2)
+	control = append(control, cardWire, paths)
+	control = append(control, tree.introduced...)
+	control = append(control, roster.introduced...)
+	control = append(control, seat.introduced...)
+	change := &CandidateMembershipChange{Mode: CandidateMembershipReaderAdmission, Participant: device, Join: &intent.approval, Commits: intent.commits}
+	snap, cov, _, err := candidateAuthorMembershipData(ctx, reader, old, change, cut, key, b)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := candidateSealGenericMembership(ctx, s, cut, control, snap, cov, signer, b)
+	if err != nil {
+		return nil, err
+	}
+	return &candidateScaleAdmissionPlan{Cut: plan.Cut, Bundles: plan.Bundles, Participant: device, Approval: member.Devices[0].Approval, Generation: cut.Keys.Generation, TreeReads: tree.reads, TreeIntroduced: len(tree.introduced), RosterChanged: roster.changedPages, SeatChanged: seat.changedPages}, nil
+}

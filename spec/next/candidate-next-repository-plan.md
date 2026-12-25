@@ -1008,3 +1008,38 @@ are separate. Initial authenticated inventory reads, tree work,
 transport/ownership, actual publication/retention and total
 membership admission are excluded. No live GHCR or product
 activation.
+
+### Integrated selected-path reader admission (large local fixture)
+
+The isolated author and independent authority verifier now compose the actual
+signed and authority-encrypted Join approval, bounded tree-path editor, edited
+roster and seat pages, canonical signed Anchor, Snapshot, Coverage and History.
+The authority does not receive the new reader's private identity. Separate
+fresh readbacks with the admitted identity and a continuing nonauthority
+identity check their own HPKE paths and exact same Snapshot projection.
+Wrong explicit slot, wrong join nonce, wrong recipient identity and missing
+retained-owner route are refused. The actual authority readback checks every
+introduced control object; unchanged signed sibling IDs and unchanged roster
+page ciphertext IDs/keys are compared, not all unrelated old subtrees read.
+
+On the synthetic dense 1,000→1,001 person/device fixture, with old roots
+preseeded in a local HTTP registry (not counted as new publications):
+one focused positive run author bootstrap 33 logical object reads, author
+28 (13 tree), 15 newly owned control objects; publication 21 HEAD, 21 POST,
+21 blob PUT, 3 manifest PUT. Independent readback bootstrap 33 object reads /
+5 manifest GET, authority 54 / 6, admitted reader 12 / 2 and continuing reader
+12 / 3. Total readback 16 manifest GET and 111 blob GET; independently verified
+one live version and one retained history entry. The random DeviceID can
+select a partially full vs full seat page, so exact changed-page count need
+not be identical across runs. This is a distinct workload from the current
+main's 32-request everyday lifecycle cap, and not a benchmark or proof of
+GHCR, S3, 1,000 people with multiple devices each, or production integration.
+
+The new direct-path Anchor owns introduced control objects only. Retained
+root owner hints here are explicitly supplied from the previous verified
+fixture and the actual selected bytes are checked independently; there is no
+persistent authenticated root-owner index, global search, provider retention
+guarantee, or assertion of unvisited subtree availability. Membership
+carry is confined to the in-memory verified monotonic reader-add context.
+Full publication durability, subsequent admission sequence and arbitrary
+production tree/page mutation remain separate work.
