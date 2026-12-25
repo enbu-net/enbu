@@ -61,7 +61,7 @@ RootProof, GrantProof and AnchorProof have private state. Zero values
 are rejected by proof consumers. They do not grant authority to use a
 Root/Grant/Anchor in the product. Additional verified state is still needed
 for recovery-progress transitions, observed fork halts, newest network
-Grant and owner-review state, cross-term Anchor handover/rollback and emergency roster commitment,
+Grant and owner-review state, general cross-term Anchor handover/rollback and emergency roster commitment,
 role/revocation and key-tree/roster authentication, and all authenticated
 Snapshot/Coverage/material checks. Only after these are checked can an app
 advance its durable pin transactionally. This slice has no such operation.
@@ -93,3 +93,17 @@ term's observed fork must not be interpreted as a halt of a newer term.
 No caller can use it to claim all versions have been discovered or that
 roster, revocation, or key-access evidence has been verified. These checks
 are for Root/Grant transitions, not everyday Anchor or material reads.
+
+## Narrow normal handover links
+
+`CheckNormalHandover` checks the new term's signed first Anchor against
+its exact Grant base in the pinned term. The previous link may reach an
+Anchor later than the base; each followed link is exact and the same-term
+greedy paths are checked independently. A stale base below the pin is
+review-required, and an independently verified distinct statement at
+that pin position reports a fork. All intervening Grant proofs count for
+unresolved recovery review, including a Grant with no Anchor. A base in
+another term and emergency membership are explicitly unsupported here.
+This is not a decision to accept the new term: observed activation,
+revocation, roster, keys, Snapshot, deletion plan and pin persistence are
+separate gates.
