@@ -136,6 +136,25 @@ func candidateCheckEditedTreeForTest(ctx context.Context, source *CandidateFixtu
 		if err := candidateCheckRemovedTreePathForTest(ctx, reader, s, t, root, plan, removed, in.Removed, b); err != nil {
 			return nil, err
 		}
+		nextScope, _, err := candidateDeriveScope(ctx, reader, t, in.Initial.Identity, b)
+		if err != nil {
+			return nil, err
+		}
+		defer nextScope.close()
+		pair := &candidateTreeSplitReaderForTest{old: source, current: reader, prior: s.trust.anchorRoot}
+		target := candidateTreeRemoval{slot: in.Slot, person: removed.leaf.Person, device: in.Removed.Device, leaf: removed.path[len(removed.path)-1].seal.Child}
+		introduced, err := candidateVerifyTreeRemoval(ctx, pair, s, nextScope, target, b)
+		if err != nil || len(introduced) != len(plan.introduced) {
+			if err != nil {
+				return nil, err
+			}
+			return nil, ErrReference
+		}
+		wrong := target
+		wrong.slot ^= 1
+		if _, err = candidateVerifyTreeRemoval(ctx, pair, s, nextScope, wrong, b); err == nil {
+			return nil, ErrCandidateMembershipTransition
+		}
 		result.RemovedPathKeysDenied = true
 	}
 	return result, nil
@@ -248,4 +267,16 @@ func candidateEditedTreeSeatsForTest(cut *nextwire.Anchor, seats []nextwire.Seat
 	}
 	cut.Keys.Seats = id
 	return append(out, raw), nil
+}
+
+type candidateTreeSplitReaderForTest struct {
+	old, current *CandidateFixtureReader
+	prior        CandidateFixtureLocator
+}
+
+func (r *candidateTreeSplitReaderForTest) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, maxBytes int) ([]byte, error) {
+	if *loc == r.prior {
+		return r.old.Get(ctx, loc, id, maxBytes)
+	}
+	return r.current.Get(ctx, loc, id, maxBytes)
 }

@@ -3,6 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"crypto/sha512"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -39,7 +40,7 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 	}
 	r := newPublishingRegistry()
 	pub, host := useFixturePublisher(t, r)
-	pb := publicationBudget(len(bundles)+3*len(steps), nextfixtureoci.ReuseUploadedBlobInOperation)
+	pb := publicationBudget(len(bundles)+3*(len(steps)+2), nextfixtureoci.ReuseUploadedBlobInOperation)
 	initialReceipt, err := pub.Publish(t.Context(), bundles, locs, pb)
 	if err != nil {
 		t.Fatal(err)
@@ -110,4 +111,22 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 	}
 	c := r.publicationCounts()
 	t.Logf("real authored single-owner genesis + 4MiB+17 blob + six actual admissions: both exact original ciphertext chunks referenced by all six Snapshots, each chunk uploaded once across initial publication+admissions; six independent recipient full plaintext reads %d bytes verified, %d covered chunk plaintext bytes (%d exact material-object wire bytes), %d objects/%d manifests separate material readback; earliest admitted reader final %d objects/%d manifests; new publication HEAD%d POST%d blobPUT%d manifestPUT%d first/last bytes %d/%d", 6*len(f.data), materialBytes, 6*wireBytes, materialReads, materialManifests, last.ContinuingMaterialReads, last.ContinuingMaterialManifests, c.heads-initialCounts.heads, c.posts-initialCounts.posts, c.blobPuts-initialCounts.blobPuts, c.manifestPuts-initialCounts.manifestPuts, state.published[0].UploadedBytes, state.published[5].UploadedBytes)
+	removal := &nexttrust.CandidateScaleRemovalRequestForTest{CompleteRekey: true, Device: steps[0].Approval.ExpectedDevice, Approval: state.approvals[0], RemovedMaterial: nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[0].Approval.ExpectedDevice, Identity: steps[0].Identity, Version: f.creation.Version}, ContinuingMaterial: nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[5].Approval.ExpectedDevice, Identity: steps[5].Identity, Version: f.creation.Version}}
+	bad := *removal
+	bad.Approval[0] ^= 1
+	preRemoval := len(state.published)
+	if result, err := nexttrust.CandidateRemoveAfterActualScaleForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, &bad, f.device.signer, state.publish, f.budget); result != nil || !errors.Is(err, artifact.ErrAuthority) || len(state.published) != preRemoval {
+		t.Fatal("stale approval accepted or wrote", result, err)
+	}
+	result, err := nexttrust.CandidateRemoveAfterActualScaleForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, removal, f.device.signer, state.publish, f.budget)
+	if err != nil || result == nil || result.Generation != 8 || result.Pending != 1 || !result.RemovedTreeDenied || result.RemovedPrevious.Digest != want || result.ContinuingCurrent.Digest != want {
+		t.Fatal(result, len(state.published), err)
+	}
+	t.Logf("actual removed earliest admitted reader: generation8, pending%d, prior material retained, old actual tree keys denied, continuing full material verified; author%d/%d manifests, independent authority%d/%d manifests, changed tree%d, new control%d", result.Pending, result.AuthorReads, result.AuthorManifests, result.VerifyReads, result.VerifyManifests, result.TreeIntroduced, result.ControlObjects)
+
+	if result.Rekey == nil || result.Rekey.Generation != 8 || result.Rekey.Sequence != 8 || result.Rekey.Remaining != 0 || result.Rekey.ControlObjects != 1 || !result.Rekey.OldChunkIDsAbsent || !result.Rekey.RemovedDenied || result.Rekey.Current.Digest != want {
+		t.Fatal(result.Rekey)
+	}
+	t.Logf("actual bounded rekey complete: sequence%d same generation%d, pending%d; new DEK/chunks, exact old chunk IDs absent, old DEK denial, outside reader denied, remaining actual recipient full digest; author%d/%d manifests verify%d/%d manifests new control objects%d", result.Rekey.Sequence, result.Rekey.Generation, result.Rekey.Remaining, result.Rekey.AuthorReads, result.Rekey.AuthorManifests, result.Rekey.VerifyReads, result.Rekey.VerifyManifests, result.Rekey.ControlObjects)
+
 }

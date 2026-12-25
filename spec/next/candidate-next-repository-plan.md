@@ -1141,3 +1141,49 @@ authority assertions or Snapshot metadata. Initial publication and Join
 uploads are intentionally separately counted; no GHCR/S3/provider
 retention or deletion guarantee. Actual removal and subsequent lazy
 rekey are a different protocol step, never inferred from reader addition.
+
+### Actual changed-path scale removal and selected follow-up rekey
+
+The actual single-owner genesis/blob/six-admission lifecycle now proceeds
+through a real authority approval of the earliest admitted reader's
+removal and a separate real selected material rekey. The removal author
+opens only the verified target role/path, edits changed roster/seat pages,
+rotates the exact affected key-tree path, and signs a new Anchor carrying
+the unchanged live material. Independent verification compares changed
+ancestor IDs/public keys/generation and exact retained sibling links;
+only a verified singleton old branch may be pruned. The dense 1,000-device
+and sparse-pruning tree-layer fixtures also run this independent check.
+A stale removal approval is refused before any local publication.
+
+Observed actual 7→6 current members, generation 7→8, sequence 7:
+only seven new owned control objects (two changed tree objects); author
+18 object reads / 7 manifest GET, authority verifier 31 / 7.
+The removed member's actual earlier scope key and selected full previous
+material still work (nothing already held is erased); its actual old
+leaf/internal/root secrets cannot open any newly introduced parent seal,
+and the signed current seat denies that identity. A continuing reader
+opens the current exact full material. The current authority reports one
+pending live blob DEK/chunk set, not completed re-encryption.
+
+The next same-generation Anchor (sequence 8, generation 8) performs
+bounded material rekey. The signed unchanged tree/roster/seat/path
+references are resolved through exact previous permanent root ownership;
+only the newly signed Anchor is newly owned in this control root. The
+actual selected full material has distinct new DEK and chunk IDs, the
+old DEK cannot open exact newly fetched/authenticated chunks, and all old
+chunk IDs are absent in the new Snapshot root. Pending becomes zero only
+after independent canonical readback, the removed private identity is
+still denied, and a different continuing actual recipient verifies
+identical full plaintext digest. Author 4 object reads / 1 manifest GET,
+authority verifier 16 / 5; repeated already-completed rekey authoring
+is refused. These are isolated synthetic local exact operation counts,
+not current production code, a proof of erasing old material, an
+external-provider lifecycle claim, or a durable restart receipt.
+
+The monotonic add-only membership inventory is deliberately *not* reused
+after removal. A subsequent membership mutation still requires a separately
+verified current inventory baseline; this slice does not claim arbitrary
+mixed removals/admissions, suspension/resume, multi-device person edits,
+or release activation. Local fixture publication bound accounts for the
+additional two planned three-root transitions, not a weakened protocol
+or old current-main scale gate.

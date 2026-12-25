@@ -111,6 +111,7 @@ type scaleSeriesPublication struct {
 	routeCount int
 	published  []nextfixtureoci.LocalFixtureRootReceipt
 	cuts       []nexttrust.CandidateFixtureCut
+	approvals  []nextwire.ApprovalID
 	finalDelta *nexttrust.CandidateDeltaFixtureReader
 }
 
@@ -139,6 +140,7 @@ func (s *scaleSeriesPublication) publish(p *nexttrust.CandidateScaleAdmissionPla
 	s.finalDelta, err = nexttrust.NewCandidateDeltaFixtureReader(base, s.routes, s.routeCount)
 	if err == nil {
 		s.cuts = append(s.cuts, p.Cut)
+		s.approvals = append(s.approvals, p.Approval)
 	}
 	return s.finalDelta, err
 }
