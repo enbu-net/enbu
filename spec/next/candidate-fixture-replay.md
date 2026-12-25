@@ -131,3 +131,9 @@ The [selected-material fixture](candidate-material-read-fixture.md)
 verifies actual bounded binary chunks only for a requested live version
 from its checked introducing/retained root, with full SHA-384 or a
 range-only observation and no routine chunk I/O.
+
+A separate [bounded cut sequence fixture](candidate-bounded-cut-sequence.md)
+extends the actual unchanged-key same-term comparison to 60 signed
+cuts through the local OCI reader, retaining only four exact Anchors
+and four receipts. This does not implement durable history retention,
+rekey or the old protocol's 60 membership-admission performance gate.

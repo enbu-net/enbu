@@ -143,7 +143,7 @@ func newFixtureOCIReader(t *testing.T, f *candidateBuilt, opt fixtureOCIOptions)
 	r, bindings := fixtureOCIRegistryFor(t, f, opt)
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
-	reader, err := nextfixtureoci.NewLocalReader(strings.TrimPrefix(srv.URL, "http://"), testControlRepo, testDataRepo, bindings, nexttrust.CandidateOCIBudget{MaxRoots: 16, MaxManifestBytes: 8 << 20, MaxObjectsPerRoot: 4096})
+	reader, err := nextfixtureoci.NewLocalReader(strings.TrimPrefix(srv.URL, "http://"), testControlRepo, testDataRepo, bindings, nexttrust.CandidateOCIBudget{MaxRoots: max(16, len(bindings)), MaxManifestBytes: 8 << 20, MaxObjectsPerRoot: 4096})
 	if err != nil {
 		t.Fatal(err)
 	}

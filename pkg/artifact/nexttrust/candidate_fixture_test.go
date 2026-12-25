@@ -24,6 +24,8 @@ var candidateBudget = nexttrust.CandidateFixtureBudget{MaxRecordBytes: limit, Ma
 type candidateOptions struct {
 	readOnly, wrongChangesKey, wrongSnapshotKey, wrongWrapAAD, wrongMembership, wrongPaths, cut, cutMissingCoverage, cutWrongCoverageKey, cutWrongSnapshot, cutChangedKeys bool
 	material, omitMaterialChunk, wrongMaterialKey, wrongMaterialSize, wrongMaterialDigest, wrongMaterialScope                                                              bool
+	sequenceCuts, sequenceRetention                                                                                                                                        int
+	sequenceBadSkip, sequenceBadHorizon, sequenceBadCoverage                                                                                                               bool
 }
 type candidateBuilt struct {
 	reader                      *nexttrust.CandidateFixtureReader
@@ -36,6 +38,7 @@ type candidateBuilt struct {
 	materialVersion             nextwire.VersionID
 	materialFull, materialRange artifact.Digest
 	materialSize                uint64
+	sequence                    *nexttrust.CandidateFixtureSequenceInput
 }
 
 func fixtureKey(t *testing.T, ikm, info []byte) []byte {
@@ -272,6 +275,9 @@ func buildCandidateFixture(t *testing.T, opt candidateOptions) candidateBuilt {
 	controlObjects = append(controlObjects, tree...)
 	controlObjects = append(controlObjects, seats...)
 	bundles := []nexttrust.CandidateFixtureBundle{{Role: nexttrust.CandidateFixtureRootRecord, Owner: rootRef, Objects: [][]byte{rootRaw}}, {Role: nexttrust.CandidateFixtureGrantRecord, Owner: grantRef, Objects: [][]byte{grantRaw, device.wire}}, {Role: nexttrust.CandidateFixtureAnchorControl, Owner: anchorRef, Objects: controlObjects}, {Role: nexttrust.CandidateFixtureSnapshotRoot, Owner: anchorRef, Objects: [][]byte{snapshotPack, historyPack}}, {Role: nexttrust.CandidateFixtureCoverageRoot, Owner: anchorRef, Objects: [][]byte{coveragePack}}}
+	if opt.sequenceCuts > 0 {
+		return fixtureSequenceScenario(t, &materialFixtureSetup{root: r, anchor: a, ref: anchorRef, bundles: bundles, device: device, pair: pair, key: scopeKey, options: opt})
+	}
 	if opt.material {
 		return fixtureMaterialScenario(t, &materialFixtureSetup{root: r, anchor: a, ref: anchorRef, bundles: bundles, device: device, pair: pair, key: scopeKey, options: opt})
 	}
