@@ -13,7 +13,8 @@ import (
 // CandidateFixtureReplayResult is only the result of the specified
 // isolated candidate-format fixture. No operation persists a pin,
 // mutates storage, imports an old edit or activates the product. Only
-// inline materials are supported (chunk objects remain unverified).
+// explicitly requested material reads verify bytes; routine replay only
+// authenticates the material descriptors.
 type CandidateFixtureReplayResult struct {
 	Live                 []nextwire.VersionID
 	Applied              []nextwire.StatementID
@@ -27,6 +28,7 @@ type CandidateFixtureReplayResult struct {
 	ReaderHPKEOpens      int
 	IndexedPathLoads     int
 	IndexedPathPageLoads int
+	MaterialReads        []CandidateFixtureMaterialObservation
 }
 
 type candidateAuthenticatedSnapshot struct {
@@ -47,59 +49,69 @@ type candidateAuthenticatedCommit struct {
 // initial control contexts with bounded direct tree paths, not general product
 // Root transition, path-index, revocation, storage or durable pin logic.
 func RunCandidateFixtureReplay(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
-	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) {
-		if source == nil || in == nil || in.PathMode > CandidateFixtureSparseIndexedPath {
-			return nil, artifact.ErrInvalid
-		}
-		reader, err := source.candidateOperation()
-		if err != nil {
-			return nil, err
-		}
-		if len(in.Commits) > b.Replay.MaxCommits {
-			return nil, nextwire.ErrPayloadBudget
-		}
-		trust, err := checkCandidateInitialTrust(ctx, reader, in, b)
-		if err != nil {
-			return nil, err
-		}
-		scope, err := candidateOpenScope(ctx, reader, trust, in.Identity, b)
-		if err != nil {
-			return nil, err
-		}
-		defer scope.close()
-		base, err := candidateSnapshot(ctx, reader, scope, trust.anchor, &in.Snapshot, b)
-		if err != nil {
-			return nil, err
-		}
-		records, err := candidateCommitRecords(ctx, reader, base.scope, in.Commits, b)
-		if err != nil {
-			return nil, err
-		}
+	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) { return runCandidateFixtureReplay(ctx, source, in, b) })
+}
 
-		core, err := replayEpochCore(base.scope.trust.anchor, base.candidates, records, b.Replay)
+func runCandidateFixtureReplay(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
+	if source == nil || in == nil || in.PathMode > CandidateFixtureSparseIndexedPath {
+		return nil, artifact.ErrInvalid
+	}
+	reader, err := source.candidateOperation()
+	if err != nil {
+		return nil, err
+	}
+	if len(in.Commits) > b.Replay.MaxCommits {
+		return nil, nextwire.ErrPayloadBudget
+	}
+	trust, err := checkCandidateInitialTrust(ctx, reader, in, b)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := candidateOpenScope(ctx, reader, trust, in.Identity, b)
+	if err != nil {
+		return nil, err
+	}
+	defer scope.close()
+	base, err := candidateSnapshot(ctx, reader, scope, trust.anchor, &in.Snapshot, b)
+	if err != nil {
+		return nil, err
+	}
+	records, err := candidateCommitRecords(ctx, reader, base.scope, in.Commits, b)
+	if err != nil {
+		return nil, err
+	}
+
+	core, err := replayEpochCore(base.scope.trust.anchor, base.candidates, records, b.Replay)
+	if err != nil {
+		return nil, err
+	}
+	digest, err := nextwire.SuppliedSnapshotDigest(core.live, trust.anchor.body.Scope, scope.key, b.Payload)
+	if err != nil {
+		return nil, err
+	}
+	out := candidateReplayResult(core, digest)
+	out.BootstrapRosterPages = scope.bootstrapPages
+	out.RoleRosterPages = scope.rolePages
+	out.RoleTreeObjects = scope.roleTreeObjects
+	out.ReaderHPKEOpens = scope.readerHPKEOpens
+	out.IndexedPathLoads = trust.pathIndexLoads
+	out.IndexedPathPageLoads = trust.pathPageLoads
+	var cut *AnchorProof
+	if in.Cut != nil {
+		cut, err = candidateCheckCut(ctx, reader, scope, core, in.Cut, b)
 		if err != nil {
 			return nil, err
 		}
-		digest, err := nextwire.SuppliedSnapshotDigest(core.live, trust.anchor.body.Scope, scope.key, b.Payload)
+		out.CheckedSuccessor = &cut.ref
+	}
+	if len(in.MaterialReads) > 0 {
+		material := candidateMaterialContext{reader: reader, input: in, base: base, core: core, records: records, cut: cut, budget: b.Material}
+		out.MaterialReads, err = material.read(ctx)
 		if err != nil {
 			return nil, err
 		}
-		out := candidateReplayResult(core, digest)
-		out.BootstrapRosterPages = scope.bootstrapPages
-		out.RoleRosterPages = scope.rolePages
-		out.RoleTreeObjects = scope.roleTreeObjects
-		out.ReaderHPKEOpens = scope.readerHPKEOpens
-		out.IndexedPathLoads = trust.pathIndexLoads
-		out.IndexedPathPageLoads = trust.pathPageLoads
-		if in.Cut != nil {
-			cut, err := candidateCheckCut(ctx, reader, scope, core, in.Cut, b)
-			if err != nil {
-				return nil, err
-			}
-			out.CheckedSuccessor = &cut.ref
-		}
-		return out, nil
-	})
+	}
+	return out, nil
 }
 
 func candidateSnapshot(ctx context.Context, reader candidateObjectReader, s *candidateAuthenticatedScope, a *AnchorProof, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedSnapshot, error) {
@@ -119,12 +131,7 @@ func candidateSnapshot(ctx context.Context, reader candidateObjectReader, s *can
 	if err != nil {
 		return nil, err
 	}
-	for i := range candidates {
-		c := &candidates[i]
-		if c.Value != nil && c.Value.Material.Blob != nil || c.Previous != nil && c.Previous.Value.Material.Blob != nil {
-			return nil, ErrHandoverUnsupported
-		}
-	}
+
 	digest, err := nextwire.SuppliedSnapshotDigest(candidates, a.body.Scope, s.key, b.Payload)
 	if err != nil {
 		return nil, err
@@ -177,11 +184,7 @@ func candidateCommit(ctx context.Context, reader candidateObjectReader, s *candi
 	if ch.ObservedAnchor != a.ref {
 		return nil, ErrReference
 	}
-	for _, edit := range ch.Edits {
-		if edit.Value != nil && edit.Value.Material.Blob != nil {
-			return nil, ErrHandoverUnsupported
-		}
-	}
+
 	if ch.Origin != nil {
 		return nil, ErrHandoverUnsupported
 	} // this narrow initial fixture only direct writes

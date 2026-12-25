@@ -46,7 +46,8 @@ The actual checks are ordered:
 4. Fetch, authenticate and decode the exact Snapshot and its signed
    HMAC, and each actual signed Commit and encrypted Changes payload.
    The candidate only accepts direct ordinary current-Anchor writes
-   with inline values (no external chunk material or old imports).
+   with authenticated inline/blob material descriptors (no old imports).
+   Routine replay never fetches binary chunk material.
 5. Replay whole commits through the same private dependency worklist
    as supplied-only observations. A separate private record is built
    only from authenticated inputs; no Supplied evidence is converted.
@@ -81,7 +82,7 @@ Fixed nonces in synthetic tests are not an encryption strategy.
 
 Not implemented here: normative path-index format and tree refresh verification, recovery
 or Root/Grant transition activation, current network/fork discovery, durable
-pin or general new Anchor validation, multi-cut coverage/history and pruning, blob/chunk
+pin or general new Anchor validation, multi-cut coverage/history and pruning, production blob/chunk
 retrieval, general writer APIs, normative OCI/S3 placement and lifecycle, and
 production AEAD/HPKE interoperability. These are release blockers, not
 covered by the candidate's test result. No production entry point uses
@@ -125,3 +126,8 @@ The independent [local OCI fixture reader](candidate-oci-read-fixture.md)
 reads the same synthetic roots by explicit immutable manifests, verifies
 OCI descriptor SHA-256/size and protocol SHA-384 separately, and measures
 read-only operation counts. It is not a production OCI/S3 contract.
+
+The [selected-material fixture](candidate-material-read-fixture.md)
+verifies actual bounded binary chunks only for a requested live version
+from its checked introducing/retained root, with full SHA-384 or a
+range-only observation and no routine chunk I/O.

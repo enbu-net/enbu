@@ -21,15 +21,21 @@ import (
 
 var candidateBudget = nexttrust.CandidateFixtureBudget{MaxRecordBytes: limit, MaxPackBytes: limit, MaxTreeDepth: 32, Payload: replayPayloadBudget, Replay: replayWorkBudget}
 
-type candidateOptions struct{ readOnly, wrongChangesKey, wrongSnapshotKey, wrongWrapAAD, wrongMembership, wrongPaths, cut, cutMissingCoverage, cutWrongCoverageKey, cutWrongSnapshot, cutChangedKeys bool }
+type candidateOptions struct {
+	readOnly, wrongChangesKey, wrongSnapshotKey, wrongWrapAAD, wrongMembership, wrongPaths, cut, cutMissingCoverage, cutWrongCoverageKey, cutWrongSnapshot, cutChangedKeys bool
+	material, omitMaterialChunk, wrongMaterialKey, wrongMaterialSize, wrongMaterialDigest, wrongMaterialScope                                                              bool
+}
 type candidateBuilt struct {
-	reader   *nexttrust.CandidateFixtureReader
-	bundles  []nexttrust.CandidateFixtureBundle
-	locators []nexttrust.CandidateFixtureLocator
-	in       nexttrust.CandidateFixtureInput
-	expected []nextwire.SnapshotCandidate
-	digest   nextwire.SnapshotDigest
-	pending  nextwire.StatementID
+	reader                      *nexttrust.CandidateFixtureReader
+	bundles                     []nexttrust.CandidateFixtureBundle
+	locators                    []nexttrust.CandidateFixtureLocator
+	in                          nexttrust.CandidateFixtureInput
+	expected                    []nextwire.SnapshotCandidate
+	digest                      nextwire.SnapshotDigest
+	pending                     nextwire.StatementID
+	materialVersion             nextwire.VersionID
+	materialFull, materialRange artifact.Digest
+	materialSize                uint64
 }
 
 func fixtureKey(t *testing.T, ikm, info []byte) []byte {
@@ -266,6 +272,9 @@ func buildCandidateFixture(t *testing.T, opt candidateOptions) candidateBuilt {
 	controlObjects = append(controlObjects, tree...)
 	controlObjects = append(controlObjects, seats...)
 	bundles := []nexttrust.CandidateFixtureBundle{{Role: nexttrust.CandidateFixtureRootRecord, Owner: rootRef, Objects: [][]byte{rootRaw}}, {Role: nexttrust.CandidateFixtureGrantRecord, Owner: grantRef, Objects: [][]byte{grantRaw, device.wire}}, {Role: nexttrust.CandidateFixtureAnchorControl, Owner: anchorRef, Objects: controlObjects}, {Role: nexttrust.CandidateFixtureSnapshotRoot, Owner: anchorRef, Objects: [][]byte{snapshotPack, historyPack}}, {Role: nexttrust.CandidateFixtureCoverageRoot, Owner: anchorRef, Objects: [][]byte{coveragePack}}}
+	if opt.material {
+		return fixtureMaterialScenario(t, &materialFixtureSetup{root: r, anchor: a, ref: anchorRef, bundles: bundles, device: device, pair: pair, key: scopeKey, options: opt})
+	}
 	ca := nextwire.Creation{Anchor: anchorRef, Nonce: artifact.ID{1}}
 	cb := nextwire.Creation{Anchor: anchorRef, Nonce: artifact.ID{2}}
 	aid, bid := nextwire.CreatedArtifactID(ca), nextwire.CreatedArtifactID(cb)

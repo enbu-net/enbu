@@ -20,6 +20,7 @@ type CandidateFixtureInput struct {
 	Identity                      *agefile.HybridIdentity
 	Cut                           *CandidateFixtureCut
 	PathMode                      CandidateFixturePathMode
+	MaterialReads                 []CandidateFixtureMaterialRequest
 }
 
 type CandidateFixtureBudget struct {
@@ -27,6 +28,7 @@ type CandidateFixtureBudget struct {
 	MaxTreeDepth                 uint64
 	Payload                      nextwire.PayloadBudget
 	Replay                       ReplayBudget
+	Material                     CandidateFixtureMaterialBudget
 }
 
 type candidateInitialTrust struct {
