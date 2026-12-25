@@ -107,3 +107,15 @@ another term and emergency membership are explicitly unsupported here.
 This is not a decision to accept the new term: observed activation,
 revocation, roster, keys, Snapshot, deletion plan and pin persistence are
 separate gates.
+
+## Emergency supplied-plaintext commitment
+
+`CheckEmergencyMembership` binds the validated supplied plaintext roster
+commitment to the emergency Grant of an exact checked first Anchor, with
+an optional prior Anchor in the same scope/workspace and strictly older
+Grant succession. It rejects different commitments, non-emergency or
+non-first Anchors, and wrong prior scope/term/link. Recovery-only review
+remains unresolved, including an earlier Grant on the supplied path.
+This is not proof that the supplied pages were decrypted/authenticated
+from the Anchor's complete roster index; those checks and actual
+revocation/key access/activation/durable pin rules remain separate.
