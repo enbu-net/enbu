@@ -16,6 +16,10 @@ type candidateTreeAuthorChild struct {
 	id   nextwire.ObjectID
 	pub  hpke.PublicKey
 }
+
+// Exactly one of add/remove means insert/delete a person. Both mean
+// replace an exact existing person leaf at its stable slot with a fresh
+// seed and device wraps; never an insertion or capacity growth.
 type candidateTreePathEdit struct {
 	slot     uint64
 	add      *candidateTreeAuthorChild
@@ -53,7 +57,7 @@ type candidateTreePathEditor struct {
 // authorization, seat/roster changes and retained-root ownership. This
 // does not write, publish, mutate pins or prepare a complete Anchor.
 func candidateEditAuthenticatedTree(ctx context.Context, reader candidateObjectReader, s *candidateAuthenticatedScope, edit *candidateTreePathEdit, b CandidateFixtureBudget) (*candidateTreePathPlan, error) {
-	if s == nil || edit == nil || s.root == nil || s.trust.device != s.trust.grant.body.Authority || (edit.add == nil) == (edit.remove == (nextwire.ObjectID{})) {
+	if s == nil || edit == nil || s.root == nil || s.trust.device != s.trust.grant.body.Authority || (edit.add == nil && edit.remove == (nextwire.ObjectID{})) {
 		return nil, artifact.ErrInvalid
 	}
 	if s.root.Generation == ^uint64(0) {
@@ -72,7 +76,7 @@ func candidateEditAuthenticatedTree(ctx context.Context, reader candidateObjectR
 			return nil, err
 		}
 	}
-	if targetDepth > s.root.Level && edit.add == nil {
+	if targetDepth > s.root.Level && (edit.add == nil || edit.remove != (nextwire.ObjectID{})) {
 		return nil, ErrReference
 	}
 	p := &candidateTreePathPlan{depth: depth}
@@ -204,7 +208,7 @@ func (e *candidateTreePathEditor) seals(children []candidateTreeAuthorChild, lev
 }
 
 func candidateCheckEditedLeaf(t *candidateInitialTrust, edit *candidateTreePathEdit, b CandidateFixtureBudget) error {
-	if len(edit.leafWire) == 0 || edit.add.pub == nil {
+	if len(edit.leafWire) == 0 || edit.add.pub == nil || edit.add.slot != edit.slot&3 {
 		return artifact.ErrInvalid
 	}
 	p, id, err := nextwire.DecodePack(edit.leafWire, b.MaxPackBytes)

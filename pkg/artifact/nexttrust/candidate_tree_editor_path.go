@@ -42,7 +42,7 @@ func (e *candidateTreePathEditor) editChildren(ctx context.Context, parent *cand
 		children = append(children, *child)
 	}
 	if !found {
-		if e.edit.add == nil {
+		if e.edit.add == nil || e.edit.remove != (nextwire.ObjectID{}) {
 			return nil, ErrReference
 		}
 		index, err := candidateTreeChildIndex(parent.Index, target)
@@ -70,17 +70,9 @@ func (e *candidateTreePathEditor) editTarget(ctx context.Context, parent *candid
 		return nil, err
 	}
 	if level == 0 {
-		if e.edit.add != nil || seal.Child != e.edit.remove || index != e.edit.slot {
-			return nil, ErrCandidateMembershipTransition
-		}
-		// Verify the removed exact leaf's public shape and rooted bytes;
-		// its member identity is never needed to author the change.
-		e.plan.reads++
-		if _, err = candidateReadLeafObject(ctx, e.reader, e.trust, seal.Child, index, e.budget); err != nil {
-			return nil, err
-		}
-		return nil, errCandidateTreePruned
+		return e.editLeafTarget(ctx, seal, index)
 	}
+
 	e.plan.reads++
 	node, err := candidateReadNode(ctx, e.reader, e.trust, seal.Child, level, index, parent.Generation, e.budget)
 	if err != nil {
@@ -202,4 +194,24 @@ func candidateTreeEditedRoot(plan *candidateTreePathPlan, workspace nextwire.Wor
 		return nil, ErrLink
 	}
 	return &root, nil
+}
+
+func (e *candidateTreePathEditor) editLeafTarget(ctx context.Context, seal *candidateChildSeal, index uint64) (*candidateTreeAuthorChild, error) {
+	if e.edit.remove == (nextwire.ObjectID{}) || seal.Child != e.edit.remove || index != e.edit.slot {
+		return nil, ErrCandidateMembershipTransition
+	}
+	// Verify the removed/replaced exact leaf's rooted bytes; the
+	// existing person's private identity is not needed by the author.
+	e.plan.reads++
+	old, err := candidateReadLeafObject(ctx, e.reader, e.trust, seal.Child, index, e.budget)
+	if err != nil {
+		return nil, err
+	}
+	if e.edit.add == nil {
+		return nil, errCandidateTreePruned
+	}
+	if err = candidateCheckReplacementLeaf(e.edit, old, e.budget); err != nil {
+		return nil, err
+	}
+	return e.edit.add, nil
 }

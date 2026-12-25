@@ -159,7 +159,7 @@ func candidateCheckEditedTreeForTest(ctx context.Context, source *CandidateFixtu
 	}
 	return result, nil
 }
-func candidateBuildEditedTreeReadback(ctx context.Context, source *CandidateFixtureReader, s *candidateAuthenticatedScope, plan *candidateTreePathPlan, seats []nextwire.Seat, signer signing.Signer, b CandidateFixtureBudget) (*CandidateFixtureReader, *candidateInitialTrust, *candidateRootTree, error) {
+func candidateBuildEditedTreeReadback(ctx context.Context, source *CandidateFixtureReader, s *candidateAuthenticatedScope, plan *candidateTreePathPlan, seats []nextwire.Seat, signer signing.Signer, b CandidateFixtureBudget, history ...[]nextwire.RecordRef) (*CandidateFixtureReader, *candidateInitialTrust, *candidateRootTree, error) {
 	old := s.trust
 	prev := old.anchor
 	cut := *prev.body
@@ -169,6 +169,9 @@ func candidateBuildEditedTreeReadback(ctx context.Context, source *CandidateFixt
 	cut.Keys.Generation++
 	cut.Keys.Tree = plan.root
 	cut.Keys.Skips = []nextwire.RecordRef{prev.ref}
+	if len(history) == 1 {
+		cut.Keys.Skips = candidateExpectedSkips(history[0], cut.Seq)
+	}
 	// This tree-only test supplies exact synthetic seats. Roster and
 	// other packs are not new membership proof and are not read here.
 	seatObjects, err := candidateEditedTreeSeatsForTest(&cut, seats, b)

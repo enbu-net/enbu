@@ -1314,3 +1314,41 @@ recovery. These are actual local restart/partial-publication tests,
 not a power-loss durability guarantee, provider behavior, automatic
 cold approval reconstruction, cross-term service, scale removal/rekey
 outbox implementation, or current CLI/GUI activation.
+
+### Multi-device person leaf path replacement (isolated tree layer)
+
+A person may have several distinct device identities at the same
+stable leaf slot. A device addition/removal within that person is not
+a person insertion/deletion, and must refresh the person seed and
+ancestor path. The isolated editor now supports replacing an exact old
+leaf ID at its same signed person/slot (not growing tree capacity),
+authors one fresh seed wrapped separately to each supplied exact
+device card, creates fresh ancestors and retains unrelated exact
+sibling links. It refuses wrong child slots, duplicate devices and
+wrong expected wrap sets. The independent verifier compares exact
+old/new path and old/new device-wrap sets, same person and leaf slot,
+fresh public keys and retained siblings. It does not infer actual
+recipient possession from signature assertions.
+
+Actual local signed tree/seat-layer fixture with five synthetic
+people, depth two: add a second device to the same person at slot4,
+then a third, then remove the original leaving two distinct devices
+for that person. Each step author reads three selected old objects
+and introduces three new objects (leaf, parent, root): 6/7/6 actual
+current recipient identities independently open their paths (12/14/12
+actual HPKE opens). Added second/third identities cannot use prior
+seat/wrap or decrypt previous person seeds; removed original
+identity cannot decrypt either new leaf wrap and its actual old
+leaf/internal/root keys fail every newly introduced parent seal.
+Unrelated current recipients still open the new root. The existing
+dense/pruning tree checks continue to exercise person insert/delete.
+
+The new card and exact synthetic seats in this isolated fixture are
+not an actual Join authorization, updated signed complete roster,
+authority policy, whole membership acceptance, or 1,000 people ×
+three actual devices measurement. Existing scale service still
+supports actual single-device-person admission and its defined
+removal/rekey proof separately. Full same-person device authorization,
+approval continuity and roster/seat/pin/service transitions need
+their own reviewed composition, not a silent substitution of the
+person-admission API.
