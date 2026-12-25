@@ -25,6 +25,8 @@ type CandidateFixtureReplayResult struct {
 	RoleRosterPages      int // selected-page actual reads, one per distinct role
 	RoleTreeObjects      int
 	ReaderHPKEOpens      int
+	IndexedPathLoads     int
+	IndexedPathPageLoads int
 }
 
 type candidateAuthenticatedSnapshot struct {
@@ -46,7 +48,7 @@ type candidateAuthenticatedCommit struct {
 // Root transition, path-index, revocation, storage or durable pin logic.
 func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
 	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) {
-		if reader == nil || in == nil {
+		if reader == nil || in == nil || in.PathMode > CandidateFixtureSparseIndexedPath {
 			return nil, artifact.ErrInvalid
 		}
 		if len(in.Commits) > b.Replay.MaxCommits {
@@ -83,6 +85,8 @@ func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureRead
 		out.RoleRosterPages = scope.rolePages
 		out.RoleTreeObjects = scope.roleTreeObjects
 		out.ReaderHPKEOpens = scope.readerHPKEOpens
+		out.IndexedPathLoads = trust.pathIndexLoads
+		out.IndexedPathPageLoads = trust.pathPageLoads
 		if in.Cut != nil {
 			cut, err := candidateCheckCut(ctx, reader, scope, core, in.Cut, b)
 			if err != nil {

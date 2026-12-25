@@ -19,6 +19,7 @@ type CandidateFixtureInput struct {
 	Device                        nextwire.DeviceID
 	Identity                      *agefile.HybridIdentity
 	Cut                           *CandidateFixtureCut
+	PathMode                      CandidateFixturePathMode
 }
 
 type CandidateFixtureBudget struct {
@@ -29,12 +30,15 @@ type CandidateFixtureBudget struct {
 }
 
 type candidateInitialTrust struct {
-	grant      *GrantProof
-	anchor     *AnchorProof
-	device     nextwire.DeviceID
-	card       *nextwire.DeviceCard
-	cardWire   []byte
-	anchorRoot CandidateFixtureLocator
+	grant                         *GrantProof
+	anchor                        *AnchorProof
+	device                        nextwire.DeviceID
+	card                          *nextwire.DeviceCard
+	cardWire                      []byte
+	anchorRoot                    CandidateFixtureLocator
+	pathMode                      CandidateFixturePathMode
+	pathIndex                     *candidateSparsePathIndex
+	pathIndexLoads, pathPageLoads int
 }
 
 func candidateOwner(loc *CandidateFixtureLocator, owner nextwire.RecordRef, role CandidateFixtureRole) error {
@@ -111,7 +115,7 @@ func checkCandidateInitialTrust(ctx context.Context, reader *CandidateFixtureRea
 	if anchor.body.Seq != 0 || anchor.body.Keys.Root != root.ref || len(anchor.body.Keys.Recovery) != 0 {
 		return nil, ErrHandoverUnsupported
 	}
-	trust := &candidateInitialTrust{grant: grant, anchor: anchor, device: in.Device, card: card, cardWire: cardWire, anchorRoot: in.Anchor}
+	trust := &candidateInitialTrust{grant: grant, anchor: anchor, device: in.Device, card: card, cardWire: cardWire, anchorRoot: in.Anchor, pathMode: in.PathMode}
 	if err := candidateCheckIdentity(ctx, reader, trust, in.Identity, b); err != nil {
 		return nil, err
 	}

@@ -71,11 +71,15 @@ func fixtureDevice(t *testing.T) (testDevice, *age.KeyPair) {
 }
 func fixtureDeviceSeed(t *testing.T, marker byte) (testDevice, *age.KeyPair) {
 	t.Helper()
+	return fixtureDeviceBytes(t, bytes.Repeat([]byte{marker}, signing.SoftwareSeedSize))
+}
+func fixtureDeviceBytes(t *testing.T, seed []byte) (testDevice, *age.KeyPair) {
+	t.Helper()
 	pair, err := age.GenerateKeyPair()
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := signing.NewSoftwareSigner(bytes.Repeat([]byte{marker}, signing.SoftwareSeedSize))
+	signer, err := signing.NewSoftwareSigner(seed)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,10 @@ The actual checks are ordered:
 2. Read the signed Anchor's exact seat index and page, one selected active device,
    and root/leaf packs, including the exact empty path index at depth one.
    Deeper trees follow exact signed parent references down the selected
-   path without requiring the still-unverified index acceleration.
+   path. Explicit direct mode does not use an index; the isolated sparse
+   index proposal (not CDDL) prefetches selected interior nodes, then
+   matches every node ID/coordinate/generation to actual parent seals.
+   Missing/wrong hints reject without fallback.
    For the bounded direct selected path, age unwrap to the person
    seed; derive the X-Wing key pair and compare the committed public
    key; open the HPKE root secret with the specified context. Derive
@@ -76,7 +79,7 @@ signed/encrypted but unmatched Snapshot, a new generation, and an
 incorrect encrypted Coverage key.
 Fixed nonces in synthetic tests are not an encryption strategy.
 
-Not implemented here: path-index acceleration and tree refresh verification, recovery
+Not implemented here: normative path-index format and tree refresh verification, recovery
 or Root/Grant transition activation, current network/fork discovery, durable
 pin or general new Anchor validation, multi-cut coverage/history and pruning, blob/chunk
 retrieval, general writer APIs, OCI/S3 placement and lifecycle, and
@@ -91,3 +94,29 @@ common root). It exercises the 1024-leaf address space at depth five with
 three actual persons, not a 1,000-person scale test. Wrong node public key,
 node index/level, missing referenced node, duplicate slot and local depth
 budget fail closed. No tree-wide search or latency claim.
+
+## Actual indexed candidate size fixture
+
+The separate [sparse page-ordinal proposal](path-index-sparse-proposal.md)
+is used only if the fixture caller explicitly chooses indexed mode. It
+reads one exact signed path index and one selected path page per role;
+selected interior nodes are fetched by the index before parent linkage
+validation, and the leaf is fetched only by the final checked seal.
+Direct vs indexed replay has identical digest at depths 2, 3 and 5.
+Wrong existing same-coordinate node, omitted selected hint, missing
+sparse ordinal, duplicate ordinal and wrong root row all reject, even
+when explicit direct traversal of the same synthetic graph succeeds.
+
+The complete 1,000-device (one distinct device per person) fixture
+constructs all 1,000 actual age wraps, individual signing credentials,
+shared five-level tree, 16 roster pages and 16 seat pages (64 entries
+per page), and 16 indexed subtree pages. Reader and writer are on
+different subtrees (reader leaf 999, writer leaf 2). Measured operation
+counts are 16 emergency bootstrap roster pages, two ordinary role pages,
+one index and two selected subtree pages, 10 selected role tree objects
+(excluding the common root), five actual reader HPKE opens, and two
+authorized writer commits applied. A smaller full 128-person fixture
+uses deliberately one-person pages to stress the difference between
+bootstrap enumeration and ordinary role selection. This tests synthetic
+local objects and key operations; not an OCI/S3 latency measurement,
+1,000 people with three devices each, or a production scale claim.

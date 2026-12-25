@@ -1,13 +1,9 @@
 package nexttrust
 
 import (
-	"bytes"
 	"context"
-	"crypto/hpke"
 	"encoding/binary"
 
-	agefile "filippo.io/age"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
@@ -127,7 +123,11 @@ func candidateReadTree(ctx context.Context, reader *CandidateFixtureReader, t *c
 	if err := candidateSealShape(root.Seals); err != nil {
 		return nil, err
 	}
-	if root.Level == 1 {
+	if t.pathMode == CandidateFixtureSparseIndexedPath {
+		if err := candidateLoadIndex(ctx, reader, t, root.Level, b); err != nil {
+			return nil, err
+		}
+	} else if root.Level == 1 {
 		if err := candidateCheckEmptyPaths(ctx, reader, t, b); err != nil {
 			return nil, err
 		}
@@ -188,6 +188,13 @@ func candidateFindLeaf(ctx context.Context, reader *CandidateFixtureReader, t *c
 	if root.Level < 32 && i>>(2*root.Level) != 0 {
 		return nil, ErrLink
 	}
+	var hints []candidatePathHint
+	if t.pathMode == CandidateFixtureSparseIndexedPath {
+		hints, err = candidatePrefetchHints(ctx, reader, t, root, i, b)
+		if err != nil {
+			return nil, err
+		}
+	}
 	parent := candidateTreeNode{Generation: root.Generation, Level: root.Level, Index: 0, Seals: root.Seals}
 	path := make([]candidateTreeStep, 0, root.Level)
 	for parent.Level > 0 {
@@ -201,11 +208,19 @@ func candidateFindLeaf(ctx context.Context, reader *CandidateFixtureReader, t *c
 		if level == 0 {
 			return candidateReadLeaf(ctx, reader, t, path, i, device, b)
 		}
-		node, err := candidateReadNode(ctx, reader, t, seal.Child, level, i>>(2*level), parent.Generation, b)
-		if err != nil {
-			return nil, err
+		if hints != nil {
+			hint := &hints[len(path)-1]
+			if hint.id != seal.Child || hint.node.Generation > parent.Generation {
+				return nil, ErrReference
+			}
+			parent = *hint.node
+		} else {
+			node, err := candidateReadNode(ctx, reader, t, seal.Child, level, i>>(2*level), parent.Generation, b)
+			if err != nil {
+				return nil, err
+			}
+			parent = *node
 		}
-		parent = *node
 	}
 	return nil, ErrReference
 }
@@ -256,52 +271,4 @@ func candidateReadLeaf(ctx context.Context, reader *CandidateFixtureReader, t *c
 		return nil, artifact.ErrAuthority
 	}
 	return &candidateLocatedLeaf{leaf: &leaf, path: path, wrap: wrap}, nil
-}
-func candidateOpenRootSecret(t *candidateInitialTrust, found *candidateLocatedLeaf, identity *agefile.HybridIdentity) ([]byte, int, error) {
-	secret, err := age.Decrypt(found.wrap, identity)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { clear(secret) }()
-	pub := found.leaf.Public
-	opens := 0
-	for i := len(found.path) - 1; i >= 0; i-- {
-		step := &found.path[i]
-		parent, err := candidateOpenParent(t, step, secret, pub)
-		if err != nil {
-			return nil, opens, err
-		}
-		clear(secret)
-		secret = parent
-		pub = step.public
-		opens++
-	}
-	return bytes.Clone(secret), opens, nil
-}
-func candidateOpenParent(t *candidateInitialTrust, step *candidateTreeStep, secret, pub []byte) ([]byte, error) {
-	if len(secret) != 32 {
-		return nil, artifact.ErrInvalid
-	}
-	priv, err := hpke.MLKEM768X25519().DeriveKeyPair(secret)
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(priv.PublicKey().Bytes(), pub) {
-		return nil, artifact.ErrAuthority
-	}
-	a := t.anchor
-	info := candidateHPKEInfo(a.body.Workspace, a.body.Scope, step.generation, step.level, step.index, step.seal.Slot)
-	recipient, err := hpke.NewRecipient(step.seal.Enc, priv, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
-	if err != nil {
-		return nil, err
-	}
-	parent, err := recipient.Open(nil, step.seal.CT)
-	if err != nil {
-		return nil, err
-	}
-	if len(parent) != 32 {
-		clear(parent)
-		return nil, artifact.ErrInvalid
-	}
-	return parent, nil
 }

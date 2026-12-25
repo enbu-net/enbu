@@ -38,6 +38,7 @@ func deepFixtureTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 	authority := members[0].device.id
 	objects := [][]byte{}
 	seals := []any{}
+	refs := make(map[fixtureNodePosition]nextwire.ObjectID)
 	for i := range members {
 		m := &members[i]
 		seed := bytes.Repeat([]byte{byte(80 + i)}, 32)
@@ -77,6 +78,15 @@ func deepFixtureTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 			if i != 1 || level != 1 || !opt.omitTreeNode {
 				objects = append(objects, node)
 			}
+			refID := id
+			if i == 1 && level == 1 && opt.wrongHint {
+				alternate, alternateID := fixturePack(t, r, scope, nextwire.TreeNode, fixtureEncode(t, []any{uint64(0), bodyLevel, bodyIndex, pub, []any{seal}, authority}))
+				objects = append(objects, alternate)
+				refID = alternateID
+			}
+			if i != 1 || level != 1 || !opt.missingHint {
+				refs[fixtureNodePosition{opt.depth - level, index}] = refID
+			}
 			childID = id
 			childKey = parentKey
 		}
@@ -89,9 +99,11 @@ func deepFixtureTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 	// Reverse sibling order proves selecting by slot, never by array offset.
 	seals[0], seals[len(seals)-1] = seals[len(seals)-1], seals[0]
 	root, id := fixturePack(t, r, scope, nextwire.TreeRoot, fixtureEncode(t, []any{uint64(1), opt.depth, seals, authority}))
-	// The direct traversal fixture deliberately does not depend on path
-	// index acceleration yet. Keep that signed reference opaque until its
-	// separate exact-path-index verifier is added.
+	if opt.indexed {
+		pathObjects, pathID := fixtureSparsePaths(t, r, scope, members, id, refs, opt)
+		return append(append(objects, root), pathObjects...), id, pathID
+	}
+	// The direct traversal is an explicitly separate mode.
 	path, pathID := fixturePack(t, r, scope, nextwire.PathIndex, fixtureEncode(t, []any{[]any{}, []any{}}))
 	return append(objects, root, path), id, pathID
 }
