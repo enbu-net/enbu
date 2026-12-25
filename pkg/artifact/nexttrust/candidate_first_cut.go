@@ -34,9 +34,10 @@ type CandidateFirstCutObservation struct {
 	Material                     CandidateFixtureMaterialObservation
 }
 type candidateFirstCutBase struct {
-	scope  *candidateAuthenticatedScope
-	record *replayRecord
-	core   *replayCoreResult
+	scope    *candidateAuthenticatedScope
+	snapshot *candidateAuthenticatedSnapshot
+	record   *replayRecord
+	core     *replayCoreResult
 }
 
 // PrepareCandidateFirstCut produces a signed same-term first cut only
@@ -121,5 +122,5 @@ func candidateOpenFirstCutBase(ctx context.Context, reader candidateObjectReader
 		return nil, ErrCandidateCoverageMismatch
 	}
 	keep = true
-	return &candidateFirstCutBase{scope: s, record: record, core: core}, nil
+	return &candidateFirstCutBase{scope: s, snapshot: snap, record: record, core: core}, nil
 }

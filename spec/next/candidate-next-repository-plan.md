@@ -608,3 +608,56 @@ model supplies the equivalent. Nor does this establish distributed
 newest-head discovery, remote atomic visibility, provider retention,
 arbitrary multi-artifact or membership/term transitions, production
 GUI/CLI integration or a live GHCR operation.
+
+### Actual explicit new-reader admission and rekey author
+
+The candidate now makes and checks a real CDDL-shaped signed new-device
+join request: exact verified invite Root/Grant/Authority public card,
+actual participant signing possession, self-declared display name
+encrypted to the authority recipient, random comparison nonce and
+null pause. The authority must explicitly name the exact request
+locator/ref, expected device and compared nonce, and final approved
+name. Different scope/device/nonce, wrong signer, same signing key as
+the authority or reused authority encryption recipient are refused.
+The decrypted self-declared name is display only, not trusted identity
+or automatic approval. Suspended-device resume, adding a device to an
+existing person, multi-scope UI and live join discovery are not yet
+implemented. The local fixture has a distinct data-repository join
+root; no real provider tag/Inbox publication is activated.
+
+The narrow actual authority author starts from the independently
+verified single-owner genesis/Grant/roster and one actual direct
+creation. It grants the new person read only, draws a new random
+person/approval and leaf seed, rotates the root secret/scope key to
+generation 2 and changed roster page key, with separate actual HPKE
+seals to old and new leaf public keys. It keeps the continuing
+person/card/leaf key and ciphertext, uses canonical sorted roster and
+seat pages, and re-encrypts the full exact replay Snapshot and Coverage
+under the new scope key while retaining the actual material DEK/chunks
+byte-for-byte. The encrypted history index is under the new key; its
+one accepted-edit page is under the old audience key. Both continuing
+and new-reader paths and the new reader's selected full material are
+independently verified; the old audience page cannot be decrypted with
+the new reader's key. A valid reader signing key remains insufficient
+for write permission. Existing read/create/change authoring for new
+key generations, writer-only promotion, removals, multi-page writer,
+threshold/handover and generalized membership persistence are separate.
+
+The changed roster page's first fence may legitimately move when a
+random new person sorts before the old first. The verifier requires
+unchanged page fences remain exact, verifies both actual changed
+page bounds, and if a non-first page fence moves also verifies the
+actual preceding unchanged page against the new index. Actual tests
+cover random IDs in both sort positions, negative boundary checks
+and an authority-signed inconsistent new fence. Unchanged leaf and
+empty depth-one path are copied into the new local fixture root for
+exact independent lookup; optimized immutable owner routing/retention
+and provider deletion semantics are not implied. It is intentionally
+not a 60-admission/1,000-device writer benchmark.
+
+An actual local HTTP test publishes genesis, one direct creation and
+the signed join request, then Snapshot, Coverage and signed Anchor.
+It checks 4,194,321B unchanged file material, scope/root separation,
+new reader-only permissions and old-audience history. Prior measured
+read/write fixture and this actual narrow writer are distinct. No
+existing application, durable membership pin or live GHCR activation.

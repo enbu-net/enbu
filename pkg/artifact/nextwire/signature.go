@@ -12,6 +12,7 @@ const (
 	GrantStatement  StatementKind = grantKind
 	AnchorStatement StatementKind = anchorKind
 	CommitStatement StatementKind = commitKind
+	JoinStatement   StatementKind = joinKind
 	signatureDomain               = "enbu.sig.v1"
 )
 
@@ -48,6 +49,12 @@ func PrepareSignatureVerifier(kind StatementKind, body []byte, limit int) (*Sign
 		c, err = decodeCommitBody(body, limit)
 		if err == nil {
 			author = &c.Author
+		}
+	case JoinStatement:
+		var id DeviceID
+		_, id, err = decodeJoinRequestBody(body, limit)
+		if err == nil {
+			author = &id
 		}
 	default:
 		return nil, artifact.ErrInvalid

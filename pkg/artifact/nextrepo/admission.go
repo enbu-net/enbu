@@ -1,0 +1,15 @@
+package nextrepo
+
+import (
+	"context"
+
+	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/signing"
+)
+
+func PrepareCandidateJoinRequest(ctx context.Context, a *nexttrust.CandidateJoinAuthority, signer signing.Signer, recipient, name string, b nexttrust.CandidateFixtureBudget) (*nexttrust.CandidateJoinPlan, error) {
+	return nexttrust.PrepareCandidateJoinRequest(ctx, a, signer, recipient, name, b)
+}
+func PrepareCandidateReaderAdmission(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateReaderAdmissionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateReaderAdmissionPlan, error) {
+	return nexttrust.PrepareCandidateReaderAdmission(ctx, source, in, signer, b)
+}

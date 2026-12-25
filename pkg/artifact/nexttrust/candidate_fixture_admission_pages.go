@@ -17,8 +17,13 @@ func candidateChangedPage(old, newScope *candidateAuthenticatedScope) (int, erro
 	changed := -1
 	for i := range old.roster {
 		a, b := &old.roster[i], &newScope.roster[i]
-		if a.First != b.First {
-			return 0, ErrHandoverUnsupported
+		// Inserting a randomly identified new person before the old
+		// first entry legitimately changes this changed page's fence.
+		// An unchanged page may never acquire a different fence.
+		// Actual before/after pages and neighboring index bounds are
+		// independently checked by candidatePagePeople.
+		if a.Page == b.Page && a.First != b.First {
+			return 0, ErrCandidateMembershipTransition
 		}
 		if a.Page != b.Page {
 			if changed != -1 {
@@ -57,6 +62,13 @@ func candidateVerifyAdmissionPages(ctx context.Context, reader candidateObjectRe
 	}
 	if err = candidateCheckPageKeys(old, continuing, page); err != nil {
 		return err
+	}
+	if page > 0 && old.roster[page].First != continuing.roster[page].First {
+		// Decreasing a fence must not overlap the preceding unchanged
+		// page. Verify that exact prior page against the new index.
+		if _, err := candidatePagePeople(ctx, reader, continuing, page-1, b); err != nil {
+			return err
+		}
 	}
 	before, err := candidatePagePeople(ctx, reader, old, page, b)
 	if err != nil {
