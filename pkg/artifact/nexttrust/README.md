@@ -166,3 +166,18 @@ clear a held right. Resolve baseline selection and the relationship
 between explicit right re-approval and device approval tokens before
 implementing the persistent revocation transition. An authenticated
 complete roster and checked handover/activation state are also necessary.
+
+## Plaintext seat lookup
+
+`CheckSeatLookup` validates the exact SeatIndex Pack referenced by the
+checked signed Anchor, parses its actual plaintext payload, routes to
+one ordered prefix fence and validates the exact selected SeatPage Pack
+(header, scope/workspace, object ID, first and exclusive next fence).
+The proof distinguishes no index fence, device missing from the selected
+page, suspended with pause ID, and active seat with leaf position, found
+by full device ID. It does not fetch every page or prove that a malformed
+publisher could not have misplaced a device elsewhere. Each selected
+page must be nonempty and cannot cross into the next page prefix; duplicate
+index fences are rejected. This is authenticated plaintext **seat-layout
+reference** evidence with no HPKE opens, no roster-right authorization,
+no actual key possession and no durable pin movement.

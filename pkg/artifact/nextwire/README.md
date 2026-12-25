@@ -102,3 +102,16 @@ count and each first-person fence against supplied canonical plaintext
 pages, retaining global ordering/uniqueness and byte budgets. A correct
 fence and digest cannot establish that these are the index's authentic
 decrypted pages without cryptographic binding.
+
+## Plaintext seat index and page
+
+The seat index codec enforces strict ascending 16-byte device-ID prefix
+fences and unique exact page object references. Page codec checks strict
+full 48-byte device ID order, active leaf with no pause or suspended seat
+with no leaf and a retained pause ID. It accepts 0–256 seats for the draft
+CDDL structural cap; keys.md/loadsim recommend 64 for writers. This
+is an explicit distinction, not a silent 65–256 rejection. The exact
+index/page fence check requires a nonempty indexed page with matching
+first prefix and every seat strictly below the next fence. Equal-prefix
+full IDs within a page are supported; a collision across page boundaries
+is ambiguous and rejected rather than silently route to the wrong page.

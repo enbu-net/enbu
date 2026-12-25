@@ -28,20 +28,6 @@ func (p *UnauthenticatedRosterLayout) SuppliedCommitment() (nextwire.MembershipD
 	return p.digest, nil
 }
 
-func checkRosterPack(anchor *AnchorProof, expected nextwire.ObjectID, kind nextwire.ContentKind, wire []byte, limit int) error {
-	pack, id, err := nextwire.DecodePack(wire, limit)
-	if err != nil {
-		return err
-	}
-	if id != expected {
-		return ErrReference
-	}
-	if pack.Workspace != anchor.body.Workspace || pack.Scope != anchor.body.Scope || pack.Content != kind {
-		return ErrLink
-	}
-	return nil
-}
-
 // CheckSuppliedRosterLayout binds the *opaque* index Pack to the signed
 // Anchor, and page Pack IDs to the supplied plaintext index entries. It
 // requires one supplied page per entry, in order, with matching fences
@@ -53,7 +39,7 @@ func CheckSuppliedRosterLayout(anchor *AnchorProof, indexPack, indexPlaintext []
 	if !anchor.valid() {
 		return nil, artifact.ErrInvalid
 	}
-	if err := checkRosterPack(anchor, anchor.body.Keys.Roster, nextwire.RosterIndex, indexPack, maxPackBytes); err != nil {
+	if _, err := checkExactPack(anchor, anchor.body.Keys.Roster, nextwire.RosterIndex, indexPack, maxPackBytes); err != nil {
 		return nil, err
 	}
 	entries, err := nextwire.DecodeRosterIndex(indexPlaintext, maxIndexBytes)
@@ -65,7 +51,7 @@ func CheckSuppliedRosterLayout(anchor *AnchorProof, indexPack, indexPlaintext []
 	}
 	plaintext := make([][]byte, len(pages))
 	for i, page := range pages {
-		if err := checkRosterPack(anchor, entries[i].Page, nextwire.RosterPage, page.PackWire, maxPackBytes); err != nil {
+		if _, err := checkExactPack(anchor, entries[i].Page, nextwire.RosterPage, page.PackWire, maxPackBytes); err != nil {
 			return nil, err
 		}
 		plaintext[i] = page.Plaintext
