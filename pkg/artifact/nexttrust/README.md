@@ -258,3 +258,35 @@ signed representations, conflicting supplied plaintext, old/fork context,
 unknown non-authorizing hints, exact audit set/mismatch and local budget
 outcomes are also exercised. The tests never use production keys or
 accept a real repository state.
+
+## Supplied late-source/Handles comparison (Authority-side observation)
+
+The reader's current-Anchor replay never fetches or compares a source to
+apply a supplied import. A separate bounded comparison uses explicit
+supplied sources for the Authority's cut: exact named source reference,
+claimed original author, equal whole-Commit touched-artifact set,
+metadata/plaintext material identity (size and SHA-384, or same tombstone;
+not DEK/chunk identity), and observed-version subsets. A reviewed recovery
+can change values, but provisional conservative comparison requires the
+source signer itself was its original author and the reviewing signer is
+that same author. An ambiguous import-for-another source is unresolved,
+not universally invalid. Two ordinary imports may compare identical only
+with the same exact source ref/original author and equal whole changes/
+observed sets; reviewed edits are not interchangeable.
+
+`ComputeSuppliedHandles` starts at the supplied replay's actual applied
+statement set, examines only explicitly supplied stored records, and
+walks bounded direct source and identical-import comparisons. Deduplicate
+by statement but retain every exact signed object ref; no source lookup
+or authorization is invented. Missing exact refs (including a missing
+specific equivalent envelope) and ambiguous/cyclic origin claims are
+reported distinctly. Iterative origin-cycle detection avoids recursion
+or accidental certification. Identity equivalence edges are not roots
+and do not manufacture certification. Per-call records, comparisons,
+items and bytes budgets bound work; budget failure returns no partial
+closure. `ObserveSuppliedHandlesSet` requires the same exact successor
+cut and covered set: missing/unresolved inputs classify incomplete even
+if a computed subset equals the supplied handles list. This is not
+completeness of network observations, authenticated decryption, current
+writer continuity, valid cutting or pruning authority. No actual source
+is deleted, no retention advanced and no durable receipt/pin is written.

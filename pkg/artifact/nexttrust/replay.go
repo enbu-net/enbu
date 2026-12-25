@@ -41,6 +41,7 @@ type SuppliedReplayResult struct {
 	anchor                   *AnchorProof
 	live                     []nextwire.SnapshotCandidate
 	applied                  []nextwire.StatementID
+	appliedCommits           []*SuppliedCommitEvidence
 	observations             []ReplayCommitObservation
 	transitionEvidenceNeeded bool
 }
@@ -303,6 +304,7 @@ func (w *replayWork) result() *SuppliedReplayResult {
 		r.observations = append(r.observations, ReplayCommitObservation{Statement: n.commit.ref.Statement, State: n.state})
 		if n.state == ReplayAppliedSupplied {
 			r.applied = append(r.applied, n.commit.ref.Statement)
+			r.appliedCommits = append(r.appliedCommits, n.commit)
 		}
 	}
 	return r

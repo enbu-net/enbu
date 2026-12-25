@@ -307,7 +307,7 @@ func TestSuppliedReplayKnownArtifactAndHintDependencies(t *testing.T) {
 	// source fetches. This remains shape-only, not writer authorization.
 }
 
-func replayCut(t *testing.T, r *nexttrust.RootProof, g *nexttrust.GrantProof, authority testDevice, pin *nexttrust.AnchorProof, delta *nextwire.CoverageDelta, digest nextwire.SnapshotDigest) (*nexttrust.AnchorProof, *nexttrust.UnauthenticatedCoverageDelta) {
+func replayCut(t *testing.T, r *nexttrust.RootProof, g *nexttrust.GrantProof, authority testDevice, pin *nexttrust.AnchorProof, delta *nextwire.CoverageDelta, digest nextwire.SnapshotDigest, furtherSkips ...nextwire.RecordRef) (*nexttrust.AnchorProof, *nexttrust.UnauthenticatedCoverageDelta) {
 	t.Helper()
 	plain, err := nextwire.EncodeCoverageDelta(delta, replayPayloadBudget)
 	if err != nil {
@@ -319,7 +319,7 @@ func replayCut(t *testing.T, r *nexttrust.RootProof, g *nexttrust.GrantProof, au
 		t.Fatal(err)
 	}
 	ref := pin.Ref()
-	a, _, err := nextwire.DecodeAnchorBody(anchorBody(t, r, g, pin.Seq()+1, &ref, []nextwire.RecordRef{ref}), limit)
+	a, _, err := nextwire.DecodeAnchorBody(anchorBody(t, r, g, pin.Seq()+1, &ref, append([]nextwire.RecordRef{ref}, furtherSkips...)), limit)
 	if err != nil {
 		t.Fatal(err)
 	}
