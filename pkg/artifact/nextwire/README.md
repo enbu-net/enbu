@@ -64,3 +64,28 @@ The stacked draft's existing CI and deterministic simulation workflows
 intentionally report the non-main-base guard; actual jobs are skipped
 until it is retargeted after its specification base is integrated. Local
 focused verification is not a claim of hosted CI success.
+
+## Roster payload and membership commitment
+
+The isolated roster-page codec enforces deterministic CBOR arrays of at
+most 64 strictly ascending Person IDs. The documented read/write rights
+are recognized; write requires read, rights cannot repeat, a reader has
+one leaf, devices are non-empty, known active/suspended states only, and
+device IDs and occupied leaves are distinct. `protocol.cddl` references
+`right` without defining it; **read/write is a proposed explicit enum**
+grounded in the specification prose and models. It is not an extension
+or silent CDDL correction. Array order for rights and devices is retained
+byte-for-byte (the draft does not specify a secondary sort).
+
+`RosterCommitment` validates the complete supplied *plaintext* pages for
+ordering and duplicate IDs/leaf positions across page boundaries, then
+streams SHA-384 of their flattened deterministic Person array. This is
+independent of how pages are partitioned; an empty roster has zero pages.
+An empty page is structurally allowed by the draft but cannot participate
+in an indexed roster commitment because there is no first-person fence.
+The caller supplies page and total byte budgets. The codec does not
+establish that these are all pages named by an authenticated index, check
+fences/pack references, decrypt, authorize members or verify key access.
+Independent hand-encoded CBOR/SHA-384 vectors and flattened encoder
+comparisons include 1,000 single-device people (1,000 devices) and 1,000
+three-device people (3,000 devices), plus page and CBOR-header boundaries.
