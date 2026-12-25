@@ -131,3 +131,43 @@ array length detected before allocation) is `ErrPayloadBudget`, not
 permanent invalidity, a negative membership result or an advanceable
 receipt frontier. Canonical 4096 and 4097 entries both pass with adequate
 budgets. No production payload decryption is involved.
+
+## Snapshot, material and whole-Commit Changes payloads
+
+The typed Snapshot codec retains all current candidates, including
+concurrent edit/delete tombstones, ordered strictly by artifact ID then
+Commit statement ID as specified. Material is an explicit inline/blob
+union; empty inline is distinct from absent/tombstone, blob empty is
+invalid, nonempty size determines the exact number of ordered 4 MiB
+chunks using checked arithmetic. Repeated object digests at full-size
+positions are valid. A repeated digest in a short final position and an
+earlier full position is impossible (same object must decode to both
+lengths), so reject that mismatch; actual length, AEAD and full plaintext
+SHA-384 still need material verification. The DEK remains nonempty
+opaque bytes until the symmetric AEAD proposal is reviewed. Metadata
+uses known merge enum, UTF-8 and non-null tags/annotations. Nested raw
+union bodies receive their own strict canonical decode checks.
+
+`SnapshotAuditView` projects every blob (including merge bases) to the
+specified `[size, SHA-384]` identity; `SuppliedSnapshotDigest` computes the
+specified HKDF-SHA-384/HMAC-SHA-384 digest with a supplied scope key. An
+independent CBOR/HMAC vector matches; changing DEK and chunk object IDs
+without changing plaintext identity leaves the audit digest unchanged.
+Neither caller-supplied key nor plaintext proves current authorized key
+provenance, authenticated Pack or acceptance.
+
+The Changes payload codec preserves whole-Commit edit/observed order.
+Each creation ID is checked against the explicit hash of the claimed
+Anchor statement and nonce; the claimed Anchor/object still requires a
+verified context. Duplicate touched artifact IDs or observed versions,
+and observations/merge hints referencing another artifact are rejected
+as a proposed strict rule grounded in the set-based model, not hidden
+normalization. Empty observed lists without creation remain possible
+for the verified existing-artifact/import rule. Actual known-version,
+source continuity, writer rights, review/late/whole-Commit apply and
+snapshot-audit context checks remain separate. The previous value in a
+Snapshot candidate refers to a distinct version of the same artifact and
+is text/dotenv material; retention/reader-addition policies remain
+separate. All scalable arrays use local byte/item budgets and distinguish
+`ErrPayloadBudget`; synthetic 4,097-candidate Snapshot passes adequate
+budgets without imposing a protocol cardinality limit.
