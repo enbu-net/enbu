@@ -406,3 +406,39 @@ scope key simply to satisfy a baseline query, and do not treat a
 self-declared newer approval as evidence of re-approval after that
 baseline. The existing same-term, exact accepted-pin read fixture
 does not exercise this exceptional cross-term decision.
+
+## 9. Actual sparse normal handover under the same pinned signing Root
+
+The distinct read adapter uses the same pure `CheckNormalHandover`
+and `CheckSameTermPath` classifiers. It requires the actual exact
+pinned Grant, the explicitly ordered successor Grant locators,
+and an already verified pinned signing Root; it re-reads each signed
+Grant under that Root and the required exact previous Grant. Term
+numbers may skip; actual linked Grants may not. The last Grant's
+authority card and actual signed seq0 Anchor are checked. The old
+authority card is read and both exact signed greedy paths (base to
+pin, previous to base) checked. A historical base before the pin
+requires review, rather than pretending it descends from the pin.
+An intermediate Recovery-only Grant retains its review requirement
+even when it produced no Anchor. An exact already fetched base
+record may be reused within that one actual read operation: a
+different linked envelope still requires its exact object.
+
+Observed loopback fixture: term 1 → 4 (device-signed, no Anchor) → 9,
+pin seq3, base seq65, previous seq70. The registry contains only the
+required exact old Anchor path union, the new seq0 Anchor and the
+three exact Grants/cards. Actual verification read 3 signed Grant
+records, 9 signed Anchor records, 12 manifest GETs and 14 blob GETs,
+no other method. The same-previous-as-base case also checked exact
+counts without a duplicate read. Recovery-only intermediate,
+omitted/reordered/missing actual Grant, base behind pin, missing
+previous path, previous older than signed base, and distinct signed
+statement at the pin are separate tested outcomes. The same-term
+k=1000 fixture still reads only 8 manifests/9 blobs.
+
+This is a narrower direct-base handover link observation, not a
+general multi-term catch-up, newest-head/carry/active-Grant proof,
+emergency re-admission, revocation rights, decryption or durable
+pin advancement. New signing Roots and intermediate *anchored*
+terms that require their own transformations need further proofs.
+No normative CDDL or live backend operations.

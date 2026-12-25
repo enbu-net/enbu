@@ -69,48 +69,66 @@ func ReadCandidateSparseSameTermPath(ctx context.Context, source *CandidateFixtu
 	return readCandidateSparsePath(ctx, reader, pin, grant, card, directory, target, targetSeq, limit)
 }
 func readCandidateSparsePath(ctx context.Context, reader candidateObjectReader, pin *AnchorProof, grant *GrantProof, card []byte, directory *CandidateKnownAnchorDirectory, target *nextwire.RecordRef, targetSeq uint64, limit int) (*CandidateSparseSkipObservation, error) {
-	bound := bits.Len64(targetSeq-pin.body.Seq) + 1
-	path := make([]*AnchorProof, 0, bound)
-	expected := *target
-	seq := targetSeq
-	for {
-		if len(path) >= bound {
-			return nil, ErrLink
-		}
-		loc, ok := directory.entries[expected]
-		if !ok {
-			return nil, ErrReference
-		}
-		raw, err := candidateRecord(ctx, reader, &loc, CandidateFixtureAnchorControl, limit)
-		if err != nil {
-			return nil, err
-		}
-		proof, err := CheckAnchor(grant, expected, raw, card, limit)
-		if err != nil {
-			return nil, err
-		}
-		if proof.body.Seq != seq {
-			return nil, ErrLink
-		}
-		if len(path) > 0 {
-			if err = checkGreedyLink(pin.body.Seq, path[len(path)-1], proof); err != nil {
-				return nil, err
-			}
-		}
-		path = append(path, proof)
-		if seq == pin.body.Seq {
-			break
-		}
-		i := bits.Len64(seq-pin.body.Seq) - 1
-		if i >= len(proof.body.Keys.Skips) {
-			return nil, ErrReference
-		}
-		expected = proof.body.Keys.Skips[i]
-		seq -= uint64(1) << i
+	first, err := readCandidateKnownAnchor(ctx, reader, grant, card, directory, target, limit)
+	if err != nil {
+		return nil, err
+	}
+	if first.body.Seq != targetSeq {
+		return nil, ErrLink
+	}
+	path, err := readCandidateGreedyProofs(ctx, reader, pin.body.Seq, first, nil, grant, card, directory, limit)
+	if err != nil {
+		return nil, err
 	}
 	relation, err := CheckSameTermPath(pin, path)
 	if err != nil {
 		return nil, err
 	}
 	return &CandidateSparseSkipObservation{Relation: relation, TargetSequence: targetSeq, PinSequence: pin.body.Seq, SignedAnchorReads: len(path)}, nil
+}
+
+func readCandidateKnownAnchor(ctx context.Context, reader candidateObjectReader, grant *GrantProof, card []byte, directory *CandidateKnownAnchorDirectory, ref *nextwire.RecordRef, limit int) (*AnchorProof, error) {
+	loc, ok := directory.entries[*ref]
+	if !ok {
+		return nil, ErrReference
+	}
+	raw, err := candidateRecord(ctx, reader, &loc, CandidateFixtureAnchorControl, limit)
+	if err != nil {
+		return nil, err
+	}
+	return CheckAnchor(grant, *ref, raw, card, limit)
+}
+
+// The first record has already been fetched and verified under the
+// exact Grant. Each subsequent read follows only a checked signed link.
+func readCandidateGreedyProofs(ctx context.Context, reader candidateObjectReader, pinSeq uint64, first, knownTerminal *AnchorProof, grant *GrantProof, card []byte, directory *CandidateKnownAnchorDirectory, limit int) ([]*AnchorProof, error) {
+	if first.body.Seq < pinSeq {
+		return nil, ErrLink
+	}
+	bound := bits.Len64(first.body.Seq-pinSeq) + 1
+	path := make([]*AnchorProof, 1, bound)
+	path[0] = first
+	for newest := first; newest.body.Seq != pinSeq; {
+		if len(path) >= bound {
+			return nil, ErrLink
+		}
+		index := bits.Len64(newest.body.Seq-pinSeq) - 1
+		if index >= len(newest.body.Keys.Skips) {
+			return nil, ErrReference
+		}
+		older := knownTerminal
+		if older == nil || older.body.Seq != pinSeq || older.ref != newest.body.Keys.Skips[index] {
+			var err error
+			older, err = readCandidateKnownAnchor(ctx, reader, grant, card, directory, &newest.body.Keys.Skips[index], limit)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := checkGreedyLink(pinSeq, newest, older); err != nil {
+			return nil, err
+		}
+		path = append(path, older)
+		newest = older
+	}
+	return path, nil
 }
