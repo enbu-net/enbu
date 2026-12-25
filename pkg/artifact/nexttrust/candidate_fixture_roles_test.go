@@ -118,6 +118,14 @@ func multiTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, mem
 
 func multiSeats(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, members []fixtureMember) ([][]byte, nextwire.ObjectID) {
 	t.Helper()
+	pageSize := 1
+	if len(members) >= 256 {
+		pageSize = 64
+	}
+	return fixtureGroupedSeats(t, r, scope, members, pageSize)
+}
+func fixtureGroupedSeats(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, members []fixtureMember, pageSize int) ([][]byte, nextwire.ObjectID) {
+	t.Helper()
 	objects := make([][]byte, 0, len(members)+1)
 	refs := make([]nextwire.SeatRef, 0, len(members))
 	seats := make([]nextwire.Seat, 0, len(members))
@@ -126,10 +134,6 @@ func multiSeats(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, me
 		seats = append(seats, nextwire.Seat{Device: m.device.id, Leaf: &m.slot})
 	}
 	sort.Slice(seats, func(i, j int) bool { return bytes.Compare(seats[i].Device[:], seats[j].Device[:]) < 0 })
-	pageSize := 1
-	if len(members) >= 256 {
-		pageSize = 64
-	}
 	for i := 0; i < len(seats); i += pageSize {
 		end := min(i+pageSize, len(seats))
 		plain, err := nextwire.EncodeSeatPage(seats[i:end], limit)

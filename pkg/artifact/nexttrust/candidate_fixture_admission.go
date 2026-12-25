@@ -90,11 +90,29 @@ func runCandidateFixtureAdmission(ctx context.Context, source candidateFixtureSo
 	if err != nil {
 		return nil, err
 	}
-	return candidateAdmissionSuccessor(ctx, reader, old, core, in, b)
+	return candidateAdmissionSuccessor(ctx, reader, old, base, core, in, b)
 }
-func candidateAdmissionSuccessor(ctx context.Context, reader candidateObjectReader, old *candidateAuthenticatedScope, core *replayCoreResult, in *CandidateFixtureAdmissionInput, b CandidateFixtureBudget) (*CandidateFixtureAdmissionObservation, error) {
+
+type candidateAdmissionChecked struct {
+	observation *CandidateFixtureAdmissionObservation
+	scope       *candidateAuthenticatedScope
+	snapshot    *candidateAuthenticatedSnapshot
+}
+
+func candidateAdmissionSuccessor(ctx context.Context, reader candidateObjectReader, old *candidateAuthenticatedScope, base *candidateAuthenticatedSnapshot, core *replayCoreResult, in *CandidateFixtureAdmissionInput, b CandidateFixtureBudget) (*CandidateFixtureAdmissionObservation, error) {
+	checked, err := candidateAdmissionStep(ctx, reader, old, base, core, in, nil, b)
+	if err != nil {
+		return nil, err
+	}
+	defer checked.scope.close()
+	return checked.observation, nil
+}
+func candidateAdmissionStep(ctx context.Context, reader candidateObjectReader, old *candidateAuthenticatedScope, base *candidateAuthenticatedSnapshot, core *replayCoreResult, in *CandidateFixtureAdmissionInput, previous []*AnchorProof, b CandidateFixtureBudget) (*candidateAdmissionChecked, error) {
 	cut, err := candidateReadExactSuccessor(ctx, reader, old, &in.Cut.Anchor, b)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkAdmissionSeriesSkips(previous, cut); err != nil {
 		return nil, err
 	}
 	if cut.body.Horizon == nil || *cut.body.Horizon != old.trust.anchor.ref || !candidateMembershipKeys(old.trust.anchor, cut, in.Mode) {
@@ -110,17 +128,34 @@ func candidateAdmissionSuccessor(ctx context.Context, reader candidateObjectRead
 	if err != nil {
 		return nil, err
 	}
-	defer continuing.close()
+	keep := false
+	defer func() {
+		if !keep {
+			continuing.close()
+		}
+	}()
 	participantTrust := candidateTransitionTrust(old.trust, cut, &in.Cut.Anchor, in.Participant)
 	participant, err := candidateOpenTransitionScope(ctx, reader, participantTrust, in.ParticipantIdentity, b)
 	if err != nil {
 		return nil, err
 	}
 	defer participant.close()
-	return candidateFinishAdmission(ctx, reader, old, continuing, participant, core, cut, in, b)
+	checked, err := candidateFinishAdmission(ctx, reader, old, continuing, participant, base, core, cut, in, b)
+	if err != nil {
+		return nil, err
+	}
+	if in.Mode == CandidateFixtureAddReader {
+		if err := old.membership.add(in.Participant, *participant.roles[in.Participant].person.Leaf); err != nil {
+			return nil, err
+		}
+	}
+	continuing.membership = old.membership
+	continuing.trust.verifiedCards[in.Participant] = participant.roles[in.Participant].card
+	keep = true
+	return checked, nil
 }
 
-func candidateFinishAdmission(ctx context.Context, reader candidateObjectReader, old, continuing, participant *candidateAuthenticatedScope, core *replayCoreResult, cut *AnchorProof, in *CandidateFixtureAdmissionInput, b CandidateFixtureBudget) (*CandidateFixtureAdmissionObservation, error) {
+func candidateFinishAdmission(ctx context.Context, reader candidateObjectReader, old, continuing, participant *candidateAuthenticatedScope, base *candidateAuthenticatedSnapshot, core *replayCoreResult, cut *AnchorProof, in *CandidateFixtureAdmissionInput, b CandidateFixtureBudget) (*candidateAdmissionChecked, error) {
 	if !bytes.Equal(continuing.key, participant.key) || continuing.rootFingerprint != participant.rootFingerprint || !sameContinuingPerson(old, continuing) {
 		return nil, ErrCandidateMembershipTransition
 	}
@@ -132,17 +167,18 @@ func candidateFinishAdmission(ctx context.Context, reader candidateObjectReader,
 	if separated != (in.Mode == CandidateFixtureAddReader) || rootChanged != separated {
 		return nil, ErrCandidateMembershipTransition
 	}
-	if separated {
-		if err := candidateVerifyKeySeparation(ctx, reader, old, continuing, in, b); err != nil {
-			return nil, err
-		}
-	}
+
 	checked, err := candidateVerifyProjection(ctx, reader, continuing, core, cut, &in.Cut, b)
 	if err != nil {
 		return nil, err
 	}
 	if _, err = candidateVerifyProjection(ctx, reader, participant, core, cut, &in.Cut, b); err != nil {
 		return nil, err
+	}
+	if separated {
+		if err := candidateVerifyKeySeparation(ctx, reader, old, continuing, base, checked.snapshot, in.Participant, b); err != nil {
+			return nil, err
+		}
 	}
 	preserved := 0
 	for i := range core.live {
@@ -163,7 +199,7 @@ func candidateFinishAdmission(ctx context.Context, reader candidateObjectReader,
 			return nil, err
 		}
 	}
-	return out, nil
+	return &candidateAdmissionChecked{observation: out, scope: continuing, snapshot: checked.snapshot}, nil
 }
 
 func candidateTransitionTrust(old *candidateInitialTrust, cut *AnchorProof, loc *CandidateFixtureLocator, device nextwire.DeviceID) *candidateInitialTrust {
@@ -187,32 +223,26 @@ func sameContinuingPerson(old, newScope *candidateAuthenticatedScope) bool {
 // Actual key separation against the already verified old and new
 // Snapshot ciphertexts, plus selected old-tree absence observation.
 // No claim of what a real device may have saved or obtained elsewhere.
-func candidateVerifyKeySeparation(ctx context.Context, reader candidateObjectReader, old, newScope *candidateAuthenticatedScope, in *CandidateFixtureAdmissionInput, b CandidateFixtureBudget) error {
-	if _, err := candidateFindLeaf(ctx, reader, old.trust, old.root, in.Participant, b); !errors.Is(err, artifact.ErrAuthority) {
+func candidateVerifyKeySeparation(ctx context.Context, reader candidateObjectReader, old, newScope *candidateAuthenticatedScope, oldSnap, newSnap *candidateAuthenticatedSnapshot, participant nextwire.DeviceID, b CandidateFixtureBudget) error {
+	if _, err := candidateFindLeaf(ctx, reader, old.trust, old.root, participant, b); !errors.Is(err, artifact.ErrAuthority) {
 		if err != nil {
 			return err
 		}
 		return ErrCandidateMembershipTransition
 	}
-	if err := candidateRejectOtherKey(ctx, reader, old, newScope, &in.Initial.Snapshot, b); err != nil {
+	if oldSnap == nil || newSnap == nil || oldSnap.scope != old || newSnap.scope != newScope || oldSnap.pack == nil || newSnap.pack == nil {
+		return artifact.ErrInvalid
+	}
+	// Both ciphertexts were already independently authenticated in this
+	// operation under their respective keys. Reuse those exact checked
+	// encrypted bytes rather than fetch the same Snapshot roots again.
+	if err := candidateRejectOtherKey(oldSnap.pack, newScope, b); err != nil {
 		return err
 	}
-	return candidateRejectOtherKey(ctx, reader, newScope, old, &in.Cut.Snapshot, b)
+	return candidateRejectOtherKey(newSnap.pack, old, b)
 }
-func candidateRejectOtherKey(ctx context.Context, reader candidateObjectReader, owner, other *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) error {
-	a := owner.trust.anchor
-	pack, err := candidateFetchPack(ctx, reader, loc, a, a.body.Snapshot, nextwire.Snapshot, b.MaxPackBytes)
-	if err != nil {
-		return err
-	}
-	// First authenticate with the expected key, so corruption alone cannot
-	// count as proof that the other fixture key fails.
-	plain, err := candidateOpenPack(pack, owner.key, b.Payload.MaxBytes)
-	if err != nil {
-		return err
-	}
-	clear(plain)
-	plain, err = candidateOpenPack(pack, other.key, b.Payload.MaxBytes)
+func candidateRejectOtherKey(pack *nextwire.Pack, other *candidateAuthenticatedScope, b CandidateFixtureBudget) error {
+	plain, err := candidateOpenPack(pack, other.key, b.Payload.MaxBytes)
 	if err == nil {
 		clear(plain)
 		return ErrCandidateMembershipTransition

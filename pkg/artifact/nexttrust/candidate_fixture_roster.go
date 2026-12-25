@@ -24,7 +24,7 @@ type candidateAuthenticatedScope struct {
 	bootstrapPages, rolePages        int
 	roleTreeObjects, readerHPKEOpens int
 	rootFingerprint                  [48]byte
-	bootstrapInventory               *nextwire.SuppliedRosterInventory
+	membership                       *candidateRosterMembership
 }
 type candidateRole struct {
 	card   *nextwire.DeviceCard
@@ -132,7 +132,7 @@ func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reade
 	if t.grant.body.Membership == nil || inventory.Digest() != *t.grant.body.Membership {
 		return ErrMembershipCommitment
 	}
-	s.bootstrapInventory = inventory
+	s.membership = &candidateRosterMembership{initial: inventory, addedDevices: make(map[nextwire.DeviceID]bool), addedLeaves: make(map[uint64]bool)}
 	s.roster = refs
 	return nil
 }

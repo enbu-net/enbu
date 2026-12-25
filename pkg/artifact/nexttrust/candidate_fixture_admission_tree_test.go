@@ -106,7 +106,7 @@ func admissionRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 		} else {
 			marker := byte(30 + i)
 			if len(previous) > 0 {
-				marker += 10
+				marker += byte(10 + gen*3)
 			}
 			key := bytes.Repeat([]byte{marker}, 32)
 			if i == 0 && len(previous) > 0 && opt.reuseChangedPageKey {
@@ -123,7 +123,7 @@ func admissionRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 		}
 		nonce := byte(50 + i)
 		if len(previous) > 0 {
-			nonce += 10
+			nonce += byte(10 + gen*3)
 		}
 		wrap := fixtureXSeal(t, wrapKey, aad, key, nonce)
 		refs = append(refs, nextwire.RosterRef{First: page.first, Page: page.id, Key: wrap})
@@ -141,7 +141,7 @@ func admissionRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 	}
 	nonce := byte(70)
 	if len(previous) > 0 {
-		nonce++
+		nonce += byte(gen)
 	}
 	index, id := fixtureSealedPack(t, r, scope, nextwire.RosterIndex, dataKey, indexPlain, nonce)
 	out.objects = append(out.objects, index)

@@ -34,6 +34,7 @@ type CandidateFixtureReplayResult struct {
 type candidateAuthenticatedSnapshot struct {
 	scope      *candidateAuthenticatedScope
 	candidates []nextwire.SnapshotCandidate
+	pack       *nextwire.Pack
 }
 type candidateAuthenticatedCommit struct {
 	scope  *candidateAuthenticatedScope
@@ -139,7 +140,7 @@ func candidateSnapshot(ctx context.Context, reader candidateObjectReader, s *can
 	if digest != a.body.SnapshotDigest {
 		return nil, ErrSnapshotAuditMismatch
 	}
-	return &candidateAuthenticatedSnapshot{scope: s, candidates: candidates}, nil
+	return &candidateAuthenticatedSnapshot{scope: s, candidates: candidates, pack: pack}, nil
 }
 
 func candidateCommit(ctx context.Context, reader candidateObjectReader, s *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedCommit, error) {

@@ -78,3 +78,8 @@ arbitrary multi-device addition, removals or rekey of existing value
 DEKs, general newcomer bootstrap without prior checked context,
 recovery, durable pins, or actual publication. Real 60 sequential
 membership admissions and provider performance remain separate.
+
+The later [monotonic series](candidate-reader-admission-series.md)
+reuses already authenticated old/new Snapshot ciphertext for the
+wrong-key observation, avoiding duplicate object fetches. It also
+extends the actual narrow transition to 60 separate verified additions.

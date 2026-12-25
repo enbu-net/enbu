@@ -68,7 +68,7 @@ func candidateVerifyAdmissionPages(ctx context.Context, reader candidateObjectRe
 	}
 	observed := &participant.roles[in.Participant].person
 	if in.Mode == CandidateFixtureAddReader {
-		if old.bootstrapInventory == nil || old.bootstrapInventory.HasDevice(in.Participant) || observed.Leaf == nil || old.bootstrapInventory.HasLeaf(*observed.Leaf) {
+		if old.membership == nil || old.membership.hasDevice(in.Participant) || observed.Leaf == nil || old.membership.hasLeaf(*observed.Leaf) {
 			return ErrCandidateMembershipTransition
 		}
 		return candidateCheckAddedPerson(before, after, observed, in.Participant)
@@ -160,4 +160,29 @@ func candidateCheckPageKeys(old, newScope *candidateAuthenticatedScope, changed 
 func candidateUnwrapRosterKey(s *candidateAuthenticatedScope, ref *nextwire.RosterRef) ([]byte, error) {
 	a := s.trust.anchor
 	return candidateOpenPageKey(s.key, a.body.Workspace, a.body.Scope, a.body.Keys.Generation, ref.Page, ref.Key)
+}
+
+// Within a monotonic reader-add-only fixture operation, remember each
+// newly verified device/leaf after its entire cut succeeds. The initial
+// complete inventory was already checked; no prior roster-page scan or
+// cumulative receipt history is added. Removal/suspension is unsupported.
+type candidateRosterMembership struct {
+	initial      *nextwire.SuppliedRosterInventory
+	addedDevices map[nextwire.DeviceID]bool
+	addedLeaves  map[uint64]bool
+}
+
+func (m *candidateRosterMembership) hasDevice(id nextwire.DeviceID) bool {
+	return m.initial.HasDevice(id) || m.addedDevices[id]
+}
+func (m *candidateRosterMembership) hasLeaf(id uint64) bool {
+	return m.initial.HasLeaf(id) || m.addedLeaves[id]
+}
+func (m *candidateRosterMembership) add(id nextwire.DeviceID, leaf uint64) error {
+	if m.hasDevice(id) || m.hasLeaf(leaf) {
+		return ErrCandidateMembershipTransition
+	}
+	m.addedDevices[id] = true
+	m.addedLeaves[leaf] = true
+	return nil
 }
