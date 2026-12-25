@@ -89,7 +89,16 @@ type pinTestReceipts struct {
 	genesis, cut, fork *nexttrust.CandidatePinReceipt
 }
 
-func actualPinReceipts(t *testing.T, wantFork bool) pinTestReceipts {
+type issuanceFixture struct {
+	signer  signing.Signer
+	source  *nexttrust.CandidateFixtureReader
+	input   nexttrust.CandidateFirstCutInput
+	budget  nexttrust.CandidateFixtureBudget
+	genesis *nexttrust.CandidatePinReceipt
+	bundles []nexttrust.CandidateFixtureBundle
+}
+
+func actualIssuanceFixture(t *testing.T) *issuanceFixture {
 	t.Helper()
 	seed := make([]byte, signing.SoftwareSeedSize)
 	if _, err := rand.Read(seed); err != nil {
@@ -100,7 +109,7 @@ func actualPinReceipts(t *testing.T, wantFork bool) pinTestReceipts {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = s.Close() }()
+	t.Cleanup(func() { _ = s.Close() })
 	pair, err := age.GenerateKeyPair()
 	if err != nil {
 		t.Fatal(err)
@@ -124,25 +133,43 @@ func actualPinReceipts(t *testing.T, wantFork bool) pinTestReceipts {
 		t.Fatal(err)
 	}
 	input := nexttrust.CandidateFirstCutInput{Initial: initial, InitialCoverage: gen.Coverage, Commit: creation.Locator}
-	newReceipt := func() *nexttrust.CandidatePinReceipt {
-		t.Helper()
-		plan, err := nextrepo.PrepareCandidateFirstCut(ctx, source, &input, s, nexttrust.CandidateFirstCutBudget{Fixture: b, MaxMaterialBytes: 1024, MaxChunks: 1, MaxPlanBytes: 4 << 20})
-		if err != nil {
-			t.Fatal(err)
-		}
-		all := append(append([]nexttrust.CandidateFixtureBundle{}, bundles...), plan.Bundles...)
-		receipt, err := nexttrust.VerifyCandidateFirstCutPin(ctx, pinTestOCI(t, all), &input, &plan.Cut, b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return receipt
+	return &issuanceFixture{signer: s, source: source, input: input, budget: b, genesis: genReceipt, bundles: bundles}
+}
+func (f *issuanceFixture) authored(t *testing.T) *nexttrust.CandidateFirstCutPlan {
+	t.Helper()
+	plan, err := nextrepo.PrepareCandidateFirstCut(t.Context(), f.source, &f.input, f.signer, nexttrust.CandidateFirstCutBudget{Fixture: f.budget, MaxMaterialBytes: 1024, MaxChunks: 1, MaxPlanBytes: 4 << 20})
+	if err != nil {
+		t.Fatal(err)
 	}
-	receipts := pinTestReceipts{genesis: genReceipt, cut: newReceipt()}
+	return plan
+}
+func (f *issuanceFixture) receipt(t *testing.T, plan *nexttrust.CandidateFirstCutPlan) *nexttrust.CandidatePinReceipt {
+	t.Helper()
+	all := append(append([]nexttrust.CandidateFixtureBundle{}, f.bundles...), plan.Bundles...)
+	receipt, err := nexttrust.VerifyCandidateFirstCutPin(t.Context(), pinTestOCI(t, all), &f.input, &plan.Cut, f.budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return receipt
+}
+func (f *issuanceFixture) verified(t *testing.T, plan *nexttrust.CandidateFirstCutPlan) *nexttrust.VerifiedCandidateIssuance {
+	t.Helper()
+	p, err := nexttrust.PrepareCandidateIssuance(t.Context(), f.source, &f.input, plan, f.genesis, f.budget, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+func actualPinReceipts(t *testing.T, wantFork bool) pinTestReceipts {
+	t.Helper()
+	f := actualIssuanceFixture(t)
+	receipts := pinTestReceipts{genesis: f.genesis, cut: f.receipt(t, f.authored(t))}
 	if wantFork {
-		receipts.fork = newReceipt()
+		receipts.fork = f.receipt(t, f.authored(t))
 	}
 	return receipts
 }
+
 func pinTestCreation(t *testing.T, s signing.Signer, gen *nextrepo.CandidateGenesisPlan, initial *nexttrust.CandidateFixtureInput, b nexttrust.CandidateFixtureBudget) *nexttrust.CandidateCreationPlan {
 	t.Helper()
 	source, _, err := nexttrust.BuildCandidateFixtureReader(gen.Bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 5, MaxObjects: 64, MaxBytes: 4 << 20})

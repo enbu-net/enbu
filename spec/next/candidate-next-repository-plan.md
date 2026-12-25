@@ -311,3 +311,41 @@ OS account must be trusted: a hostile local actor can modify/roll
 back an old valid local file or replace a lock after validation.
 No secure monotonic TPM/hardware anti-rollback, production pin
 migration, current default app activation or provider write follows.
+
+### Candidate first-Cut issuance outbox (local, not activation)
+
+The isolated candidate pin directory now has a distinct
+`next-candidate-issuance.cbor` outbox. Its bounded (64 MiB local maximum,
+4,096 owned objects) deterministic local CBOR contains only the previous/
+next public identities and the three exact signed/encrypted owned roots.
+A SHA-384 corruption checksum is not a disk authentication MAC. Loaded
+bytes are not authorization: retry requires the independently verified
+genesis receipt, actual verified prior context, full signed successor,
+Snapshot, Coverage, chronological history and selected material proof.
+Every pending object must be consumed by that proof; unused object bytes
+are rejected rather than potentially published. No keys or user plaintext
+are staged. The local limit is not a protocol maximum.
+
+Under the same rooted OS lock, stage compares the exact previous pin and
+generation, persists and rereads exact bytes before any explicit caller
+publication. An identical retry is idempotent; another signed statement
+or alternate exact envelope/root set at the same position is refused.
+The candidate pin cannot advance through its ordinary commit while the
+outbox exists. The isolated local HTTP test publishes the Snapshot first,
+interrupts, then reopens and independently verifies the pending plan,
+reuses exact immutable bytes, publishes data/Coverage before the signed
+Anchor, and independently rereads the exact candidate roots. Only a
+matching verified readback receipt (including exact three fixture
+locators, not just the Anchor statement) can advance the pin, followed
+by successful readback before deleting the pending file. A retry after
+pin advancement but before removal is idempotent at the current local
+generation; stale generation does not silently advance. Corrupt or
+conflicting pending bytes are never overwritten.
+
+Actual subprocess death tests cover before stage rename, after stage,
+and after pin verification before cleanup. The local HTTP fixture covers
+partial publication and exact retry; it is not evidence of GHCR behavior,
+power-loss durability, remote head visibility/distributed consensus,
+cross-process private key persistence, or native Windows/macOS execution.
+No current application path, production authoring, durable newest-head
+contract, or remote retirement path is activated.

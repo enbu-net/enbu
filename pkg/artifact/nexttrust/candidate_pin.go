@@ -45,6 +45,7 @@ type CandidatePinReceipt struct {
 	proof candidatePinProof
 	value CandidatePinValue
 	prior CandidatePinValue
+	cut   CandidateFixtureCut
 }
 
 var (
@@ -122,7 +123,7 @@ func VerifyCandidateFirstCutPin(ctx context.Context, source *CandidateFixtureOCI
 	value := old.value
 	value.Anchor = obs.Anchor
 	value.Sequence = 1
-	r := &CandidatePinReceipt{proof: candidatePinFirstCut, value: value, prior: old.value}
+	r := &CandidatePinReceipt{proof: candidatePinFirstCut, value: value, prior: old.value, cut: *cut}
 	if !r.valid() {
 		return nil, artifact.ErrInvalid
 	}

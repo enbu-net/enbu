@@ -86,9 +86,16 @@ func (s *Store) regularLockName() error {
 	return nil
 }
 func (s *Store) readLocked() (*nexttrust.CandidatePinState, error) {
-	info, err := s.root.Lstat(pinName)
+	raw, err := s.readRegular(pinName, maxPinBytes, ErrNoCandidatePin)
+	if err != nil {
+		return nil, err
+	}
+	return nexttrust.DecodeCandidatePinState(raw, maxPinBytes)
+}
+func (s *Store) readRegular(name string, limit int, missing error) ([]byte, error) {
+	info, err := s.root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, ErrNoCandidatePin
+		return nil, missing
 	}
 	if err != nil {
 		return nil, err
@@ -96,7 +103,7 @@ func (s *Store) readLocked() (*nexttrust.CandidatePinState, error) {
 	if !info.Mode().IsRegular() {
 		return nil, ErrPinFileBoundary
 	}
-	f, err := s.root.Open(pinName)
+	f, err := s.root.Open(name)
 	if err != nil {
 		return nil, err
 	}
@@ -108,14 +115,14 @@ func (s *Store) readLocked() (*nexttrust.CandidatePinState, error) {
 	if !actual.Mode().IsRegular() || !os.SameFile(info, actual) {
 		return nil, ErrPinFileBoundary
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxPinBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > maxPinBytes {
+	if len(raw) > limit {
 		return nil, artifact.ErrInvalid
 	}
-	return nexttrust.DecodeCandidatePinState(raw, maxPinBytes)
+	return raw, nil
 }
 func (s *Store) Commit(ctx context.Context, receipt *nexttrust.CandidatePinReceipt, expected uint64) (*nexttrust.CandidatePinState, error) {
 	return s.commit(ctx, receipt, expected, nil)
@@ -126,6 +133,14 @@ func (s *Store) commit(ctx context.Context, receipt *nexttrust.CandidatePinRecei
 		return nil, err
 	}
 	defer func() { _ = lock.Close() }()
+	if _, err := s.root.Lstat(issuanceName); err == nil {
+		return nil, ErrCandidateIssuancePending
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return s.commitLocked(ctx, lock, receipt, expected, beforeRename)
+}
+func (s *Store) commitLocked(ctx context.Context, lock *fsutil.Lock, receipt *nexttrust.CandidatePinReceipt, expected uint64, beforeRename func() error) (*nexttrust.CandidatePinState, error) {
 	current, err := s.readLocked()
 	if err != nil && !errors.Is(err, ErrNoCandidatePin) {
 		return nil, err
