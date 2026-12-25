@@ -36,3 +36,11 @@ func PrepareCandidateMembershipTransition(ctx context.Context, source *nexttrust
 func PrepareCandidateMembershipCreation(ctx context.Context, source *nexttrust.CandidateFixtureReader, initial *nexttrust.CandidateFixtureInput, coverage *nexttrust.CandidateFixtureLocator, prior *nexttrust.CandidatePinReceipt, signer signing.Signer, req *nexttrust.CandidateCreationInput, b nexttrust.CandidateCreationBudget) (*nexttrust.CandidateCreationPlan, error) {
 	return nexttrust.PrepareCandidateMembershipCreation(ctx, source, initial, coverage, prior, signer, req, b)
 }
+
+// PrepareCandidateScaleAdmission composes actual verified candidate
+// authority reopening and a fresh reader admission plan. This is the
+// isolated next-protocol authoring boundary; no current application,
+// durable pin, external registry or default protocol selection changes.
+func PrepareCandidateScaleAdmission(ctx context.Context, source *nexttrust.CandidateDeltaFixtureReader, initial *nexttrust.CandidateFixtureInput, prior *nexttrust.CandidateScaleAuthorityReceipt, input *nexttrust.CandidateScaleAdmissionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateCutPlan, error) {
+	return nexttrust.PrepareCandidateScaleAdmission(ctx, source, initial, prior, input, signer, b)
+}

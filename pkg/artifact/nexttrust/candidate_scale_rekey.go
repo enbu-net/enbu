@@ -90,5 +90,5 @@ func candidateCheckScaleRekey(ctx context.Context, reader candidateObjectReader,
 		return nil, err
 	}
 	keep = true
-	return &candidateMembershipContext{scope: next, snapshot: snap, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, rekey: state, retiredScaleDevices: maps.Clone(old.retiredScaleDevices)}, nil
+	return &candidateMembershipContext{scope: next, snapshot: snap, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), scaleOwners: append(slices.Clone(old.scaleOwners), loc.Anchor), history: history, rekey: state, retiredScaleDevices: maps.Clone(old.retiredScaleDevices)}, nil
 }

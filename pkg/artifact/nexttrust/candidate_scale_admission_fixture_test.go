@@ -76,7 +76,7 @@ func candidateOpenScaleGenesisForTest(ctx context.Context, r candidateObjectRead
 		return nil, ErrCandidateCoverageMismatch
 	}
 	keep = true
-	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: in.Initial.Snapshot, anchors: []nextwire.RecordRef{t.anchor.ref}}, nil
+	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: in.Initial.Snapshot, anchors: []nextwire.RecordRef{t.anchor.ref}, scaleOwners: []CandidateFixtureLocator{in.Initial.Anchor}}, nil
 }
 func CandidateAuthorScaleAdmissionForTest(ctx context.Context, source *CandidateFixtureReader, in *CandidateScaleAdmissionForTestInput, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateScaleAdmissionPlanForTest, error) {
 	return secretmem.Run(func() (*CandidateScaleAdmissionPlanForTest, error) {

@@ -69,7 +69,7 @@ func candidateCheckScaleRemoval(ctx context.Context, reader candidateObjectReade
 	}
 	retired[intent.device] = true
 	keep = true
-	out := &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, rekey: rekey, retiredScaleDevices: retired}
+	out := &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), scaleOwners: append(slices.Clone(old.scaleOwners), loc.Anchor), history: history, rekey: rekey, retiredScaleDevices: retired}
 	return &candidateScaleRemovalChecked{context: out, changedTree: changed}, nil
 }
 func candidateCheckScaleRemovalControl(ctx context.Context, reader candidateObjectReader, old, next *candidateAuthenticatedScope, intent *candidateScaleRemovalIntent, role *candidateRole, found *candidateLocatedLeaf, b CandidateFixtureBudget) ([]nextwire.ObjectID, error) {

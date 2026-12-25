@@ -64,7 +64,7 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 		return nil, err
 	}
 	keep = true
-	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, retiredScaleDevices: maps.Clone(old.retiredScaleDevices)}, nil
+	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), scaleOwners: append(slices.Clone(old.scaleOwners), loc.Anchor), history: history, retiredScaleDevices: maps.Clone(old.retiredScaleDevices)}, nil
 }
 
 func candidateCheckScaleAdmissionControl(ctx context.Context, reader candidateObjectReader, s, next *candidateAuthenticatedScope, intent *candidateScaleAdmissionIntent, join *nextwire.UnverifiedJoinRequest, b CandidateFixtureBudget) error {

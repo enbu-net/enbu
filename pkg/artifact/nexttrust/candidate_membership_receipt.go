@@ -124,6 +124,7 @@ type candidateMembershipContext struct {
 	layout              *candidateMembershipLayoutResult
 	rekey               *candidateMembershipRekeyState
 	retiredScaleDevices map[nextwire.DeviceID]bool
+	scaleOwners         []CandidateFixtureLocator
 }
 
 func candidateMakeMembershipReceipt(prior *CandidatePinReceipt, old, next *candidateMembershipContext, cut *CandidateFixtureCut) (*CandidatePinReceipt, error) {

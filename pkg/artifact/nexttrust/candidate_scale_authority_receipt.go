@@ -19,6 +19,7 @@ type candidateScaleAuthorityReceipt struct {
 	value     CandidatePinValue
 	cut       CandidateFixtureCut
 	anchors   []nextwire.RecordRef
+	owners    []CandidateFixtureLocator
 	verified  map[nextwire.RecordRef]*AnchorProof
 	inventory *candidateRosterMembership
 	history   []candidateMembershipHistoryPage
@@ -42,17 +43,20 @@ func candidateMakeScaleAuthorityReceipt(old *candidateMembershipContext, verifie
 	if s.trust.device != g.body.Authority || old.snapshotRoot != loc.Snapshot || s.trust.anchorRoot != loc.Anchor {
 		return nil, artifact.ErrAuthority
 	}
-	r := &candidateScaleAuthorityReceipt{value: CandidatePinValue{Workspace: a.body.Workspace, Scope: a.body.Scope, Device: s.trust.device, Root: g.root.ref, Grant: g.ref, Anchor: a.ref, Term: g.body.Term, Sequence: a.body.Seq}, cut: *loc, anchors: slices.Clone(old.anchors), verified: maps.Clone(verified), inventory: candidateCloneRosterMembership(s.membership), history: slices.Clone(old.history), rekey: old.rekey.clone(), retired: maps.Clone(old.retiredScaleDevices)}
+	r := &candidateScaleAuthorityReceipt{value: CandidatePinValue{Workspace: a.body.Workspace, Scope: a.body.Scope, Device: s.trust.device, Root: g.root.ref, Grant: g.ref, Anchor: a.ref, Term: g.body.Term, Sequence: a.body.Seq}, cut: *loc, anchors: slices.Clone(old.anchors), owners: slices.Clone(old.scaleOwners), verified: maps.Clone(verified), inventory: candidateCloneRosterMembership(s.membership), history: slices.Clone(old.history), rekey: old.rekey.clone(), retired: maps.Clone(old.retiredScaleDevices)}
 	if !r.valid() {
 		return nil, artifact.ErrInvalid
 	}
 	return r, nil
 }
 func (r *candidateScaleAuthorityReceipt) valid() bool {
-	if r == nil || len(r.anchors) == 0 || len(r.anchors) > CandidateBoundedHistoryLimit+1 || uint64(len(r.anchors)) != r.value.Sequence+1 || len(r.verified) != len(r.anchors) || r.anchors[len(r.anchors)-1] != r.value.Anchor || len(r.retired) > CandidateBoundedHistoryLimit || !r.rekey.valid() {
+	if r == nil || !r.value.valid() || len(r.anchors) == 0 || len(r.anchors) > CandidateBoundedHistoryLimit+1 || uint64(len(r.anchors)) != r.value.Sequence+1 || len(r.verified) != len(r.anchors) || len(r.owners) != len(r.anchors) || r.anchors[len(r.anchors)-1] != r.value.Anchor || len(r.retired) > CandidateBoundedHistoryLimit || !r.rekey.valid() {
 		return false
 	}
 	for i, ref := range r.anchors {
+		if !candidateScaleReceiptLocator(&r.owners[i], ref, CandidateFixtureAnchorControl) {
+			return false
+		}
 		a := r.verified[ref]
 		if !a.valid() || a.ref != ref || a.body.Seq != uint64(i) || a.grant.ref != r.value.Grant || a.grant.root.ref != r.value.Root || a.grant.body.Term != r.value.Term || a.grant.body.Authority != r.value.Device || a.body.Workspace != r.value.Workspace || a.body.Scope != r.value.Scope {
 			return false
@@ -65,7 +69,7 @@ func (r *candidateScaleAuthorityReceipt) valid() bool {
 			return false
 		}
 	}
-	if !candidateScaleReceiptLocator(&r.cut.Anchor, r.value.Anchor, CandidateFixtureAnchorControl) || !candidateScaleReceiptLocator(&r.cut.Snapshot, r.value.Anchor, CandidateFixtureSnapshotRoot) || !candidateScaleReceiptLocator(&r.cut.Coverage, r.value.Anchor, CandidateFixtureCoverageRoot) {
+	if r.cut.Anchor != r.owners[len(r.owners)-1] || !candidateScaleReceiptLocator(&r.cut.Anchor, r.value.Anchor, CandidateFixtureAnchorControl) || !candidateScaleReceiptLocator(&r.cut.Snapshot, r.value.Anchor, CandidateFixtureSnapshotRoot) || !candidateScaleReceiptLocator(&r.cut.Coverage, r.value.Anchor, CandidateFixtureCoverageRoot) {
 		return false
 	}
 	generation := r.verified[r.value.Anchor].body.Keys.Generation
@@ -140,7 +144,7 @@ func candidateReopenScaleAuthorityCurrent(ctx context.Context, reader candidateO
 		}
 	}
 	keep = true
-	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: r.cut.Snapshot, anchors: slices.Clone(r.anchors), history: slices.Clone(r.history), rekey: r.rekey.clone(), retiredScaleDevices: maps.Clone(r.retired)}, nil
+	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: r.cut.Snapshot, anchors: slices.Clone(r.anchors), scaleOwners: slices.Clone(r.owners), history: slices.Clone(r.history), rekey: r.rekey.clone(), retiredScaleDevices: maps.Clone(r.retired)}, nil
 }
 
 func candidateScaleReceiptLocator(loc *CandidateFixtureLocator, owner nextwire.RecordRef, role CandidateFixtureRole) bool {

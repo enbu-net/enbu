@@ -12,6 +12,7 @@ import (
 
 const candidateIssuanceKind = "enbu.next.issuance.candidate"
 const candidateMembershipIssuanceKind = "enbu.next.membership-issuance.candidate"
+const candidateScaleIssuanceKind = "enbu.next.scale-issuance.candidate"
 const MaxCandidateIssuanceBytes = 64 << 20
 
 var ErrCandidateIssuanceConflict = errors.New("candidate issuance exact pending plan differs")
@@ -129,16 +130,22 @@ func encodeCandidateMembershipIssuance(plan *CandidateCutPlan, prior *CandidateP
 	return encodeCandidateIssuanceKind(plan, prior, limit, candidateMembershipIssuanceKind, 2)
 }
 func encodeCandidateIssuanceKind(plan *CandidateCutPlan, prior *CandidatePinReceipt, limit int, kind string, version uint64) (*CandidateIssuance, error) {
+	if !prior.valid() {
+		return nil, artifact.ErrInvalid
+	}
+	return encodeCandidateIssuanceValue(plan, &prior.value, limit, kind, version)
+}
+func encodeCandidateIssuanceValue(plan *CandidateCutPlan, prior *CandidatePinValue, limit int, kind string, version uint64) (*CandidateIssuance, error) {
 	if err := checkIssuanceLimit(limit); err != nil {
 		return nil, err
 	}
 	if plan == nil || !prior.valid() {
 		return nil, artifact.ErrInvalid
 	}
-	next := prior.value
+	next := *prior
 	next.Sequence++
 	next.Anchor = plan.Cut.Anchor.Owner
-	body := candidateIssuanceBody{Kind: kind, Version: version, Prior: prior.value, Next: next, Roots: make([]candidateIssuanceRoot, len(plan.Bundles))}
+	body := candidateIssuanceBody{Kind: kind, Version: version, Prior: *prior, Next: next, Roots: make([]candidateIssuanceRoot, len(plan.Bundles))}
 	if len(plan.Bundles) != 3 {
 		return nil, ErrCandidateIssuanceInventory
 	}
@@ -193,7 +200,8 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 	}
 	ordinary := body.Kind == candidateIssuanceKind && body.Version == 1
 	membership := body.Kind == candidateMembershipIssuanceKind && body.Version == 2
-	if !ordinary && !membership || !body.Prior.valid() || !body.Next.valid() ||
+	scale := body.Kind == candidateScaleIssuanceKind && body.Version == 3
+	if !ordinary && !membership && !scale || !body.Prior.valid() || !body.Next.valid() ||
 		body.Prior.Sequence+1 != body.Next.Sequence || !sameCandidatePinIdentity(&body.Prior, &body.Next) ||
 		body.Prior.Anchor == body.Next.Anchor || len(body.Roots) != 3 {
 		return nil, artifact.ErrInvalid

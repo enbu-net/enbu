@@ -1261,3 +1261,56 @@ verified prior evidence; durable state/outbox can only store explicit
 public locators/pending ciphertext and require that reconstruction.
 The prior owner-hint fixture limitation remains. Current app and pin
 formats are not activated or changed by this candidate.
+
+### Actual scale admission local durable outbox (isolated service)
+
+The existing candidate nextrepo authoring, nextpinlocal atomic store
+and nextissuancelocal Begin/Resume are now reused for an actual
+single-owner genesis and the next scale-reader admission, then its
+subsequent second admission. The scale-specific pending format is
+explicitly local v3; v1/v2 existing proof formats/ordinary rules remain
+unchanged. An opaque live scale authority receipt retains the exact
+previously independently observed control-root locators including
+canonical descriptor-set hash for each signed prior Anchor, not only
+its owner statement. Current/pending retained routes must match those
+specific prior locations and exact actual physical prior manifests.
+A supplied same-owner alternate descriptor locator is not trusted.
+
+Preparation independently reopens the actual prior scope, verifies
+the original explicit approved Join and canonical changed tree/pages,
+material, history and Coverage against a pending-only root overlay.
+Every introduced pending object must be consumed; a missing pending
+Snapshot/Coverage object cannot be fetched from elsewhere. A missing
+retained control object can only use its explicit independently
+verified prior physical owner (no recursive/global fallback).
+Pending bytes contain only signed/encrypted objects and public exact
+positions, not plaintext approved name or actual artifact text.
+Verification of pending bytes does not create a publication/pin proof.
+
+The existing atomic store stages the verified plan before transport
+mutation. Local service publishes Snapshot/material then Coverage
+then signed Anchor; the independent actual OCI verifier checks each
+introduced physical root's exact descriptor inventory, its needed
+objects actually read from their own root (not routed to a prior
+owner), and exact canonical projection/authentication. Only the
+resulting actual scale-specific successor receipt advances CAS and
+cleans pending. The local state persists public pin/exact pending
+ciphertext, never the opaque authority proof. Resource limits for
+explicit routes and one direct Commit are checked before copying.
+
+Three actual synthetic localhost tests pass: staged/recovered exact
+19,089 signed ciphertext bytes after only first Snapshot is published;
+a different exact plan, unused object, absent/wrong prior owner, and
+different original approval refuse. Service interruption by a missing
+uploaded blob leaves pending intact; close/reopen store, reconstruct
+actual genesis authority, Resume and independently verify seq1/local
+generation2; duplicate Begin performs no further remote writes.
+A second actual admission similarly interrupts, reconstructs its
+prior proof from initial signed genesis + actual first published
+Anchor and original explicit first approval (not a serialized proof),
+resumes exact pending and commits seq2/local generation3; duplicate
+Begin performs no further remote writes. No signer is used during
+recovery. These are actual local restart/partial-publication tests,
+not a power-loss durability guarantee, provider behavior, automatic
+cold approval reconstruction, cross-term service, scale removal/rekey
+outbox implementation, or current CLI/GUI activation.

@@ -48,6 +48,7 @@ type CandidatePinReceipt struct {
 	cut        CandidateFixtureCut
 	bounded    *candidateBoundedPin
 	membership *candidateMembershipPin
+	scale      *candidateScaleAuthorityReceipt
 }
 
 var (
@@ -70,10 +71,13 @@ func (r *CandidatePinReceipt) valid() bool {
 	}
 	switch r.proof {
 	case candidatePinGenesis:
-		return r.value.Sequence == 0 && r.prior == (CandidatePinValue{})
+		return r.scale == nil && r.value.Sequence == 0 && r.prior == (CandidatePinValue{})
 	case candidatePinSuccessor:
 		if r.value.Sequence == 0 || !r.prior.valid() || r.prior.Sequence+1 != r.value.Sequence || !sameCandidatePinIdentity(&r.prior, &r.value) {
 			return false
+		}
+		if r.scale != nil {
+			return r.bounded == nil && r.membership == nil && r.scale.valid() && r.scale.value == r.value && r.scale.cut == r.cut && len(r.scale.anchors) > 1 && r.scale.anchors[len(r.scale.anchors)-2] == r.prior.Anchor
 		}
 		if r.membership != nil {
 			return r.bounded == nil && r.membership.valid(r)
