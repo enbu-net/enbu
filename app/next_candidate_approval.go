@@ -232,3 +232,32 @@ func (w *NextCandidateApprovalWorkspace) approve(ctx context.Context, req NextCa
 	w.session = out.Next
 	return (&NextCandidateWorkspace{session: w.session}).Status(ctx)
 }
+
+// NextCandidateRosterChoice contains only the name, required permission
+// and active device IDs for explicit selection. No proof or locator DTO.
+type NextCandidateRosterChoice struct {
+	Name    string
+	Writer  bool
+	Devices []nextwire.DeviceID
+}
+type NextCandidateRosterPage struct {
+	Page, TotalPages int
+	LocalGeneration  uint64
+	Choices          []NextCandidateRosterChoice
+}
+
+func (w *NextCandidateApprovalWorkspace) RosterPage(ctx context.Context, page int, pending bool) (NextCandidateRosterPage, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	observed, err := w.session.RosterChoices(ctx, page, pending)
+	if err != nil {
+		return NextCandidateRosterPage{}, nextCandidateError(err)
+	}
+	view := observed.Page
+	out := NextCandidateRosterPage{Page: view.Page, TotalPages: view.TotalPages, LocalGeneration: observed.Position.LocalGeneration, Choices: make([]NextCandidateRosterChoice, 0, len(view.Choices))}
+
+	for _, row := range view.Choices {
+		out.Choices = append(out.Choices, NextCandidateRosterChoice{Name: row.Name, Writer: row.Writer, Devices: row.Devices})
+	}
+	return out, nil
+}

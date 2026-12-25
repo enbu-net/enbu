@@ -1751,3 +1751,38 @@ available and the session reports seq2/gen3 with the prior live artifact.
 This is not installed GUI, live GHCR, a durable authenticated owner directory,
 delegated authority, production key provisioning, or a production protocol
 activation. Default app/CLI/desktop contracts remain unchanged.
+
+### Bounded authority-only roster choices
+
+The tagged authority app no longer needs a manually entered prior device ID
+for the selection flow: `RosterPage(page, pending)` is an explicit read-only
+choice observation backed by the actual prior authority proof. It reopens
+the authority identity and signed Anchor, authenticates its roster index and
+the selected roster page, checks exact page fences/order and selected active
+membership, and rechecks the local pending/current pin and generation before
+returning. It reports only the ordered people's display names, writer flag,
+and active device IDs (needed for explicit selection); authority's own
+person, suspended devices, approval IDs, page locators and keys are omitted.
+The decoded page and output device count remain bounded; missing, malformed,
+retired/inconsistent or out-of-budget evidence fails rather than presenting
+a truncated or fabricated list. The page result is not a grant or a proof of
+possession; selecting a device still independently reads its actual seat and
+card, and then approval uses the existing reviewed explicit comparison.
+
+This operation reads the authority's own role page plus the requested page;
+it does not enumerate the other roster pages or claim completeness from any
+single page. The initial emergency bootstrap verified all pages separately.
+No discovery, search, default registration, real GUI or provider mutation
+is implied. The loopback fixture uses public synthetic identities and tests
+missing unrelated versus selected page after complete verified prior
+bootstrap, permission display, invalid pages and wrong authority. The
+writable tagged app integration chooses an actual device from this page
+before Select and repeats the explicit pending selection after interruption;
+the old session is no longer accepted after verified completion.
+
+In the three-person emergency fixture, after authenticating all three initial
+pages, page 2 succeeds with page 1 deliberately absent: 4 manifest GETs and
+15 blob GETs including the actual prior authority/Snapshot/history checks.
+Requesting absent page 1 fails closed. The one-page application flow and
+three-page authority observation are separate from production-scale
+membership admission or GUI latency measurements.

@@ -97,13 +97,25 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	getWrites := func() int { f.r.mu.Lock(); defer f.r.mu.Unlock(); return f.r.writes }
+	page, err := port.RosterPage(ctx, 0, false)
+	if err != nil || page.TotalPages != 1 || page.LocalGeneration != 2 || len(page.Choices) != 1 || page.Choices[0].Writer || len(page.Choices[0].Devices) != 1 || page.Choices[0].Devices[0] != reader.Approval.ExpectedDevice || page.Choices[0].Name != reader.Approval.Name {
+		t.Fatal(page, err)
+	}
+	if _, err := port.RosterPage(ctx, 1, false); err == nil {
+		t.Fatal("invalid roster page")
+	}
+
 	reviewAndSelect := func(pending bool) app.NextCandidateApprovalRequest {
 		t.Helper()
 		rev, e := port.Review(ctx, join.Join.Owner.Statement, pending)
 		if e != nil {
 			t.Fatal(e)
 		}
-		sel, e := port.Select(ctx, reader.Approval.ExpectedDevice, pending)
+		page, e := port.RosterPage(ctx, 0, pending)
+		if e != nil || len(page.Choices) != 1 || len(page.Choices[0].Devices) != 1 {
+			t.Fatal(page, e)
+		}
+		sel, e := port.Select(ctx, page.Choices[0].Devices[0], pending)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -181,6 +193,13 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	before = getWrites()
 	if _, err := port.Retry(ctx, req); err == nil || getWrites() != before {
 		t.Fatal("duplicate completed retry accepted")
+	}
+	afterPage, err := port.RosterPage(ctx, 0, false)
+	if err != nil || afterPage.LocalGeneration != 3 || len(afterPage.Choices) != 1 || len(afterPage.Choices[0].Devices) != 2 {
+		t.Fatal(afterPage, err)
+	}
+	if out, e := session.RosterChoices(ctx, 0, false); out != nil || e == nil {
+		t.Fatal("stale session roster page accepted", out, e)
 	}
 	current, err := port.Status(ctx)
 	if err != nil || current != done {

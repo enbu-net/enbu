@@ -182,3 +182,33 @@ func (s *ScaleStatusSession) ReviewPosition(ctx context.Context, pending bool) (
 func (s *ScaleStatusSession) SelectPendingExistingDevice(ctx context.Context, device nextwire.DeviceID) (*nexttrust.CandidateExistingDeviceSelection, error) {
 	return s.selectPendingExistingDevice(ctx, device)
 }
+
+type ScaleRosterChoicesObservation struct {
+	Page     *nexttrust.CandidateRosterChoicePage
+	Position ScaleReviewPosition
+}
+
+// RosterChoices exposes a bounded authority-only display page. Selection
+// and approval still independently verify the actual selected seat/card.
+func (s *ScaleStatusSession) RosterChoices(ctx context.Context, page int, pending bool) (*ScaleRosterChoicesObservation, error) {
+	before, err := s.ReviewPosition(ctx, pending)
+	if err != nil {
+		return nil, err
+	}
+	access, delta, err := s.scaleOperation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	choices, err := nexttrust.ReadCandidateScaleRosterChoices(ctx, delta, access.Initial, access.Prior, page, s.budget)
+	if err != nil {
+		return nil, err
+	}
+	after, err := s.ReviewPosition(ctx, pending)
+	if err != nil {
+		return nil, err
+	}
+	if before != after {
+		return nil, nexttrust.ErrCandidatePinGeneration
+	}
+	return &ScaleRosterChoicesObservation{Page: choices, Position: after}, nil
+}
