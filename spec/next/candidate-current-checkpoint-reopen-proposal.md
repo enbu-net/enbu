@@ -289,3 +289,120 @@ material, missing required current chunk/Snapshot/Anchor all fail
 closed. The same-position negative checks mismatch against an
 already accepted exact pin; it is not global fork discovery or
 a verdict about alternate valid signatures of one statement.
+
+## 7. Separate sparse exact signed-link reader (candidate)
+
+The existing pure `CheckSameTermPath` already checks the greedy path and
+its exact linked object/statement IDs, including same-statement alternate
+valid envelopes and a distinct statement at the pin position. The new
+read adapter does not change that verifier. It takes an already verified
+Anchor/Grant witness, actual exact declared Grant locator, a separately
+provided immutable known Anchor locator index and an explicit candidate
+target reference/sequence. It re-reads the exact signed Grant under the
+existing checked Root/previous Grant, plus the actual Authority card.
+It then fetches only the target Anchor and the greedy linked Anchors,
+checking each actual signed record, expected sequence, exact reference
+and greedy link before the next read, and calls the existing path
+classifier on the resulting proofs. Missing/malformed links are errors
+(unknown relation), not a fork verdict. No key tree, roster, Snapshot,
+Coverage or historical Join is fetched by this operation.
+
+The local known-locator index is bounded and must map exact record refs
+to exact Anchor-control locations; it is neither discovery nor a
+normative authenticated durable owner directory. The target is a
+candidate supplied by an internal resolver, not a verified newest head.
+Prior accepted Root/Grant trust and active-Grant decisions remain outside
+this link observation; it never authorizes rights, records a review,
+moves a pin, publishes or prunes.
+
+The independent fixture signs an administrative chain using real signing
+keys. For each k (0,1,2,3,63,64,65,1000) from a nonzero pin, only the
+greedy path's roots plus exact Grant/card exist in the read-only loopback
+registry. Actual fetched signed Anchor records and manifest/blob GET
+counts are checked against the path bound; the separate Grant and card
+read count is not disguised as Anchor data work. Actual missing linked
+manifest, missing exact locator, wrong signed link/sequence, distinct
+statement at the pin and alternative valid same-statement envelope are
+separate outcomes. This is fixture link verification, not a native GUI,
+cross-term catch-up, durable restart or provider discovery benchmark.
+
+Observed actual reads (the local registry contains only that exact
+path; no data-plane state and no live provider):
+
+| missed Anchors k | signed Anchor records | manifest GETs | blob GETs |
+|---:|---:|---:|---:|
+| 0 | 1 | 2 | 3 |
+| 1 | 2 | 3 | 4 |
+| 2 | 2 | 3 | 4 |
+| 3 | 3 | 4 | 5 |
+| 63 | 7 | 8 | 9 |
+| 64 | 2 | 3 | 4 |
+| 65 | 3 | 4 | 5 |
+| 1000 | 7 | 8 | 9 |
+
+In this fixture each link clears the highest set bit of k, so it fetches
+exactly popcount(k)+1 signed Anchor records, including the final record
+at the pin position. The separate actual Grant and card add one manifest
+and two blobs. All other HTTP methods = 0. This measurement excludes
+acquisition of the exact known locator index and prior accepted Root
+proof. The independent chain signs 1,018 actual Anchors for the 1,000-miss
+case; only the seven required Anchor manifests are available to that
+reader.
+
+## 8. Revocation baseline questions before a new pin can be accepted
+
+Do not convert `ObserveSuppliedApproval` (the existing plaintext-only
+classification) or a signed sparse link proof into authorization. The
+two models cover different aspects and a real sparse implementation
+must make their shared observable contract explicit.
+
+- `next_authority.qnt` models read/write as separate rights and computes
+  `nextRevoked`/ghost `oracleMove` across actual membership transitions.
+  On a skipped-base review it keeps the old observed revocations and
+  rights dropped at the new first Anchor; only emergency Root-approved
+  membership can remove the held revocations at adoption. Subsequent
+  explicit additions count after a verified new pin.
+- `next_keys.qnt` models per-device active/suspended/removed status,
+  approval tokens, and `catchUp` from current roster alone. Its
+  `reviewedHandover` resets `baseApproval` to the first term value,
+  ignoring token redraws at that handover; subsequent explicit
+  re-approvals count against that baseline. The exact sequence of
+  review/first-Anchor adoption vs later re-approval and the per-right
+  interpretation must be reconciled, not silently inferred from one
+  model.
+
+The application wire has person-level rights, device-level approvals.
+A writer-only revocation keeps read access. A rule must state exactly
+which active device approval tokens are refreshed when a person's
+write right is explicitly restored, and which changes (unrelated
+device addition, rights change, suspend/resume) cannot masquerade as
+re-approval of a different observed revoked right. The device-only
+`next_keys` comparison alone is not the proof of the per-right
+`next_authority` invariant. Until reviewed, keep typed observations
+such as unchanged/changed/baseline unknown, not an automatic grant.
+
+A candidate persistent observed-baseline shape would need exact
+workspace/scope/device, accepted Root/Grant/Anchor reference and
+generation; typed per-device/per-right entries with known previous
+approval and observed revocation position; reviewed transition
+decisions; and a rules-version domain. It should preserve the difference
+between an observed revoked right, a right never observed, a device
+not in the selected page, and unknown/invalid evidence. Removed devices
+may no longer exist in the current roster, so regenerating an empty
+baseline from current active members is unsafe. This is local trusted
+state, not a new signed wire record or an assertion of a complete
+global membership history.
+
+There is also a key-availability distinction needing explicit review:
+the prose says a skipped-base handover uses the first Anchor's approval
+baseline while ordinary catch-up uses only the current tree/data key
+and never needs old keys. Permanent administrative roster ciphertext
+is not necessarily readable by a device that did not have that term's
+first-generation key (e.g. admitted later). Retention of bytes alone
+does not establish that baseline. A future design must specify how the
+first-Anchor baseline is authentically available to a reviewed device,
+or stop/review when it is unavailable. Do not grant access to an old
+scope key simply to satisfy a baseline query, and do not treat a
+self-declared newer approval as evidence of re-approval after that
+baseline. The existing same-term, exact accepted-pin read fixture
+does not exercise this exceptional cross-term decision.
