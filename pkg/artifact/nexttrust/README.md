@@ -324,3 +324,24 @@ storage observations, so `HorizonNoBlockInSuppliedObjects` is exactly
 that narrow observation, not a claim of safe forget/deletion. All proofs
 remain isolated from storage, key authentication, real pruning and
 persistent pin advancement.
+
+## Experiments (`candidate_*`)
+
+Everything named `candidate` runs the verifiers above on records that are
+really signed and encrypted, to find out whether the specification works from
+end to end and what it costs. It is not a design commitment and no product
+code calls it.
+
+| Part | What it tries |
+| --- | --- |
+| `candidate_fixture_*` | Opens a scope from its Root to its material: tree, seats, roster, Changes, Snapshot, coverage, with roots kept in memory or in a loopback OCI registry |
+| `candidate_first_cut*`, `candidate_second_cut*`, `candidate_bounded_*`, `candidate_incremental_*` | Writes Commits and cuts and checks each against its predecessor |
+| `candidate_admission_*`, `candidate_promotion_*`, `candidate_removal_*`, `candidate_postremoval_*`, `candidate_membership_*` | Adds a reader, makes them a writer, removes them, and encrypts the values again |
+| `candidate_scale_*`, `candidate_tree_*`, `candidate_roster_page_*`, `candidate_seat_page_*` | Edits only the changed path and pages of a scope with up to 1,000 people |
+| `candidate_issuance*`, `candidate_pin*` | Encodes the outbox and the pin that [nextpinlocal](../nextpinlocal) stores and [nextissuancelocal](../nextissuancelocal) resumes after an interruption |
+| [nextrepo](../nextrepo) | Creates a genesis workspace and exposes the authoring steps |
+| [nextfixtureoci](../nextfixtureoci) | Reads and publishes over OCI, on a loopback address only |
+| [internal/nextcandidate](../internal/nextcandidate) | Seals packs with AES-256-GCM (`pack-aead` in protocol.cddl) |
+
+The root manifests, root addresses and history pages used here are test
+formats, not the ones of the specification.
