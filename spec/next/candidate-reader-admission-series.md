@@ -81,3 +81,9 @@ full lifecycle 60-admission performance gate. The fixture excludes
 network write/publication, discovery, actual pruning, storage
 backend semantics, membership operations outside its narrow
 addition case, and production implementation.
+
+The separate [actual local publication fixture](candidate-local-oci-publication.md)
+measures HTTP HEAD/POST/PUT plus fresh verification. Its counts show
+that fixed new unique IDs alone do not bound fresh publication HEAD
+work or total manifest bytes. The current stack remains a synthetic
+local protocol/layout experiment.
