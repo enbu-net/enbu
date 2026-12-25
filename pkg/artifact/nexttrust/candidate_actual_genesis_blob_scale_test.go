@@ -126,9 +126,10 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 		t.Fatal("stale approval accepted or wrote", result, err)
 	}
 	result, err := nexttrust.CandidateRemoveAfterActualScaleForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, removal, f.device.signer, state.publish, f.budget)
-	if err != nil || result == nil || result.Generation != 8 || result.Pending != 1 || !result.RemovedTreeDenied || result.RemovedPrevious.Digest != want || result.ContinuingCurrent.Digest != want {
+	if err != nil || result == nil || result.Generation != 8 || result.Pending != 1 || !result.RemovedTreeDenied || !result.ReceiptTamperDenied || result.ReceiptReopenReads == 0 || result.RemovedPrevious.Digest != want || result.ContinuingCurrent.Digest != want {
 		t.Fatal(result, len(state.published), err)
 	}
+	t.Logf("separate opaque receipt current reopen: %d object reads/%d manifests, altered anchor/root/prior proof refused", result.ReceiptReopenReads, result.ReceiptReopenManifests)
 	t.Logf("actual removed earliest admitted reader: generation8, pending%d, prior material retained, old actual tree keys denied, continuing full material verified; author%d/%d manifests, independent authority%d/%d manifests, changed tree%d, new control%d", result.Pending, result.AuthorReads, result.AuthorManifests, result.VerifyReads, result.VerifyManifests, result.TreeIntroduced, result.ControlObjects)
 
 	if result.Rekey == nil || result.Rekey.Generation != 8 || result.Rekey.Sequence != 8 || result.Rekey.Remaining != 0 || result.Rekey.ControlObjects != 1 || !result.Rekey.OldChunkIDsAbsent || !result.Rekey.RemovedDenied || result.Rekey.Current.Digest != want {

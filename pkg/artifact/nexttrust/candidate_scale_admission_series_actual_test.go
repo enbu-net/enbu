@@ -162,4 +162,14 @@ func checkExactScaleReplay(t *testing.T, base *nexttrust.CandidateFixtureOCIRead
 		t.Fatal(cold, warm, m0, m1, m2, b0, b1, b2)
 	}
 	t.Logf("exact 60 authority replay cold manifest GET %d→warm %d; blob GET unchanged %d; per admission manifests first/last %d/%d→%d/%d range %d–%d→%d–%d; retained prior root metadata %d roots/%d descriptors; final identical live%d history%d", m1-m0, m2-m1, b1-b0, cold.FirstManifests, cold.LastManifests, warm.FirstManifests, warm.LastManifests, cold.MinManifests, cold.MaxManifests, warm.MinManifests, warm.MaxManifests, warm.CacheRoots, warm.CacheObjects, warm.Live, warm.History)
+	reopened, err := nexttrust.CandidateReopenScaleReplayForTest(t.Context(), state.finalDelta, in, cold, steps[len(steps)-1].Approval.ExpectedDevice, b)
+	if err != nil || reopened.Final != cold.Final || reopened.Live != cold.Live || reopened.History != cold.History || reopened.CompleteRosterPages != 0 || reopened.Reads > 20 {
+		t.Fatal(reopened, err)
+	}
+	m3, b3, o3 := r.counts()
+	if o3 != o2 || m3-m2 != reopened.Manifests || b3-b2 != reopened.Reads {
+		t.Fatal("receipt separate HTTP accounting", m3, b3, o3, reopened)
+	}
+	t.Logf("actual sixty-admission current receipt reopen %d object/%d manifest GET, complete roster pages%d, exact same final live%d history%d", reopened.Reads, reopened.Manifests, reopened.CompleteRosterPages, reopened.Live, reopened.History)
+
 }

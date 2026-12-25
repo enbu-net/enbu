@@ -92,6 +92,7 @@ func (c *candidatePermanentManifestCache) seed(r candidateObjectReader, verified
 }
 
 type CandidateScaleReplayForTest struct {
+	receipt                                                   *candidateScaleAuthorityReceipt
 	InitialReads, InitialManifests                            int
 	AuthorityReads, AuthorityManifests                        int
 	FirstManifests, LastManifests, MinManifests, MaxManifests int
@@ -158,6 +159,11 @@ func candidateReplayScaleWithPermanentEvidence(ctx context.Context, base *Candid
 			out.CacheRoots = len(cache.roots)
 			out.CacheObjects = cache.objects
 		}
+		out.receipt, err = candidateMakeScaleAuthorityReceipt(old, verified, &cuts[len(cuts)-1])
+		if err != nil {
+			return nil, err
+		}
+
 		return out, nil
 	})
 }
@@ -288,5 +294,32 @@ func CandidateObserveWarmManifestLossForTest(ctx context.Context, base *Candidat
 		}
 		cold, err := base.ReadExactObject(ctx, &in.Initial.Anchor, a.body.Keys.Tree, b.MaxPackBytes)
 		return cold == nil && err != nil, nil
+	})
+}
+
+type CandidateScaleReceiptReopenForTest struct {
+	Reads, Manifests, CompleteRosterPages, Live, History int
+	Final                                                nextwire.RecordRef
+}
+
+func CandidateReopenScaleReplayForTest(ctx context.Context, delta *CandidateDeltaFixtureReader, in *CandidateScaleAdmissionForTestInput, old *CandidateScaleReplayForTest, expectedDevice nextwire.DeviceID, b CandidateFixtureBudget) (*CandidateScaleReceiptReopenForTest, error) {
+	if old == nil || !old.receipt.valid() {
+		return nil, artifact.ErrInvalid
+	}
+	return secretmem.Run(func() (*CandidateScaleReceiptReopenForTest, error) {
+		r, err := delta.candidateSeriesOperation(maps.Clone(old.receipt.verified))
+		if err != nil {
+			return nil, err
+		}
+		c := &candidateCountingReader{reader: r}
+		current, err := candidateReopenScaleAuthorityReceipt(ctx, c, &in.Initial, old.receipt, b)
+		if err != nil {
+			return nil, err
+		}
+		defer current.scope.close()
+		if current.scope.membership == nil || !current.scope.membership.hasDevice(expectedDevice) {
+			return nil, artifact.ErrAuthority
+		}
+		return &CandidateScaleReceiptReopenForTest{Reads: c.reads, Manifests: candidateSeriesManifestReads(r), CompleteRosterPages: current.scope.bootstrapPages, Live: len(current.snapshot.candidates), History: len(current.history), Final: current.scope.trust.anchor.ref}, nil
 	})
 }

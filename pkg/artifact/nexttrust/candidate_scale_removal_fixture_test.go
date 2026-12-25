@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha512"
 	"fmt"
+	"maps"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -20,6 +21,8 @@ type CandidateScaleRemovalRequestForTest struct {
 	ContinuingMaterial              CandidateScaleMaterialReaderForTest
 }
 type CandidateScaleRemovalObservationForTest struct {
+	ReceiptReopenReads, ReceiptReopenManifests                                                            int
+	ReceiptTamperDenied                                                                                   bool
 	Rekey                                                                                                 *CandidateScaleRekeyObservationForTest
 	Generation                                                                                            uint64
 	Pending                                                                                               int
@@ -32,30 +35,105 @@ func CandidateRemoveAfterActualScaleForTest(ctx context.Context, base *Candidate
 	if len(steps) != len(cuts) || request == nil || request.Device != request.RemovedMaterial.Device || len(cuts) >= CandidateBoundedHistoryLimit || request.CompleteRekey && len(cuts)+2 > CandidateBoundedHistoryLimit || request.NextAdmission != nil && (!request.CompleteRekey || len(cuts)+3 > CandidateBoundedHistoryLimit) {
 		return nil, artifact.ErrInvalid
 	}
+	receipt, err := candidateReplayScaleReceiptForTest(ctx, base, delta, in, steps, cuts, b.Fixture)
+	if err != nil {
+		return nil, err
+	}
+	// The replay's prior secretmem operation and scope have finished.
+	// The next authority operation owns a separately reopened actual key
+	// context; the opaque proof retains no prior key or plaintext.
 	return secretmem.Run(func() (*CandidateScaleRemovalObservationForTest, error) {
+		if err := candidateRejectAlteredScaleReceiptForTest(receipt); err != nil {
+			return nil, err
+		}
+		verified := maps.Clone(receipt.verified)
+		wrongIdentity := in.Initial
+		wrongIdentity.Identity = request.RemovedMaterial.Identity
+		wrongReader, err := delta.candidateSeriesOperation(verified)
+		if err != nil {
+			return nil, err
+		}
+		refused, err := candidateReopenScaleAuthorityReceipt(ctx, wrongReader, &wrongIdentity, receipt, b.Fixture)
+		if refused != nil {
+			refused.scope.close()
+			return nil, artifact.ErrAuthority
+		}
+		if err == nil {
+			return nil, artifact.ErrAuthority
+		}
+		r, err := delta.candidateSeriesOperation(verified)
+		if err != nil {
+			return nil, err
+		}
+		c := &candidateCountingReader{reader: r}
+		old, err := candidateReopenScaleAuthorityReceipt(ctx, c, &in.Initial, receipt, b.Fixture)
+		if err != nil {
+			return nil, err
+		}
+		defer old.scope.close()
+		reads, manifests := c.reads, candidateSeriesManifestReads(r)
+		out, err := candidateActualScaleRemovalForTest(ctx, delta, old, in, request, verified, signer, publish, b)
+		if err != nil {
+			return nil, err
+		}
+		out.ReceiptReopenReads = reads
+		out.ReceiptReopenManifests = manifests
+		out.ReceiptTamperDenied = true
+		return out, nil
+	})
+}
+func candidateReplayScaleReceiptForTest(ctx context.Context, base *CandidateFixtureOCIReader, delta *CandidateDeltaFixtureReader, in *CandidateScaleAdmissionForTestInput, steps []CandidateScaleStepForTest, cuts []CandidateFixtureCut, b CandidateFixtureBudget) (*candidateScaleAuthorityReceipt, error) {
+	return secretmem.Run(func() (*candidateScaleAuthorityReceipt, error) {
 		r, err := base.candidateOperation()
 		if err != nil {
 			return nil, err
 		}
-		old, err := candidateOpenScaleGenesisForTest(ctx, r, in, b.Fixture)
+		old, err := candidateOpenScaleGenesisForTest(ctx, r, in, b)
 		if err != nil {
 			return nil, err
 		}
 		defer func() { old.scope.close() }()
 		verified := map[nextwire.RecordRef]*AnchorProof{old.scope.trust.anchor.ref: old.scope.trust.anchor}
+		loc := CandidateFixtureCut{Anchor: in.Initial.Anchor, Snapshot: in.Initial.Snapshot, Coverage: in.Coverage}
 		for i := range steps {
 			st := &steps[i]
 			intent := &candidateScaleAdmissionIntent{approval: st.Approval, slot: st.Slot, person: st.Person, commits: st.Commits}
-			next, _, _, err := candidateReplayScaleStepWithEvidence(ctx, delta, old, in, intent, &cuts[i], verified, nil, b.Fixture)
+			next, _, _, err := candidateReplayScaleStepWithEvidence(ctx, delta, old, in, intent, &cuts[i], verified, nil, b)
 			if err != nil {
 				return nil, err
 			}
 			old.scope.close()
 			old = next
+			loc = cuts[i]
 		}
-		return candidateActualScaleRemovalForTest(ctx, delta, old, in, request, verified, signer, publish, b)
+		return candidateMakeScaleAuthorityReceipt(old, verified, &loc)
 	})
 }
+func candidateRejectAlteredScaleReceiptForTest(r *candidateScaleAuthorityReceipt) error {
+	wrong := *r
+	wrong.value.Anchor.Object[0] ^= 1
+	if wrong.valid() {
+		return ErrCandidatePinIdentity
+	}
+	wrong = *r
+	wrong.cut.Snapshot.Owner.Object[0] ^= 1
+	if wrong.valid() {
+		return ErrCandidatePinIdentity
+	}
+	wrong = *r
+	wrong.cut.Anchor.Root[0] ^= 1
+	if wrong.valid() {
+		return ErrCandidatePinIdentity
+	}
+	wrong = *r
+	wrong.verified = maps.Clone(r.verified)
+	delete(wrong.verified, wrong.anchors[0])
+	if wrong.valid() {
+		return ErrCandidatePinIdentity
+	}
+	return nil
+}
+
 func candidateActualScaleRemovalForTest(ctx context.Context, delta *CandidateDeltaFixtureReader, old *candidateMembershipContext, in *CandidateScaleAdmissionForTestInput, request *CandidateScaleRemovalRequestForTest, verified map[nextwire.RecordRef]*AnchorProof, signer signing.Signer, publish CandidateScalePublicationForTest, b CandidateFirstCutBudget) (*CandidateScaleRemovalObservationForTest, error) {
 	intent := &candidateScaleRemovalIntent{device: request.Device, approval: request.Approval}
 	ar, err := delta.candidateSeriesOperation(verified)

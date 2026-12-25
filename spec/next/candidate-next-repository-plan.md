@@ -1219,3 +1219,45 @@ fails actual current scope opening. This establishes one actual mixed
 add/remove/rekey/fresh-add lifecycle, not arbitrary suspension/resume,
 multi-device person changes, re-admission policy, production persistence,
 or a 1,000-member complete-refresh measurement.
+
+### Opaque in-process authority receipt, independent current reopening
+
+A private isolated scale authority receipt now retains only the exact
+verified public same-term Root/Grant/Anchor identities and bounded
+consecutive chain proofs, exact current root locators, immutable
+verified device/leaf inventory plus incremental IDs and retired
+identity set, history page IDs/byte sizes/generations, and private
+in-memory one-way random-DEK commitments/rekey progress. Its type has
+no raw scope or material keys, plaintext Snapshot values, names,
+member identities, or transport credentials. It is not serializable
+as trusted state and still requires the actual authority identity.
+The exact receipt Bindings/Anchor IDs cannot be changed to authorize a
+different scope or position. An altered anchor, logical root, snapshot
+owner, missing prior proof, and an actual nonauthority private identity
+are refused.
+
+The actual prior signing and recipient key fixture runs its old proof
+inside one secretmem operation, closes its old scope, then independently
+reopens the exact current Anchor and actual selected authority path,
+decrypts/checks the current signed Snapshot, checks exact history index
+and any pending rekey metadata, and carries only the opaque verified
+inventory bound to that exact current Anchor. No prior plaintext or
+key is reused and no entire roster scan is required. The preceding
+actual 60-admission cold replay constructs the opaque receipt first;
+a separate fresh local OCI read operation checks the same exact final
+Anchor and data without repeating that earlier chain replay: 16 logical
+object / 6 manifest GET, 0 complete roster pages, same one live version
+and one retained history entry. The actual six-admission binary
+workspace then independently reopens 14 objects / 6 manifests before
+authoring its verified removal/rekey/fresh-add lifecycle; its actual
+recipient proofs still pass.
+
+This is an in-process proof over an already verified bounded chain
+(64 local candidate transitions), not a cold durable restart cost
+claim, evidence of current newest-head discovery, provider root-health
+audit, general cross-term receipt, or a trust claim about an arbitrary
+serialized local file. A restart must reconstruct independently
+verified prior evidence; durable state/outbox can only store explicit
+public locators/pending ciphertext and require that reconstruction.
+The prior owner-hint fixture limitation remains. Current app and pin
+formats are not activated or changed by this candidate.
