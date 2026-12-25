@@ -16,13 +16,16 @@ import (
 )
 
 // retireFlatLocalFixture models only the documented synthetic ownership
-// relation: after removing one data root, collect blobs not owned by
+// relation: after removing one exact root, collect blobs not owned by
 // any remaining root in that exact repo. This is not GHCR behavior.
-func (r *fixturePublishingRegistry) retireFlatLocalFixture(t *testing.T, root nexttrust.CandidateOCIManifestID) {
+func (r *fixturePublishingRegistry) retireFlatLocalFixture(t *testing.T, repo string, root nexttrust.CandidateOCIManifestID) {
 	t.Helper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	prefix := "/v2/" + testDataRepo
+	if repo != testDataRepo && repo != testControlRepo {
+		t.Fatal("unexpected local fixture repository")
+	}
+	prefix := "/v2/" + repo
 	key := prefix + "/manifests/sha256:" + hex.EncodeToString(root[:])
 	if _, ok := r.responses[key]; !ok {
 		t.Fatal("test root missing")
@@ -84,7 +87,7 @@ func TestCandidateDeltaFlatSharedMaterialSurvivesLocalRetirement(t *testing.T) {
 		return reader
 	}
 	readSurvivor()
-	r.retireFlatLocalFixture(t, v.Bindings[0].Manifest)
+	r.retireFlatLocalFixture(t, testDataRepo, v.Bindings[0].Manifest)
 	reader := readSurvivor()
 	id := nextwire.ObjectID(sha512.Sum384(shared))
 	if raw, err := reader.ReadExactObject(t.Context(), &locs[0], id, len(shared)); err == nil || raw != nil {

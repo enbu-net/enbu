@@ -32,11 +32,12 @@ const (
 	CandidateFixtureSnapshotRoot
 	CandidateFixtureCommitRoot
 	CandidateFixtureCoverageRoot
+	CandidateFixtureCoverageCarry
 )
 
 func (r CandidateFixtureRole) placement() (CandidateFixturePlacement, bool) {
 	switch r {
-	case CandidateFixtureRootRecord, CandidateFixtureGrantRecord, CandidateFixtureAnchorControl, CandidateFixtureCoverageRoot:
+	case CandidateFixtureRootRecord, CandidateFixtureGrantRecord, CandidateFixtureAnchorControl, CandidateFixtureCoverageRoot, CandidateFixtureCoverageCarry:
 		return CandidateFixtureControl, true
 	case CandidateFixtureSnapshotRoot, CandidateFixtureCommitRoot:
 		return CandidateFixtureData, true
