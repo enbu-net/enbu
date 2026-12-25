@@ -1389,3 +1389,42 @@ existing public scale admission input still means a new distinct
 person and does not silently accept this operation. Future explicitly
 authorized same-person transitions must carry the full selected
 existing-device approval in their durable pending plan.
+
+### Actual 1,000 people × three distinct devices (isolated scale fixture)
+
+The previous 1,000-device fixture had only one device per person.
+This separate fixture constructs 1,000 people, all 3,000 distinct
+synthetic signing cards and hybrid age recipients, the complete
+scope's authenticated roster/seat pages and 4-ary tree. The initial
+control root contains 4,416 objects totaling 23,021,270 bytes (object
+bytes, not the manifest JSON). Three devices of one selected person
+independently decrypt and replay the same two actual signed Commits
+to the same live view. One indexed reader uses five real HPKE opens,
+16 initial emergency commitment pages, only two role pages, and
+two path-index pages. Actual read-only local OCI replay of one
+selected identity uses six manifest GET and 48 blob GET.
+
+The earlier explicit 4096-layer local reader budget still rejects
+this root. A separate 8192-layer budget is used ONLY for this
+synthetic measurement; existing limits and rejection tests are
+unchanged. This identifies a genuine initial flat-root descriptor
+count pressure, not evidence that a provider accepts 8192 layers.
+No GHCR request or provider-write/retention claim is made.
+
+An actual signed Join then admits a fourth device of one existing
+person (selecting the third current device and its exact approval).
+The independently verified signed Anchor, exact revised roster/seat
+pages, selected path, Snapshot, Coverage and history preserve the
+same live view. All three old device identities of that person and
+the separate new identity open the actual updated Snapshot. Preseeded
+old roots in local loopback OCI: initial author reads 33 objects,
+author reads 52 (tree 20), introduces 14 new control objects;
+publication HEAD20/POST20/blob PUT20/manifest PUT3. Independent
+authority readback uses 72 objects/six manifests after initial
+33 objects/five manifests; new recipient 12/two and three old
+recipients together 33/nine. Total 22 manifest GET, 150 blob GET
+(including independent initial proof, authority, and all four
+recipient reads). Exact one live value and history event. These
+counts do not satisfy or replace the old production 32-request
+admission gate. The experiment uses actual private keys only in
+individual local recipient tests, not in authority authoring.

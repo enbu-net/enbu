@@ -4,10 +4,14 @@ import (
 	"crypto/hpke"
 	"crypto/sha256"
 	"encoding/binary"
+	"net/http/httptest"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
@@ -38,7 +42,15 @@ func completeFixtureLeaves(t *testing.T, r *nexttrust.RootProof, scope nextwire.
 		if err != nil {
 			t.Fatal(err)
 		}
-		leaf, id := fixturePack(t, r, scope, nextwire.TreeLeaf, fixtureEncode(t, []any{m.slot, m.person, priv.PublicKey().Bytes(), []any{[]any{m.device.id, wrap}}, authority}))
+		wraps := []any{[]any{m.device.id, wrap}}
+		for _, x := range m.extra {
+			w, err := age.EncryptForPublicKeys(seed[:], []string{x.device.card.Recipient})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wraps = append(wraps, []any{x.device.id, w})
+		}
+		leaf, id := fixturePack(t, r, scope, nextwire.TreeLeaf, fixtureEncode(t, []any{m.slot, m.person, priv.PublicKey().Bytes(), wraps, authority}))
 		objects = append(objects, leaf)
 		children = append(children, fixtureChildKey{id: id, public: priv.PublicKey(), index: m.slot})
 	}
@@ -122,4 +134,84 @@ func TestCandidateIndexedActual1000DeviceFixture(t *testing.T) {
 	checkDensePageEditor(t, f, members, budget)
 	checkDenseIntegratedAdmission(t, f, members, budget)
 	checkDenseProposedContentLocators(t, f)
+}
+
+// 1,000 distinct people, three real distinct synthetic cards and age
+// recipients each. This is the first actual 3,000-device fixture, not
+// the earlier 1,000-device single-person-card case.
+func TestCandidateActual1000People3000Devices(t *testing.T) {
+	t.Parallel()
+	opt := multiFixtureOptions{depth: 5, indexed: true, count: 1000}
+	members := multiMembers(t, opt)
+	for i := range members {
+		for j := 1; j <= 2; j++ {
+			seed := sha256.Sum256(binary.BigEndian.AppendUint64([]byte("synthetic additional device"), uint64(i*2+j)))
+			d, p := fixtureDeviceBytes(t, seed[:])
+			members[i].extra = append(members[i].extra, fixtureExtraDevice{device: d, pair: p, approval: nextwire.ApprovalID{byte(j + 1)}})
+		}
+	}
+	f := buildMultiFixtureWithMembers(t, opt, members)
+	b := candidateBudget
+	b.Payload.MaxBytes = 1 << 20
+	in := f.in
+	in.Device = members[420].extra[1].device.id
+	in.Identity = members[420].extra[1].pair.Identity
+	out, err := nexttrust.RunCandidateFixtureReplay(t.Context(), f.reader, &in, b)
+	if err != nil || out == nil || len(out.Applied) != 2 || len(out.Live) != 1 || out.BootstrapRosterPages != 16 || out.RoleRosterPages != 2 || out.ReaderHPKEOpens != 5 || out.IndexedPathLoads != 1 || out.IndexedPathPageLoads != 2 {
+		t.Fatal(out, err)
+	}
+	// Independently use two more cards of the same person; all actual
+	// decrypt/open/replay outputs must agree with the third.
+	for _, x := range []fixtureExtraDevice{{device: members[420].device, pair: members[420].pair}, members[420].extra[0]} {
+		in.Device = x.device.id
+		in.Identity = x.pair.Identity
+		v, err := nexttrust.RunCandidateFixtureReplay(t.Context(), f.reader, &in, b)
+		if err != nil || v == nil || v.ViewDigest != out.ViewDigest || !slices.Equal(v.Live, out.Live) {
+			t.Fatal(v, err)
+		}
+	}
+	// Prior 4096-layer fixture budget must keep rejecting the oversized
+	// root. Separately bounded 8192-layer local reader is an explicit
+	// scale experiment, not a change to any existing acceptance cap.
+	registry, bindings := fixtureOCIRegistryFor(t, &f, fixtureOCIOptions{})
+	server := httptest.NewServer(registry)
+	t.Cleanup(server.Close)
+	host := strings.TrimPrefix(server.URL, "http://")
+	cb := nexttrust.CandidateOCIBudget{MaxRoots: 16, MaxManifestBytes: 8 << 20, MaxObjectsPerRoot: 4096}
+	low, err := nextfixtureoci.NewLocalReader(host, testControlRepo, testDataRepo, bindings, cb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := nexttrust.RunCandidateFixtureReplay(t.Context(), low, &in, b); v != nil || err == nil {
+		t.Fatal("old local layer budget unexpectedly accepted", v, err)
+	}
+	m0, b0, o0 := registry.counts()
+	cb.MaxObjectsPerRoot = 8192
+	high, err := nextfixtureoci.NewLocalReader(host, testControlRepo, testDataRepo, bindings, cb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := nexttrust.RunCandidateFixtureReplay(t.Context(), high, &in, b)
+	if err != nil || v == nil || v.ViewDigest != out.ViewDigest || !slices.Equal(v.Live, out.Live) {
+		t.Fatal(v, err)
+	}
+	m1, b1, o1 := registry.counts()
+	if o1 != o0 {
+		t.Fatal("non-read request")
+	}
+	t.Logf("4096 layer local budget still rejects root; separately budgeted 8192 local read only: manifest GET%d blob GET%d", m1-m0, b1-b0)
+	bytes := 0
+	for _, raw := range f.bundles[2].Objects {
+		bytes += len(raw)
+	}
+	t.Logf("1000 people / 3000 distinct actual device cards, initial control objects%d bytes%d, selected reader HPKE%d roster bootstrap%d role%d path pages%d, same-person 3 identities exact replay", len(f.bundles[2].Objects), bytes, out.ReaderHPKEOpens, out.BootstrapRosterPages, out.RoleRosterPages, out.IndexedPathPageLoads)
+
+	// Admit a fourth device of the selected person using specifically the
+	// third prior device's approval, independently reopen every old
+	// identity of that person and the actual new Join recipient.
+	existing := members[420]
+	existing.device = members[420].extra[1].device
+	existing.pair = members[420].extra[1].pair
+	more := []nexttrust.CandidateTreeEditRecipientForTest{treeEditRecipient(&members[420]), {Device: members[420].extra[0].device.id, Identity: members[420].extra[0].pair.Identity}}
+	checkActualSamePersonAdmission(t, f, members, &existing, members[420].extra[1].approval, more, 6, b)
 }

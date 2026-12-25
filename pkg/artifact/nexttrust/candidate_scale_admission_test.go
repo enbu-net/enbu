@@ -112,7 +112,11 @@ func TestCandidateActualSamePersonAdmission(t *testing.T) {
 	opt := multiFixtureOptions{count: 5, depth: 2}
 	members := multiMembers(t, opt)
 	f := buildMultiFixtureWithMembers(t, opt, members)
-	b := candidateBudget
+	checkActualSamePersonAdmission(t, f, members, &members[1], nextwire.ApprovalID{1}, nil, 3, candidateBudget)
+}
+
+func checkActualSamePersonAdmission(t *testing.T, f candidateBuilt, members []fixtureMember, existing *fixtureMember, approval nextwire.ApprovalID, more []nexttrust.CandidateTreeEditRecipientForTest, expectedTree int, b nexttrust.CandidateFixtureBudget) {
+	t.Helper()
 	ctx := t.Context()
 	owner := &members[0]
 	initial := treeEditInitial(f, owner)
@@ -128,7 +132,6 @@ func TestCandidateActualSamePersonAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	existing := &members[1]
 	member := treeEditNewMember(t, existing.slot)
 	join, err := nextrepo.PrepareCandidateJoinRequest(ctx, &nexttrust.CandidateJoinAuthority{Genesis: initial.Genesis, Grant: initial.Grant.Owner, RootWire: root, GrantWire: grant, AuthorityCard: card}, member.device.signer, member.pair.PublicKey, "synthetic integrated member", b)
 	if err != nil {
@@ -139,9 +142,9 @@ func TestCandidateActualSamePersonAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "synthetic integrated member"}, Slot: existing.slot, Person: existing.person, ExistingDevice: &existing.device.id, ExistingApproval: nextwire.ApprovalID{1}, Commits: f.in.Commits[:1]}
+	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "synthetic integrated member"}, Slot: existing.slot, Person: existing.person, ExistingDevice: &existing.device.id, ExistingApproval: approval, AdditionalContinuing: more, Commits: f.in.Commits[:1]}
 	plan, err := nexttrust.CandidateAuthorScaleAdmissionForTest(ctx, source, in, owner.device.signer, nexttrust.CandidateFirstCutBudget{Fixture: b, MaxMaterialBytes: 8 << 20, MaxChunks: 2, MaxPlanBytes: 16 << 20})
-	if err != nil || plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != 3 || plan.RosterChanged != 1 {
+	if err != nil || plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != expectedTree || plan.RosterChanged != 1 {
 		t.Fatal(plan, err)
 	}
 	pre, bindings := fixtureOCIRegistryFor(t, &candidateBuilt{bundles: bundles, locators: locs}, fixtureOCIOptions{})
@@ -149,6 +152,11 @@ func TestCandidateActualSamePersonAdmission(t *testing.T) {
 	r.responses = pre.responses
 	pub, host := useFixturePublisher(t, r)
 	pb := publicationBudget(16, nextfixtureoci.ReuseUploadedBlobInOperation)
+	if len(f.bundles[2].Objects) > 4096 {
+		// Separately declared local fixture capacity; prior budget
+		// rejection is asserted in the 3000-device read test.
+		pb.Roots.MaxObjectsPerRoot = 8192
+	}
 	receipt, err := pub.Publish(ctx, plan.Bundles, []nexttrust.CandidateFixtureLocator{plan.Cut.Anchor, plan.Cut.Snapshot, plan.Cut.Coverage}, pb)
 	if err != nil || receipt == nil {
 		t.Fatal(err)
@@ -184,13 +192,13 @@ func TestCandidateActualSamePersonAdmission(t *testing.T) {
 	if other != 0 || m != result.InitialManifests+result.VerifyManifests+result.RecipientManifests+result.ContinuingManifests {
 		t.Fatal(m, bg, other, result)
 	}
-	t.Logf("actual signed same-person second-device admission (preseed old roots, local synthetic HTTP): initial author reads%d; author reads%d tree%d; new control objects%d; publish HEAD%d POST%d blobPUT%d manifestPUT%d; independent readback initial%d/%d manifests authority%d/%d manifests separate recipient%d/%d manifests continuing%d/%d manifests total HTTP GET%d/%d; exact live%d history%d", plan.InitialReads, plan.AuthorReads, plan.TreeReads, len(plan.Bundles[0].Objects), c.heads, c.posts, c.blobPuts, c.manifestPuts, result.InitialReads, result.InitialManifests, result.VerifyReads, result.VerifyManifests, result.RecipientReads, result.RecipientManifests, result.ContinuingReads, result.ContinuingManifests, m, bg, result.Live, result.History)
+	t.Logf("actual signed same-person device admission (preseed old roots, local synthetic HTTP): initial author reads%d; author reads%d tree%d; new control objects%d; publish HEAD%d POST%d blobPUT%d manifestPUT%d; independent readback initial%d/%d manifests authority%d/%d manifests separate recipient%d/%d manifests continuing%d/%d manifests total HTTP GET%d/%d; exact live%d history%d", plan.InitialReads, plan.AuthorReads, plan.TreeReads, len(plan.Bundles[0].Objects), c.heads, c.posts, c.blobPuts, c.manifestPuts, result.InitialReads, result.InitialManifests, result.VerifyReads, result.VerifyManifests, result.RecipientReads, result.RecipientManifests, result.ContinuingReads, result.ContinuingManifests, m, bg, result.Live, result.History)
 	// The actual existing member identity is not the admitted identity.
 	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, in, &plan.Cut, owner.pair.Identity, treeEditRecipient(existing), b); v != nil || err == nil {
 		t.Fatal("wrong recipient accepted")
 	}
 	wrong := *in
-	wrong.Slot = 1001
+	wrong.Slot = ^uint64(0)
 	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, &wrong, &plan.Cut, member.pair.Identity, treeEditRecipient(existing), b); v != nil || err == nil {
 		t.Fatal("wrong explicit leaf accepted")
 	}

@@ -15,12 +15,19 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
+type fixtureExtraDevice struct {
+	device   testDevice
+	pair     *age.KeyPair
+	approval nextwire.ApprovalID
+}
+
 type fixtureMember struct {
 	device testDevice
 	pair   *age.KeyPair
 	person nextwire.PersonID
 	slot   uint64
 	rights []nextwire.RosterRight
+	extra  []fixtureExtraDevice
 }
 type multiFixtureOptions struct {
 	readOnlyAuthor, wrongAuthority, wrongReaderPerson                                 bool
@@ -132,6 +139,9 @@ func fixtureGroupedSeats(t *testing.T, r *nexttrust.RootProof, scope nextwire.Sc
 	for i := range members {
 		m := &members[i]
 		seats = append(seats, nextwire.Seat{Device: m.device.id, Leaf: &m.slot})
+		for _, x := range m.extra {
+			seats = append(seats, nextwire.Seat{Device: x.device.id, Leaf: &m.slot})
+		}
 	}
 	sort.Slice(seats, func(i, j int) bool { return bytes.Compare(seats[i].Device[:], seats[j].Device[:]) < 0 })
 	for i := 0; i < len(seats); i += pageSize {
@@ -171,7 +181,11 @@ func multiRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, m
 		people := make([]nextwire.RosterPerson, 0, end-i)
 		for j := i; j < end; j++ {
 			m := &members[j]
-			people = append(people, nextwire.RosterPerson{ID: m.person, Name: "fixture", Rights: m.rights, Leaf: &m.slot, Devices: []nextwire.RosterDevice{{Device: m.device.id, Approval: nextwire.ApprovalID{1}, State: nextwire.ActiveDevice}}})
+			devices := []nextwire.RosterDevice{{Device: m.device.id, Approval: nextwire.ApprovalID{1}, State: nextwire.ActiveDevice}}
+			for _, x := range m.extra {
+				devices = append(devices, nextwire.RosterDevice{Device: x.device.id, Approval: x.approval, State: nextwire.ActiveDevice})
+			}
+			people = append(people, nextwire.RosterPerson{ID: m.person, Name: "fixture", Rights: m.rights, Leaf: &m.slot, Devices: devices})
 		}
 		plain, err := nextwire.EncodeRosterPage(people, limit)
 		if err != nil {
@@ -256,6 +270,11 @@ func buildMultiFixtureWithMembers(t *testing.T, opt multiFixtureOptions, members
 	for i := 1; i < len(members); i++ {
 		control = append(control, members[i].device.wire)
 	}
+	for i := range members {
+		for _, x := range members[i].extra {
+			control = append(control, x.device.wire)
+		}
+	}
 	control = append(control, roster...)
 	control = append(control, tree...)
 	control = append(control, seats...)
@@ -271,7 +290,11 @@ func buildMultiFixtureWithMembers(t *testing.T, opt multiFixtureOptions, members
 		{Role: nexttrust.CandidateFixtureSnapshotRoot, Owner: anchorRef, Objects: [][]byte{snap, history}},
 		{Role: nexttrust.CandidateFixtureCoverageRoot, Owner: anchorRef, Objects: [][]byte{coverage}}, first, second,
 	}
-	store, loc, err := nexttrust.BuildCandidateFixtureReader(bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 16, MaxObjects: 64 + 6*len(members), MaxBytes: 16 << 20})
+	extra := 0
+	for i := range members {
+		extra += len(members[i].extra)
+	}
+	store, loc, err := nexttrust.BuildCandidateFixtureReader(bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 16, MaxObjects: 64 + 6*len(members) + extra, MaxBytes: (16 << 20) + extra*(8<<10)})
 	if err != nil {
 		t.Fatal(err)
 	}

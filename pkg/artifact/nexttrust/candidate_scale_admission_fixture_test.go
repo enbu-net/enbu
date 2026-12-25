@@ -16,14 +16,15 @@ import (
 )
 
 type CandidateScaleAdmissionForTestInput struct {
-	Initial          CandidateFixtureInput
-	Coverage         CandidateFixtureLocator
-	Approval         CandidateReaderApproval
-	Slot             uint64
-	Person           nextwire.PersonID
-	Commits          []CandidateFixtureLocator
-	ExistingDevice   *nextwire.DeviceID
-	ExistingApproval nextwire.ApprovalID
+	Initial              CandidateFixtureInput
+	Coverage             CandidateFixtureLocator
+	Approval             CandidateReaderApproval
+	Slot                 uint64
+	Person               nextwire.PersonID
+	Commits              []CandidateFixtureLocator
+	ExistingDevice       *nextwire.DeviceID
+	ExistingApproval     nextwire.ApprovalID
+	AdditionalContinuing []CandidateTreeEditRecipientForTest
 }
 
 func (in *CandidateScaleAdmissionForTestInput) intent() *candidateScaleAdmissionIntent {
@@ -151,6 +152,14 @@ func CandidateCheckScaleAdmissionForTest(ctx context.Context, base *CandidateFix
 		checked.ContinuingReads, checked.ContinuingManifests, err = candidateCheckScaleRecipientForTest(ctx, delta, verified, old, next, loc, continuing.Device, continuing.Identity, b)
 		if err != nil {
 			return nil, err
+		}
+		for _, more := range in.AdditionalContinuing {
+			reads, manifests, err := candidateCheckScaleRecipientForTest(ctx, delta, verified, old, next, loc, more.Device, more.Identity, b)
+			if err != nil {
+				return nil, err
+			}
+			checked.ContinuingReads += reads
+			checked.ContinuingManifests += manifests
 		}
 		return checked, nil
 	})
