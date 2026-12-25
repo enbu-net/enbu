@@ -137,3 +137,32 @@ only, not authenticated roster completeness or usable membership. Future
 verification must decrypt the index from the Anchor's actual data key,
 open its page keys with the specified AAD, and decrypt each exact page
 rather than trust supplied plaintext.
+
+## Approval observations: no access decision yet
+
+`ObserveSuppliedApproval` classifies one requested read/write right for a
+specific device in a structurally valid, supplied plaintext roster page.
+Missing in this page, suspended, lacking the requested right, unknown
+baseline, unchanged token and changed token are distinguishable. A nil
+baseline is never equivalent to a real all-zero token. A change in the
+read token cannot supply an absent write right; suspension prevents an
+active-right observation regardless of a token change. None of the
+classification values is authorization, re-approval, or pin advancement.
+
+The specification must clarify the transition contract before we use
+these observations to accept previously revoked rights. In
+`next_authority.qnt` (`nextRevoked`, `oracleMove`), on an unverified
+handover path the held revoked rights are retained despite later
+additions in the new term; only Root-approved emergency membership
+clears them on that jump. `next_keys.qnt` (`reviewedHandover`,
+`skipAccepts`, `replayAccepts`) models a device suspended/removed at a
+pin and accepts it after a new explicit approval changed its token from
+the first-Anchor baseline. The two models use different subjects
+(per-principal right vs device state), and the prose says the first
+Anchor supplies the changed-baseline comparison after a stale handover.
+This does not justify silently extrapolating the device-token rule to
+right authorization, or letting a later addition on an unverified path
+clear a held right. Resolve baseline selection and the relationship
+between explicit right re-approval and device approval tokens before
+implementing the persistent revocation transition. An authenticated
+complete roster and checked handover/activation state are also necessary.
