@@ -1786,3 +1786,35 @@ pages, page 2 succeeds with page 1 deliberately absent: 4 manifest GETs and
 Requesting absent page 1 fails closed. The one-page application flow and
 three-page authority observation are separate from production-scale
 membership admission or GUI latency measurements.
+
+### Explicit desktop/RPC candidate approval boundary
+
+The build-tag-only desktop approval port maps the typed app API to minimal
+JSON DTOs. The separate experimental handler accepts only the six explicit
+methods (status, roster page, review, select, approve, retry); it is not
+added to the existing desktop Service, generated bindings, or default RPC
+Methods. Exact 48-byte hex statement/device IDs are decoded before the typed
+app call. Review returns its opaque token, observed public device/comparison
+code, display name and generation; Select returns only token, device and
+generation (the app retains the full verified person/seat/approval tuple).
+The roster page returns display names, writer flags and hex device choices.
+No keys, provider locators, approval IDs or internal proof are RPC fields.
+
+The bounded 16KiB UTF-8 request must be an object with unique exact field
+names and a string/numeric request ID. Positional parameter counts and
+primitive values are explicit (no defaulting omitted or null pending mode,
+comparison or generation; no notifications can approve). The usual
+application error payload shape is reused, while malformed requests receive
+generic errors without echoing comparison codes or tokens. The actual app
+still owns token TTL, prior/generation/pending-next binding, explicit
+comparison and verified publication/session replacement.
+
+Independent upper fixture exercises the actual JSON boundary, including
+malformed hex, duplicate/unknown fields, absent/null/wrong parameter type,
+missing request ID, wrong operation/expired token, wrong comparison/
+generation, partial blob publication, repeated approval rejection, fresh
+pending observations and retry, then actual new verified status and two
+selected-person devices. Direct app integration remains independently
+tested. This is not running an installed GUI or activating the candidate
+protocol; the CLI requires a separate single-invocation human confirmation
+flow rather than persisting tokens across invocations.

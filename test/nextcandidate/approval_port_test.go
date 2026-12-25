@@ -21,8 +21,17 @@ import (
 	"github.com/enbu-net/enbu/pkg/signing"
 )
 
-func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
-	t.Parallel()
+type approvalPortFixture struct {
+	f       *taggedWorkspaceFixture
+	reader  *nexttrust.CandidateScaleAdmissionInput
+	join    nexttrust.CandidateReaderApproval
+	session *nextissuancelocal.ScaleStatusSession
+	fake    *clock.Fake
+	port    *app.NextCandidateApprovalWorkspace
+}
+
+func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
+	t.Helper()
 	ctx := t.Context()
 	f := newTaggedWorkspaceFixture(t)
 	s, p := device(t, 1)
@@ -45,7 +54,7 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = store.Close() }()
+	t.Cleanup(func() { _ = store.Close() })
 	if _, err = store.Commit(ctx, genPin, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +105,14 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return &approvalPortFixture{f: f, reader: reader, join: join, session: session, fake: fake, port: port}
+}
+func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	x := newApprovalPortFixture(t)
+	f, reader, join, session, fake, port := x.f, x.reader, x.join, x.session, x.fake, x.port
+
 	getWrites := func() int { f.r.mu.Lock(); defer f.r.mu.Unlock(); return f.r.writes }
 	page, err := port.RosterPage(ctx, 0, false)
 	if err != nil || page.TotalPages != 1 || page.LocalGeneration != 2 || len(page.Choices) != 1 || page.Choices[0].Writer || len(page.Choices[0].Devices) != 1 || page.Choices[0].Devices[0] != reader.Approval.ExpectedDevice || page.Choices[0].Name != reader.Approval.Name {
