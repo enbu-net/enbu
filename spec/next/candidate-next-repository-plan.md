@@ -1043,3 +1043,39 @@ guarantee, or assertion of unvisited subtree availability. Membership
 carry is confined to the in-memory verified monotonic reader-add context.
 Full publication durability, subsequent admission sequence and arbitrary
 production tree/page mutation remain separate work.
+
+### Repeated actual scale admission, bounded in-operation authority carry
+
+A separate focused fixture now *authors* 60 successive signed reader
+admissions starting from five distinct synthetic people/devices. At each
+step the old authority state was independently checked; the new real
+authority-encrypted Join and approval are verified, a changed control root,
+Snapshot and Coverage are authored and published over localhost OCI HTTP,
+then the independent authority verifier and actual new recipient read back
+their respective proof. The next iteration only starts with the freshly
+verified authority context. Root capacity crosses 16 and 64 leaves, and
+roster/seat page splitting is exercised. One initial signed Commit is cut,
+retaining one live version and one history entry through all 60 admissions.
+This tests the proposed data projection under changing generation keys; it
+does not exercise growing edit history or removal in the same loop.
+
+Observed focused local positive run (5→65 members, 5.665s wall including
+fixture creation, no network extrapolation): author 7–16 logical object
+reads per admission, authority verification 29–36, separate recipient
+9–11. Initial proof 19 objects / 5 manifest GET. First step author15/3
+manifests, authority32/6, recipient9/2; last step author9/6,
+authority36/8, recipient11/2. Actual publication 1,071 HEAD, 776 POST,
+776 blob PUT, 180 manifest PUT; actual reads 1,025 manifest GET and
+3,278 blob GET, with exact operation accounting and no other requests.
+First/last publication 22,448/42,129 uploaded bytes and 6,419/7,303
+manifest bytes in this run. DeviceID placement can alter split timing.
+
+The fixture deliberately supplies an unoptimized cumulative explicit owner
+map: 18,774 entries in this run, NOT a scalable production locator.
+Selected proof fetches remain modest, but number of old owner manifests
+grows. This is not the current protocol's 32-request everyday lifecycle
+test; the combined three independently checked paths and publication exceed
+that budget. A bounded authenticated locator and provider ownership/lifetime
+contract still need resolution; no durable full-restart or GHCR write
+claims. Old roots and Join objects were preseeded, not counted as new
+publication writes in these figures.
