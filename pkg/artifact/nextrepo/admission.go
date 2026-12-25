@@ -21,3 +21,10 @@ func PrepareCandidateWriterPromotion(ctx context.Context, source *nexttrust.Cand
 func PrepareCandidateReaderRemoval(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateReaderRemovalInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateReaderRemovalPlan, error) {
 	return nexttrust.PrepareCandidateReaderRemoval(ctx, source, in, signer, b)
 }
+
+func PrepareCandidatePostRemovalCreation(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateAfterRemovalInput, signer signing.Signer, req *nexttrust.CandidateCreationInput, b nexttrust.CandidateCreationBudget) (*nexttrust.CandidateCreationPlan, error) {
+	return nexttrust.PrepareCandidatePostRemovalCreation(ctx, source, in, signer, req, b)
+}
+func PrepareCandidateRemovalRekey(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateRemovalRekeyInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateCutPlan, error) {
+	return nexttrust.PrepareCandidateRemovalRekey(ctx, source, in, signer, b)
+}

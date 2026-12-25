@@ -727,3 +727,36 @@ This is a bounded two-person authoring fixture, not full membership
 scale or provider retention evidence. It does not claim erasure;
 subsequent lazy re-encryption is a distinct Cut, not a prerequisite
 for immediately revoking access to new scope data.
+
+### Authored bounded following rekey (candidate)
+
+The immediate removal above is not the rewrite. The Authority reopens
+and independently verifies that exact prior signed removal and uses
+its actual current writer identity to prepare one new direct inline
+creation. A distinct same-generation following Cut accepts that Commit
+and rewrites the earlier known live blob with a fresh random 32-byte
+DEK and fresh encrypted chunks. Both old plaintext chunk lengths and
+whole-content SHA384 are verified while streaming bounded 4MiB chunks;
+the new version representation keeps the old semantic version, author,
+metadata and plaintext identity. A local work budget refuses, rather
+than silently skipping, any oversized selected rewrite.
+
+The independent checker verifies actual old-reader access to known
+old bytes, reopens freshly rooted current Authority access, verifies
+new Changes under the removal scope key and refuses old key open.
+It verifies exact signed coverage and canonical Snapshot replay except
+for the selected version's intentionally replaced material
+representation, and opens both new chunks under the new DEK. The
+previous known DEK cannot open either exact new ciphertext. Prior
+old-audience history is retained unchanged, and a new current-audience
+history page is independently verified. The earlier horizon remains
+unchanged; no deletion or retirement. The new inline edit stays
+covered as an actual signed new version, not a synthetic assertion.
+
+The local 20-root bootstrap/admission/promotion/removal/new
+creation/rekey scenario measured HEAD97, POST54, blobPUT54,
+manifestPUT20, GET manifest20/blob129 for two chunks totaling
+4,194,321B of re-encrypted selected material. This is one old live
+version and one new edit, not generalized scheduling, crash recovery
+of rekey progress, multi-removal, all-files security, provider retention,
+or GHCR behavior. Previously acquired data is not erased.
