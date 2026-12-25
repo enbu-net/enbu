@@ -202,3 +202,56 @@ POST, 20 blob PUT and six manifest PUT; fresh genesis and replay
 verification then made ten manifest and 39 blob GETs, including both
 material chunks. Full 4,194,321-byte plaintext SHA384 matched. These
 are fixture counts, not production/GHCR latency or activity estimates.
+
+## Actual first-Cut authoring slice
+
+`nextrepo.PrepareCandidateFirstCut` accepts exactly one genuine direct
+fresh creation under an actual verified initial empty scope, including
+the checked initial Snapshot, History and Coverage. It independently
+checks the signed Commit and author's active write role, authenticates
+Changes, and runs the pure replay core. The cut author must be the
+current verified Grant Authority and have its exact signer; a real
+different active reader with a matching device-signing key cannot
+issue the cut. No caller asserts a replay result or supplies raw keys.
+
+The successor is signed by that Authority with exact same-term
+previous/skip links, unchanged keys, and the initial Anchor as horizon.
+Its new permanent control root owns only the newly introduced Anchor
+record, leaving unchanged control packs in the prior permanent root.
+The new Snapshot authentically encodes the complete one-edit replay
+view and independently owns all retained material ciphertext. Every
+chunk is read from the exact source Commit root, authenticated and
+checked against the full plaintext SHA384. A repeated chunk digest is
+hashed once per material occurrence but owned exactly once in the new
+root. No retained material is re-encrypted or omitted. Coverage holds
+the exact single applied Statement ID; there are no handles.
+
+For the nonempty cut the writer also creates one encrypted chronological
+history page under the accepted predecessor's audience key, with exact
+predecessor Anchor, term/sequence, covered Commit and author identities,
+one complete set-operation edit summary, zero omitted groups and no
+invented wall-clock timestamp. The encrypted current history index
+contains only the page reference. The independent checker parses and
+audits these authenticated fields separately from actual data replay;
+an intentionally signed false edit count rejects as a history mismatch
+while the ordinary data Snapshot/Coverage projection still checks.
+A missing history page or retained chunk in the new owned Snapshot
+fails exact-root lookup, even if an older root still owns the bytes.
+
+Actual fresh strict loopback publication and independent readback of
+a genuinely generated genesis, Commit, and first Cut passed with both
+25-byte inline material and 4,194,321-byte binary (two chunks). The
+inline path used 23 HEAD/POST/blob PUT each and nine manifest PUT;
+binary 25 each and nine manifest PUT. Fresh verification used nine
+manifest GET and 22/24 blob GET respectively. A separate 8 MiB+17-byte
+fixture checks repeated digest order with two owned unique chunks
+and three authenticated material positions. Wrong signer, genuine
+non-Authority, local budgets, wrong history and missing owned material
+are rejected. Preparation itself never publishes, saves a pin, or
+mutates the source.
+
+This is only one direct creation and its first cut, not generic
+compaction, history omission/retention, multi-Commit audit, late
+imports, deletions, recovery, recurring cuts or newest network pin
+selection. Current candidate-format crypto/transport still awaits
+normative review; no product service or provider retention approval.
