@@ -44,7 +44,7 @@ export function SettingsForm({
           <Row label={<Label htmlFor="sidebar-width">{m.settings_sidebarWidth()}</Label>}>
             <NumberSetting
               id="sidebar-width"
-              disabled={!available}
+              readOnly={!available}
               value={settings.sidebarWidth}
               range={sidebarWidthRange}
               onCommit={(sidebarWidth) => void updateSettings({ sidebarWidth })}
@@ -56,7 +56,7 @@ export function SettingsForm({
           >
             <NumberSetting
               id="font-size"
-              disabled={!available}
+              readOnly={!available}
               value={settings.fontSize}
               range={fontSizeRange}
               onCommit={(fontSize) => void updateSettings({ fontSize })}
@@ -73,7 +73,7 @@ export function SettingsForm({
           >
             <NumberSetting
               id="clipboard-clear"
-              disabled={!available}
+              readOnly={!available}
               value={settings.clipboardClearSeconds}
               range={clipboardClearRange}
               onCommit={(clipboardClearSeconds) => void updateSettings({ clipboardClearSeconds })}

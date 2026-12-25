@@ -65,6 +65,7 @@ func RequestNativeClose(s *Service) bool {
 		return true
 	case displayCloseReady:
 		if g.state.CompareAndSwap(displayCloseReady, displayClosePending) {
+			slog.Debug("native display close requested")
 			g.request()
 		}
 	}
@@ -82,6 +83,7 @@ func (s *Service) CompleteDisplayCloseFlush(saved bool) bool {
 	if !g.state.CompareAndSwap(displayClosePending, displayCloseApproved) {
 		return false
 	}
+	slog.Debug("native display close approved")
 	g.close()
 	return true
 }

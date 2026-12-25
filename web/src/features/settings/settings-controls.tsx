@@ -53,13 +53,13 @@ export function NumberSetting({
   value,
   range,
   onCommit,
-  disabled = false,
+  readOnly = false,
 }: {
   id: string;
   value: number;
   range: { min: number; max: number };
   onCommit: (value: number) => void;
-  disabled?: boolean;
+  readOnly?: boolean;
 }) {
   // The caller supplies requested values, not delayed acknowledgments.
   // Preserve formatting of our own draft while its requested value matches,
@@ -82,12 +82,13 @@ export function NumberSetting({
       max={range.max}
       step={1}
       value={text}
-      disabled={disabled}
+      readOnly={readOnly}
+      cursor={readOnly ? "not-allowed" : "text"}
       w="96px"
       h="auto"
       minH="34px"
       onChange={(event) => {
-        commit(event.target.value);
+        if (!readOnly) commit(event.target.value);
       }}
       onBlur={() => setTyped(null)}
     />

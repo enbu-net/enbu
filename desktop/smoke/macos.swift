@@ -380,8 +380,16 @@ func findFontControl(_ ax: AXUIElement, _ pid: pid_t) -> AXUIElement? {
 
 func fontControl(_ ax: AXUIElement, _ pid: pid_t, stage: String = "app-owned Font size control") throws -> AXUIElement {
     try wait(stage) {
+        // The number control remains focusable but read-only during the
+        // brief native acknowledgement. Wait for the Settings form to be
+        // ready, without blurring it or accepting a stale initial value.
         guard let field = findFontControl(ax, pid),
-              attr(field, kAXEnabledAttribute) as? Bool == true else { return nil }
+              attr(field, kAXEnabledAttribute) as? Bool == true,
+              find(ax, { node in
+                  ownerPID(node) == pid &&
+                  (attr(node, kAXEnabledAttribute) as? Bool == true) &&
+                  matches(node, [kAXButtonRole, kAXCheckBoxRole, "AXToggleButton"], ["Open as JSON"])
+              }) != nil else { return nil }
         return field
     }
 }
@@ -750,13 +758,30 @@ func run(_ bundle: URL) throws {
           ownerPID(close) == app.processIdentifier else {
         throw Failure("no owned native close button before restart")
     }
-    try press(close, "close actual enbu window before restart")
-    _ = try wait("enbu exited normally after the native close") { app.isRunning ? nil : true }
+    // The accessibility peer can disappear while replying to its own close
+    // action. Only CannotComplete is eligible for outcome-based verification.
+    // Do not retry the press or send a process signal; require a clean exit
+    // and the native controller's actual flush approval, even on AX success.
+    let closeResult = AXUIElementPerformAction(close, kAXPressAction as CFString)
+    guard closeResult == .success || closeResult == .cannotComplete else {
+        throw Failure("close actual enbu window before restart: accessibility press \(closeResult.rawValue)")
+    }
+    _ = try wait("enbu exited normally after the native close (AX \(closeResult.rawValue))") {
+        app.isRunning ? nil : true
+    }
     app.waitUntilExit()
     guard app.terminationReason == .exit, app.terminationStatus == 0 else {
         throw Failure("enbu did not exit successfully after native close")
     }
-    output("Native Settings: normal window close exited cleanly before restart")
+    let closeLogs = root.appendingPathComponent("Library/Logs/enbu")
+    guard let logNames = try? fm.contentsOfDirectory(atPath: closeLogs.path),
+          let ownLog = logNames.first(where: { $0.hasSuffix("-\(app.processIdentifier).log") }),
+          let closeLog = try? String(contentsOf: closeLogs.appendingPathComponent(ownLog), encoding: .utf8),
+          closeLog.contains("msg=\"native display close requested\""),
+          closeLog.contains("msg=\"native display close approved\"") else {
+        throw Failure("native close exited without the observed preference flush request and approval")
+    }
+    output("Native Settings: normal window close exited cleanly after flush approval (AX \(closeResult.rawValue)) before restart")
 
     let restarted = try launch()
     defer { stop(restarted) }
