@@ -4,8 +4,8 @@ Status: architecture decided by the maintainer on 2026-12-12; this document
 is the decision record and the specification draft. The initial
 [structural wire codec](../../pkg/artifact/nextwire/README.md) implements
 DeviceCard, Commit envelope, Pack header and unsigned Root/Grant/Anchor
-body encoding/decoding only; it does not verify signatures, implement
-authority or change product paths.
+body encoding/decoding and individual signature checks; it does not
+implement threshold/authority/chain acceptance or change product paths.
 The current protocol is [../artifact.md](../artifact.md).
 Compatibility with it is out of scope.
 
@@ -86,8 +86,23 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
 - A statement ID is SHA-384 of the signed body; an object ID is SHA-384 of
   the stored record. Different signature sets over one body are one
   statement. Forks are judged by statement ID.
-- Signatures cover `"enbu.sig.v1" || kind || body`.
-- Root and Grant need at least `threshold` distinct Root signers. Anchor and
+- Signature creation and verification use the existing
+  `signing.Signer.Sign("enbu.sig.v1", taggedBody)` and
+  `signing.Verify` with the same domain and bytes. `taggedBody` is
+  deterministic CBOR `[kind: tstr, body: bstr]`, with kind taken from the
+  statement and body its exact canonical CBOR bytes. The array explicitly
+  delimits kind and body. The domain API uses a NUL separator. With the
+  existing composite algorithms, both components sign the byte sequence
+  `"enbu.composite-signature.v1" || NUL || alg || NUL ||
+  "enbu.sig.v1" || NUL || taggedBody`; ML-DSA uses its existing context
+  "enbu", and P-256 uses the existing canonical fixed-width signature.
+  The tagged transcript is derived, not stored as an extra record.
+- Root and Grant need at least `threshold` distinct normalized signing
+  public keys of their Root signers. Distinct device-card IDs do not
+  establish key independence. A Root containing duplicate normalized
+  signing keys (algorithm and canonical public key bytes), including
+  across device or Recovery Code cards, is invalid; only ordinary device
+  signing keys count toward the Root's device threshold. Anchor and
   Commit carry exactly one signature.
 - The workspace ID is the first 16 bytes of the genesis Root's statement
   ID; the genesis Root itself has no workspace field. `enbu.toml` keeps the

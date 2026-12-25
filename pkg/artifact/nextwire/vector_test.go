@@ -36,15 +36,26 @@ func TestIndependentVectorConstruction(t *testing.T) {
 	body := directArray(directText("enbu.commit"), one, workspace, scope, anchor, author, change)
 	envelope := directArray(directBstr(body), directArray(directArray(author, directBstr([]byte{0xaa, 0x55}))))
 	pack := directArray(directText("enbu.pack"), one, workspace, scope, directText("coverage"), directBstr([]byte{0, 1}))
-	card := directArray(directText("enbu.device-card"), one, directArray(directText("enbu.sign.v1"), directBstr([]byte{1, 2, 3})), directText("age1pq1placeholder"))
+	card := directCard(t, "ed25519")
 	for name, generated := range map[string][]byte{
 		"commit-body.cbor":     body,
 		"commit-envelope.cbor": envelope,
 		"pack.cbor":            pack,
-		"card-shape.cbor":      card,
+		"device-card.cbor":     card,
 	} {
 		if !bytes.Equal(generated, fixture(t, name)) {
 			t.Fatal("independent vector changed", name)
 		}
 	}
+}
+
+func directCard(t *testing.T, name string) []byte {
+	t.Helper()
+	key := fixture(t, "key-"+name+".bin")
+	recipient := fixture(t, "recipient-"+name+".txt")
+	pk := append([]byte{0xa2}, directText("alg")...)
+	pk = append(pk, directText("mldsa87-"+name)...)
+	pk = append(pk, directText("key")...)
+	pk = append(pk, directBstr(key)...)
+	return directArray(directText("enbu.device-card"), []byte{1}, pk, directText(string(recipient)))
 }

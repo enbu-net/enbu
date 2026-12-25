@@ -2,7 +2,6 @@ package nextwire
 
 import (
 	"bytes"
-	"crypto/sha512"
 	"encoding/hex"
 	"os"
 	"slices"
@@ -12,7 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/signing"
 )
 
-const limit = 8192
+const limit = 32 << 10
 
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
@@ -123,26 +122,27 @@ func TestCommitRejectsInvalidShape(t *testing.T) {
 	}
 }
 
-func TestDeviceCardStructuralFixture(t *testing.T) {
+func TestDeviceCardFixture(t *testing.T) {
 	t.Parallel()
-	wire := fixture(t, "card-shape.cbor")
+	wire := fixture(t, "device-card.cbor")
 	card, id, err := DecodeDeviceCard(wire, limit)
 	if err != nil {
 		t.Fatal(card, err)
 	}
-	reencoded, again, err := EncodeDeviceCard(card.Key.Key, card.Recipient, limit)
+	reencoded, again, err := EncodeDeviceCard(card.Key, card.Recipient, limit)
 	if err != nil || !bytes.Equal(wire, reencoded) || again != id {
 		t.Fatal("canonical card fixture did not round trip", err)
 	}
-	checkDigest(t, id[:], "489479fdc3f9ee72202417a48812488669d3da8910a65dbdc83229efb39a1df1e22e68499a79f374f0909a8c0a1601fb")
-	// The vector is deliberately fake key material; a structural codec
-	// does not establish a valid cryptographic identity.
-	if _, err := candidatePublicKey(card); err == nil {
-		t.Fatal("accepted invalid signing key")
-	}
-	card.Key.Suite = "wrong-suite"
+	checkDigest(t, id[:], "5097b3fe533128656363f602e5ea927e8a855151a3a3acc3d4c78b5ee23fb8314689dfa67f42dfe9a892e811951ed485")
+	// The algorithm discriminator and key size are both validated.
+	card.Key.Alg = signing.MLDSA87P256
 	if _, _, err := DecodeDeviceCard(encoded(t, card), limit); err == nil {
-		t.Fatal("accepted unknown suite")
+		t.Fatal("accepted key bytes under the wrong algorithm")
+	}
+	card.Key.Alg = signing.MLDSA87Ed25519
+	card.Recipient = "not-a-recipient"
+	if _, _, err := DecodeDeviceCard(encoded(t, card), limit); err == nil {
+		t.Fatal("accepted invalid recipient")
 	}
 }
 
@@ -169,28 +169,12 @@ func TestPackFixture(t *testing.T) {
 	}
 }
 
-func TestSignatureTranscriptNotResolved(t *testing.T) {
-	t.Parallel()
-	body := fixture(t, "commit-body.cbor")
-	// The draft describes this literal transcript; the existing domain API
-	// inserts a separator. Do not silently pick one in a wire-only probe.
-	kindAndBody := append([]byte(commitKind), body...)
-	literal := append([]byte("enbu.sig.v1"), kindAndBody...)
-	existingAPI := signing.Message("enbu.sig.v1", kindAndBody)
-	literalHash, apiHash := sha512.Sum384(literal), sha512.Sum384(existingAPI)
-	checkDigest(t, literalHash[:], "834f17cd0b7591e8e83baa0f31ba0143f3f0bea88324748b3b248d8872c66471b3954bee5ce3d10694d3aa876a40489f")
-	checkDigest(t, apiHash[:], "b7ab073716bde46ddb598e496a02eeb25af044235c3e0403f1946e8ed3f7099712cb06cb315e24abf6f5a1bec1505863")
-	if bytes.Equal(literal, existingAPI) || literalHash == apiHash {
-		t.Fatal("expected the existing domain wrapper to differ")
-	}
-}
-
 func TestEncodeRejectsInvalidShape(t *testing.T) {
 	t.Parallel()
-	if _, _, err := EncodeDeviceCard(nil, "recipient", limit); err == nil {
+	if _, _, err := EncodeDeviceCard(signing.PublicKey{}, "recipient", limit); err == nil {
 		t.Fatal("encoded empty key")
 	}
-	if _, _, err := EncodeDeviceCard([]byte{1}, "", limit); err == nil {
+	if _, _, err := EncodeDeviceCard(signing.PublicKey{}, "", limit); err == nil {
 		t.Fatal("encoded empty recipient")
 	}
 	if _, _, err := EncodePack(WorkspaceID{}, ScopeID{}, "unknown", []byte{}, limit); err == nil {

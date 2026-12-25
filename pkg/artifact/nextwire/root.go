@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/fxamacker/cbor/v2"
 )
 
@@ -65,7 +66,7 @@ type rootWire struct {
 	Grants    []RecordRef
 }
 
-func (r *Root) validShape(limit int) bool {
+func (r *Root) validShape() bool {
 	genesis := r.Number == 0
 	if genesis != (r.Workspace == nil) || genesis != (r.Previous == nil) ||
 		r.Grants == nil || genesis && len(r.Grants) != 0 ||
@@ -75,18 +76,16 @@ func (r *Root) validShape(limit int) bool {
 	if r.Recovery != nil && (r.Recovery.Scopes == nil || !sortedScopes(r.Recovery.Scopes)) {
 		return false
 	}
-	seen := make(map[DeviceID]bool, len(r.Signers))
+	// Card IDs bind the recipient too. Threshold independence must instead
+	// use the normalized signing-key identity, even across recovery roles.
+	seen := make(map[signing.DeviceID]bool, len(r.Signers))
 	var devices uint64
 	for i := range r.Signers {
 		s := &r.Signers[i]
-		if !s.Card.validShape() || !s.Recovery && s.Scopes != nil {
+		if s.Card.validate() != nil || !s.Recovery && s.Scopes != nil {
 			return false
 		}
-		card, err := artifact.EncodeBounded(&s.Card, limit)
-		if err != nil {
-			return false
-		}
-		id := DeviceID(sha512.Sum384(card))
+		id := s.Card.Key.DeviceID()
 		if seen[id] {
 			return false
 		}
@@ -126,7 +125,7 @@ func decodeRootSigner(wire []byte, limit int) (RootSigner, error) {
 // EncodeRootBody emits a structurally valid, unsigned statement. It does
 // not compute a threshold signature or accept a successor Root.
 func EncodeRootBody(root *Root, limit int) ([]byte, StatementID, error) {
-	if root == nil || !root.validShape(limit) {
+	if root == nil || !root.validShape() {
 		return nil, StatementID{}, artifact.ErrInvalid
 	}
 	shape := rootWire{
@@ -171,7 +170,7 @@ func DecodeRootBody(wire []byte, limit int) (*Root, StatementID, error) {
 		}
 		root.Signers[i] = s
 	}
-	if !root.validShape(limit) {
+	if !root.validShape() {
 		return nil, StatementID{}, artifact.ErrInvalid
 	}
 	return &root, StatementID(sha512.Sum384(wire)), nil

@@ -25,7 +25,7 @@ var graph = map[string][]string{
 	"pkg/age":                 {"pkg/secretmem"},
 	"pkg/apperr":              {},
 	artifactCausalPkg:         {},
-	artifactNextWirePkg:       {artifactPkg},
+	artifactNextWirePkg:       {"pkg/age", artifactPkg, "pkg/signing"},
 	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},
 	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},

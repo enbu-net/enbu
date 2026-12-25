@@ -3,83 +3,125 @@ package nextwire
 import (
 	"bytes"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
-	"crypto/mldsa"
 	"crypto/sha512"
-	"slices"
 	"testing"
 
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/signing"
 )
 
-func TestPublicKeyCandidateInterpretation(t *testing.T) {
-	t.Parallel()
+type signerFixture struct {
+	signer signing.Signer
+	card   *DeviceCard
+	id     DeviceID
+}
+
+func signerFixtures(t *testing.T) []signerFixture {
+	t.Helper()
 	software, err := signing.NewSoftwareSigner(bytes.Repeat([]byte{1}, signing.SoftwareSeedSize))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer software.Close()
-	p256, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), bytes.Repeat([]byte{2}, 32))
+	t.Cleanup(func() { _ = software.Close() })
+	key, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), bytes.Repeat([]byte{2}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	classical, err := signing.NewP256Signer(p256)
+	classical, err := signing.NewP256Signer(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	hardware, err := signing.NewCompositeSigner(bytes.Repeat([]byte{3}, signing.MLDSASeedSize), classical)
+	composite, err := signing.NewCompositeSigner(bytes.Repeat([]byte{3}, signing.MLDSASeedSize), classical)
 	if err != nil {
 		_ = classical.Close()
 		t.Fatal(err)
 	}
-	defer hardware.Close()
-	first, err := age.GenerateKeyPair()
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := age.GenerateKeyPair()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range []signing.Signer{software, hardware} {
+	t.Cleanup(func() { _ = composite.Close() })
+	var fixtures []signerFixture
+	for i, s := range []signing.Signer{software, composite} {
+		name := []string{"ed25519", "p256"}[i]
 		pk := s.Public()
-		card := &DeviceCard{
-			Kind: deviceKind, Version: version,
-			Key:       PublicKeyWire{Suite: signingSuite, Key: pk.Bytes},
-			Recipient: first.PublicKey,
+		// Public-only vectors freeze the canonical representation. Their
+		// signing keys are derived from explicit, test-only seeds.
+		if !bytes.Equal(pk.Bytes, fixture(t, "key-"+name+".bin")) {
+			t.Fatal("public signing key fixture changed", name)
 		}
-		wire := encoded(t, card)
-		got, id, err := DecodeDeviceCard(wire, limit)
-		if err != nil || id != DeviceID(sha512.Sum384(wire)) {
-			t.Fatal(id, err)
+		recipient := string(fixture(t, "recipient-"+name+".txt"))
+		wire, id, err := EncodeDeviceCard(pk, recipient, limit)
+		if err != nil || !bytes.Equal(wire, directCard(t, name)) {
+			t.Fatal("canonical card mismatch", name, err)
 		}
-		interpreted, err := candidatePublicKey(got)
-		if err != nil || !interpreted.Equal(pk) {
-			t.Fatal("candidate alg mapping mismatch", pk.Alg, err)
+		card, got, err := DecodeDeviceCard(wire, limit)
+		if err != nil || got != id || !card.Key.Equal(pk) {
+			t.Fatal("typed public key did not round trip", name, err)
 		}
-		// The current implementation has a signing-key-only identity. The
-		// draft card hash binds the age recipient too.
-		got.Recipient = second.PublicKey
-		changed := encoded(t, got)
-		_, other, err := DecodeDeviceCard(changed, limit)
-		if err != nil || other == id {
-			t.Fatal("card identity did not bind its recipient", err)
+		fixtures = append(fixtures, signerFixture{signer: s, card: card, id: id})
+	}
+	return fixtures
+}
+
+func TestExistingPublicKeyWire(t *testing.T) {
+	t.Parallel()
+	for _, f := range signerFixtures(t) {
+		key := f.signer.Public()
+		direct := append([]byte{0xa2}, directText("alg")...)
+		direct = append(direct, directText(string(key.Alg))...)
+		direct = append(direct, directText("key")...)
+		direct = append(direct, directBstr(key.Bytes)...)
+		if !bytes.Equal(encoded(t, &key), direct) {
+			t.Fatal("canonical PublicKey map differed")
 		}
-		got.Recipient = "not-a-recipient"
-		if _, err := candidatePublicKey(got); err == nil {
-			t.Fatal("accepted wrong recipient")
+		t.Logf("%s: public key map %d bytes", key.Alg, len(direct))
+	}
+}
+
+func TestRootDistinctNormalizedSigningKeys(t *testing.T) {
+	t.Parallel()
+	fixtures := signerFixtures(t)
+	first, second := fixtures[0].card, fixtures[1].card
+	valid := &Root{Threshold: 2, Signers: []RootSigner{{Card: *first}, {Card: *second}}, Grants: []RecordRef{}}
+	wire, _, err := EncodeRootBody(valid, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := DecodeRootBody(wire, limit); err != nil {
+		t.Fatal("distinct valid keys rejected", err)
+	}
+
+	sameKey := *first
+	sameKey.Recipient = second.Recipient
+	_, sameID, err := cardWire(&sameKey, limit)
+	if err != nil || sameID == fixtures[0].id || sameKey.Key.DeviceID() != first.Key.DeviceID() {
+		t.Fatal("card and normalized signing identity mismatch", err)
+	}
+	for _, recovery := range []bool{false, true} {
+		threshold := uint64(2)
+		if recovery {
+			threshold = 1
+		}
+		duplicate := &Root{Threshold: threshold, Signers: []RootSigner{{Card: *first}, {Card: sameKey, Recovery: recovery}}, Grants: []RecordRef{}}
+		if _, _, err := EncodeRootBody(duplicate, limit); err == nil {
+			t.Fatal("duplicate normalized signing key encoded")
+		}
+		var raw rootWire
+		if err := artifact.DecodeBounded(wire, &raw, limit); err != nil {
+			t.Fatal(err)
+		}
+		raw.Threshold = threshold
+		signer, err := encodeRootSigner(&duplicate.Signers[1], limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw.Signers[1] = signer
+		if _, _, err := DecodeRootBody(encoded(t, &raw), limit); err == nil {
+			t.Fatal("duplicate normalized signing key decoded")
 		}
 	}
 }
 
 func TestPackBudgetIsNotCurrentProtocolBudget(t *testing.T) {
 	t.Parallel()
-	// The draft's material pack can contain a 4 MiB plaintext chunk, unlike
-	// the old 1 MiB generic frame limit. This tests a caller-supplied budget
-	// only; exact encrypted-wire bounds are still a protocol decision.
 	wire, _, err := EncodePack(WorkspaceID{}, ScopeID{}, Material, make([]byte, 4<<20), (4<<20)+1024)
 	if err != nil {
 		t.Fatal(err)
@@ -92,29 +134,14 @@ func TestPackBudgetIsNotCurrentProtocolBudget(t *testing.T) {
 	}
 }
 
-// candidatePublicKey explores the two currently implemented composite algorithms.
-// The draft's one suite literal does not explicitly select either one.
-// Length-based mapping here is a candidate interpretation, not a protocol
-// resolution or general-purpose cryptographic negotiation.
-func candidatePublicKey(card *DeviceCard) (signing.PublicKey, error) {
-	if card == nil || card.Kind != deviceKind || card.Version != version || card.Key.Suite != signingSuite {
-		return signing.PublicKey{}, artifact.ErrInvalid
+// The full card identity is distinct from the existing signing-key identity.
+func TestDeviceCardHashIncludesRecipient(t *testing.T) {
+	t.Parallel()
+	fs := signerFixtures(t)
+	first, other := *fs[0].card, *fs[1].card
+	first.Recipient = other.Recipient
+	wire, id, err := cardWire(&first, limit)
+	if err != nil || id == fs[0].id || id != DeviceID(sha512.Sum384(wire)) || !first.Key.Equal(fs[0].card.Key) {
+		t.Fatal("wrong card identity", err)
 	}
-	var alg signing.Algorithm
-	switch len(card.Key.Key) {
-	case mldsa.MLDSA87PublicKeySize + ed25519.PublicKeySize:
-		alg = signing.MLDSA87Ed25519
-	case mldsa.MLDSA87PublicKeySize + 33:
-		alg = signing.MLDSA87P256
-	default:
-		return signing.PublicKey{}, artifact.ErrInvalid
-	}
-	pk := signing.PublicKey{Alg: alg, Bytes: slices.Clone(card.Key.Key)}
-	if err := pk.Validate(); err != nil {
-		return signing.PublicKey{}, err
-	}
-	if _, err := age.ParseRecipient(card.Recipient); err != nil {
-		return signing.PublicKey{}, err
-	}
-	return pk, nil
 }

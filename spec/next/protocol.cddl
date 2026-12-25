@@ -22,8 +22,16 @@ signed-record = [
   signatures: [+ signature],
 ]
 
-; The signed message is "enbu.sig.v1" || kind || body, where kind is the
-; first element of the statement, so a signature never moves between kinds.
+; The signature API is pkg/signing.Signer.Sign("enbu.sig.v1", tagged-body)
+; and signing.Verify with the same arguments. tagged-body is deterministic
+; CBOR of [kind, body], where kind is the statement's first field and body
+; is its exact canonical CBOR bytes. The existing API domain separator is
+; NUL. A composite component signs:
+; "enbu.composite-signature.v1" || NUL || alg || NUL ||
+; "enbu.sig.v1" || NUL || tagged-body
+; with the existing ML-DSA context and canonical classical signature.
+; The tagged CBOR form makes the kind/body boundary unambiguous.
+tagged-body = [kind: tstr, body: bstr]
 signature = [
   signer: device-id,
   value: bstr,
@@ -31,12 +39,17 @@ signature = [
 
 statement = root / grant / anchor / commit / join-request
 
-; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
-; It appears only inside a device-card.
-public-key = [
-  suite: "enbu.sign.v1",
-  key: bstr,
-]
+; The existing signing.PublicKey deterministic CBOR map. Explicit
+; algorithm and canonical key bytes: ML-DSA-87 (2592 bytes), then
+; Ed25519 (32 bytes) or compressed P-256 (33 bytes), validated by
+; signing.PublicKey.Validate. It appears only inside a device-card.
+public-key = {
+  "alg": "mldsa87-ed25519",
+  "key": bstr .size 2624,
+} / {
+  "alg": "mldsa87-p256",
+  "key": bstr .size 2625,
+}
 
 ; The one identifier of a device, and of a Recovery Code key: SHA-384 of
 ; its device-card's deterministic CBOR encoding (the card's object ID).
@@ -58,9 +71,11 @@ root = [
                                     ; storage name r-{number}
   workspace: id / null,             ; null only in the genesis Root
   previous: record-ref / null,      ; null only in the genesis Root
-  threshold: uint,                  ; 1 <= threshold <= number of device-signers
-                                    ; (Recovery Code keys do not count), so device
-                                    ; keys alone can act and there is always an admin
+  threshold: uint,                  ; 1 <= threshold <= distinct normalized
+                                    ; device signing keys (Recovery Code keys
+                                    ; do not count); duplicate normalized signing
+                                    ; public keys across cards are invalid, so one
+                                    ; key cannot occupy several signer positions
   signers: [+ root-signer],
   directory: id,                    ; the scope whose artifacts list every scope
   recovery: recovery-progress / null,

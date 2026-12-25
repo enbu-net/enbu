@@ -21,7 +21,7 @@ func TestRootFixture(t *testing.T) {
 		r.Grants == nil || len(r.Grants) != 0 {
 		t.Fatal("unexpected Root shape")
 	}
-	checkDigest(t, id[:], "527c13329ae7e6727df06025ae7c6db54fafa8c955f8190a20c6f3356ae5e4cbf433b48590c57d19ec62eb6f61c01f1e")
+	checkDigest(t, id[:], "bf7dc3026928fd22585edff204ba5db51a17c555be250ad22a9c5d56acd18b8bda6f3b75786ba4a2d13e7efb75bcd188")
 	again, againID, err := EncodeRootBody(r, limit)
 	if err != nil || !bytes.Equal(wire, again) || againID != id {
 		t.Fatal("Root vector did not round trip", err)
@@ -183,14 +183,10 @@ func TestTrustVectorConstruction(t *testing.T) {
 	d := func(x byte) []byte { return directBstr(bytes.Repeat([]byte{x}, 48)) }
 	id := func(x byte) []byte { return directBstr(bytes.Repeat([]byte{x}, 16)) }
 	ref := func(a, b byte) []byte { return directArray(d(a), d(b)) }
-	card := func(key byte, recipient string) []byte {
-		return directArray(directText("enbu.device-card"), []byte{1},
-			directArray(directText("enbu.sign.v1"), directBstr([]byte{key})), directText(recipient))
-	}
 	null := []byte{0xf6}
 	one := []byte{1}
-	device := directArray(card(1, "age1pq1placeholder1"), []byte{0xf4})
-	recovery := directArray(card(2, "age1pq1placeholder2"), []byte{0xf5}, null)
+	device := directArray(directCard(t, "ed25519"), []byte{0xf4})
+	recovery := directArray(directCard(t, "p256"), []byte{0xf5}, null)
 	root := directArray(directText("enbu.root"), one, []byte{0}, null, null, one, directArray(device, recovery), id(0x22), null, directArray())
 	rootRef := ref(0x31, 0x32)
 	prev := ref(0x41, 0x42)

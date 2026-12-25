@@ -1,13 +1,15 @@
 // Package nextwire implements an initial structural codec for spec/next.
-// No result authorizes a signer, permits an update, verifies a signature,
-// or validates an encrypted pack.
+// No result authorizes a signer, permits an update, or validates an encrypted
+// pack. VerifyStatementSignature checks cryptographic identity only.
 package nextwire
 
 import (
 	"crypto/sha512"
 	"fmt"
 
+	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/signing"
 )
 
 type StatementID artifact.Digest
@@ -24,55 +26,60 @@ type RecordRef struct {
 }
 
 const (
-	version      = 1
-	deviceKind   = "enbu.device-card"
-	commitKind   = "enbu.commit"
-	packKind     = "enbu.pack"
-	signingSuite = "enbu.sign.v1"
+	version    = 1
+	deviceKind = "enbu.device-card"
+	commitKind = "enbu.commit"
+	packKind   = "enbu.pack"
 )
-
-type PublicKeyWire struct {
-	_     struct{} `cbor:",toarray"`
-	Suite string
-	Key   []byte
-}
 
 type DeviceCard struct {
 	_         struct{} `cbor:",toarray"`
 	Kind      string
 	Version   uint64
-	Key       PublicKeyWire
+	Key       signing.PublicKey
 	Recipient string
 }
 
-func (card *DeviceCard) validShape() bool {
-	return card != nil && card.Kind == deviceKind && card.Version == version && card.Key.Suite == signingSuite &&
-		len(card.Key.Key) != 0 && card.Recipient != ""
+func (card *DeviceCard) validate() error {
+	if card == nil || card.Kind != deviceKind || card.Version != version {
+		return artifact.ErrInvalid
+	}
+	if err := card.Key.Validate(); err != nil {
+		return err
+	}
+	if _, err := age.ParseRecipient(card.Recipient); err != nil {
+		return err
+	}
+	return nil
 }
 
-// EncodeDeviceCard encodes the draft's public card shape, not an authenticated
-// identity. Key interpretation and recipient validation are separate.
-func EncodeDeviceCard(key []byte, recipient string, limit int) ([]byte, DeviceID, error) {
-	card := DeviceCard{Kind: deviceKind, Version: version, Key: PublicKeyWire{Suite: signingSuite, Key: key}, Recipient: recipient}
-	if !card.validShape() {
-		return nil, DeviceID{}, artifact.ErrInvalid
+func cardWire(card *DeviceCard, limit int) ([]byte, DeviceID, error) {
+	if err := card.validate(); err != nil {
+		return nil, DeviceID{}, err
 	}
-	wire, err := artifact.EncodeBounded(&card, limit)
+	wire, err := artifact.EncodeBounded(card, limit)
 	if err != nil {
 		return nil, DeviceID{}, err
 	}
 	return wire, DeviceID(sha512.Sum384(wire)), nil
 }
 
-// DecodeDeviceCard checks canonical bytes and the public card shape only.
-// A caller must validate actual algorithms and prove key possession.
+// EncodeDeviceCard returns a canonical public card with validated key
+// formats. It does not prove key ownership or grant any permissions.
+func EncodeDeviceCard(key signing.PublicKey, recipient string, limit int) ([]byte, DeviceID, error) {
+	card := DeviceCard{Kind: deviceKind, Version: version, Key: key, Recipient: recipient}
+	return cardWire(&card, limit)
+}
+
+// DecodeDeviceCard checks canonical bytes and supported public key formats.
+// The caller must still prove key possession and verify authorization.
 func DecodeDeviceCard(wire []byte, limit int) (*DeviceCard, DeviceID, error) {
 	var card DeviceCard
 	if err := artifact.DecodeBounded(wire, &card, limit); err != nil {
 		return nil, DeviceID{}, err
 	}
-	if !card.validShape() {
-		return nil, DeviceID{}, artifact.ErrInvalid
+	if err := card.validate(); err != nil {
+		return nil, DeviceID{}, err
 	}
 	return &card, DeviceID(sha512.Sum384(wire)), nil
 }

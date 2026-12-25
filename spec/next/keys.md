@@ -62,7 +62,8 @@ A **person** groups the devices of one human. Rights, names and suspensions are
 stated per person and device in the scope's roster.
 
 A **device card** is the immutable, content-addressed public part of a
-device: its signing key and its age recipient, nothing else (about
+device: its canonical `signing.PublicKey` map (explicit algorithm and
+public-key bytes) and its age recipient, nothing else (about
 4.7 KB). It carries no name: the self-declared name travels in the
 join request to the scope's Authority, and the final name lives only in the
 encrypted roster, so a storage reader who follows a seat to a card learns
