@@ -3,6 +3,7 @@ package nexttrust_test
 import (
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"testing"
 
@@ -18,13 +19,16 @@ import (
 )
 
 type signedLocalCheckpointFixture struct {
-	prepared *nexttrust.CandidateSignedLocalCheckpoint
-	receipt  *nexttrust.CandidatePinReceipt
-	x        *actualScaleOutboxFixture
-	wire     []byte
-	state    nexttrust.CandidatePinState
-	access   nexttrust.CandidatePinnedCheckpointAccess
-	delta    *nexttrust.CandidateDeltaFixtureReader
+	first     *nexttrust.CandidateCutPlan
+	retained  map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator
+	authority *nexttrust.CandidateScaleAuthorityReceipt
+	prepared  *nexttrust.CandidateSignedLocalCheckpoint
+	receipt   *nexttrust.CandidatePinReceipt
+	x         *actualScaleOutboxFixture
+	wire      []byte
+	state     nexttrust.CandidatePinState
+	access    nexttrust.CandidatePinnedCheckpointAccess
+	delta     *nexttrust.CandidateDeltaFixtureReader
 }
 
 func buildSignedLocalCheckpointFixture(t *testing.T) *signedLocalCheckpointFixture {
@@ -104,7 +108,7 @@ func buildSignedLocalCheckpointFixture(t *testing.T) *signedLocalCheckpointFixtu
 		t.Fatal(err)
 	}
 	access := nexttrust.CandidatePinnedCheckpointAccess{Genesis: initial.Genesis, Root: initial.Root, Grant: initial.Grant, Device: initial.Device, Identity: initial.Identity}
-	return &signedLocalCheckpointFixture{x: x, wire: wire, state: *issued.Pin, access: access, delta: delta, prepared: signed, receipt: issued.Receipt}
+	return &signedLocalCheckpointFixture{x: x, wire: wire, state: *issued.Pin, access: access, delta: delta, prepared: signed, receipt: issued.Receipt, first: plan, retained: retained, authority: current}
 }
 func (s *signedLocalCheckpointFixture) retireOld(t *testing.T) {
 	t.Helper()
@@ -349,4 +353,129 @@ func TestCandidateSignedLocalCheckpointReopenActualPersistedEnvelopeAfterGC(t *t
 		t.Fatal(m1-m0, b1-b0, o1-o0)
 	}
 	t.Logf("fresh signed store after close/reopen + old data GC GET %d manifests/%d blobs, identical persisted bytes and actual selected material", m1-m0, b1-b0)
+}
+
+// Actual loopback v4 same-person approval exercises the signed store's
+// exact pending kind/position and independent publication receipt.
+// This does not register the existing application service in signed mode.
+func TestCandidateSignedCheckpointActualV4AdmissionPendingAndRetry(t *testing.T) {
+	t.Parallel()
+	f := buildSignedLocalCheckpointFixture(t)
+	ctx := t.Context()
+	x := f.x
+	card := x.f.device.wire
+	store, err := nextpinlocal.OpenSignedCheckpoint(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gen, changed, err := nexttrust.ApplyCandidatePin(nil, x.genesis, 0)
+	if err != nil || !changed {
+		t.Fatal(gen, changed, err)
+	}
+	p, err := nexttrust.PrepareCandidateSignedLocalCheckpoint(gen, x.genesis, x.authority, card, x.f.device.signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Commit(ctx, x.genesis, p, card, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Commit(ctx, f.receipt, f.prepared, card, 1); err != nil {
+		t.Fatal(err)
+	}
+	second := buildActualScaleSecondOutbox(t, x, f.first, f.retained, f.authority, true)
+	other := buildActualScaleSecondOutbox(t, x, f.first, f.retained, f.authority, false)
+	beforeWrites := x.r.publicationCounts()
+	pending, err := store.StageIssuance(ctx, second.prepared, card, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, e := store.StageIssuance(ctx, other.prepared, card, 2); got != nil || !errors.Is(e, nexttrust.ErrCandidateIssuanceConflict) {
+		t.Fatal("v3 operation replaces actual v4 pending", got, e)
+	}
+	if x.r.publicationCounts() != beforeWrites {
+		t.Fatal("local stage wrote provider")
+	}
+	exact := pending.Wire()
+	locs := []nexttrust.CandidateFixtureLocator{second.plan.Cut.Anchor, second.plan.Cut.Snapshot, second.plan.Cut.Coverage}
+	x.r.mu.Lock()
+	x.r.dropNextBlob = true
+	x.r.mu.Unlock()
+	if result, e := x.pub.Publish(ctx, second.plan.Bundles, locs, second.budget); e == nil || result != nil {
+		t.Fatal("expected real partial publication failure", result, e)
+	}
+	partialWrites := x.r.publicationCounts()
+	// A failed transport receipt or missing independent proof cannot
+	// clear the actual signed prior state or pending plan.
+	if got, e := store.CompleteIssuance(ctx, nil, nil, card, 2); got != nil || !errors.Is(e, nexttrust.ErrCandidateIssuanceConflict) {
+		t.Fatal("unknown publication completed", got, e)
+	}
+	if state, e := store.Read(ctx, card, &f.state); e != nil || state == nil {
+		t.Fatal(state, e)
+	}
+	if got, e := store.ReadIssuance(ctx); e != nil || !slices.Equal(got.Wire(), exact) {
+		t.Fatal(got, e)
+	}
+	if x.r.publicationCounts() != partialWrites {
+		t.Fatal("failed local completion wrote provider")
+	}
+	pub, err := x.pub.Publish(ctx, second.plan.Bundles, locs, second.budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterWrites := x.r.publicationCounts()
+	bindings := append(slices.Clone(second.base), pub.Bindings...)
+	base, err := nextfixtureoci.NewLocalReader(x.host, testControlRepo, testDataRepo, bindings, second.budget.Roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := append(slices.Clone(second.routes), nexttrust.CandidateDeltaControlBinding{Full: second.plan.Cut.Anchor, Owned: second.plan.Cut.Anchor, Retained: second.retained})
+	delta, err := nexttrust.NewCandidateDeltaFixtureReader(base, routes, len(f.retained)+len(second.retained))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, authority, err := nexttrust.VerifyCandidatePublishedScaleDeviceAdmission(ctx, delta, &x.f.input.Initial, f.authority, second.deviceInput, &second.plan.Cut, x.f.budget.Fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, changed, err := nexttrust.ApplyCandidatePin(&f.state, receipt, 2)
+	if err != nil || !changed {
+		t.Fatal(next, changed, err)
+	}
+	signed, err := nexttrust.PrepareCandidateSignedLocalCheckpoint(next, receipt, authority, card, x.f.device.signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, e := store.CompleteIssuance(ctx, f.receipt, f.prepared, card, 2); got != nil || !errors.Is(e, nexttrust.ErrCandidateIssuanceConflict) {
+		t.Fatal("wrong prior receipt consumed actual v4 pending", got, e)
+	}
+	out, err := store.CompleteIssuance(ctx, receipt, signed, card, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := out.State()
+	if err != nil || state != *next || state.Value.Sequence != 2 || state.LocalGeneration != 3 {
+		t.Fatal(state, err)
+	}
+	if got, e := store.ReadIssuance(ctx); got != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
+		t.Fatal(got, e)
+	}
+	raw, err := out.Wire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Selected actual current material remains readable in this signed
+	// local store after successful exact v4 publication and cleanup.
+	m0, b0, o0 := x.r.counts()
+	view, err := nexttrust.ReadCandidateSignedLocalCheckpoint(ctx, delta, &f.access, &state, raw, &x.f.creation.Version, x.f.budget.Fixture)
+	if err != nil || view.Material == nil || view.Material.Digest != artifact.Digest(sha512.Sum384(x.f.data)) || view.KeyGeneration != 3 {
+		t.Fatal(view, err)
+	}
+	m1, b1, o1 := x.r.counts()
+	if x.r.publicationCounts() != afterWrites || o1 != o0 {
+		t.Fatal("signed completion/read wrote provider")
+	}
+	t.Logf("v4 partial HEAD/POST/blobPUT/manifestPUT=%d/%d/%d/%d, exact retry=%d/%d/%d/%d, selected current read GET %d manifests/%d blobs",
+		partialWrites.heads-beforeWrites.heads, partialWrites.posts-beforeWrites.posts, partialWrites.blobPuts-beforeWrites.blobPuts, partialWrites.manifestPuts-beforeWrites.manifestPuts,
+		afterWrites.heads-partialWrites.heads, afterWrites.posts-partialWrites.posts, afterWrites.blobPuts-partialWrites.blobPuts, afterWrites.manifestPuts-partialWrites.manifestPuts, m1-m0, b1-b0)
 }

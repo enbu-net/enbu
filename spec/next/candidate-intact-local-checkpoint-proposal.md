@@ -230,3 +230,62 @@ Hardware signer latency, native filesystem behavior on other OSs,
 normative owner discovery, new/active pin advancement/recovery and
 authority issuance outbox integration remain distinct. No server/GUI,
 production default, new protocol CDDL or real GHCR changes.
+
+## Exact pending issuance and signed state (third experiment)
+
+The explicit signed checkpoint store now supports Stage/Complete using
+the same authoritative local state file and OS lock. Stage accepts only
+the independently prepared exact `VerifiedCandidateIssuance`, exact
+signed prior position and expected generation; the raw pending bytes
+are atomically written and checked back. Same bytes are idempotent,
+different pending operation conflicts. The ordinary Commit still
+refuses a present outbox.
+
+Complete requires the actual independently checked publication
+`CandidatePinReceipt` matching the pending prior/next, cut and
+operation/selection (existing v1–v4 exact matching). It cannot accept an
+unknown remote outcome, decoded local signed observation, mismatched
+prior/operation, wrong authority card or stale generation as success.
+Under the same lock, the exact matching signed next envelope is
+atomically replaced and independently read back first. Only then is
+the still byte-identical pending file removed; directory sync is best
+effort. Exact cleanup retry with the already persisted next generation
+requires the matching actual receipt and removes the matching pending
+without re-signing or re-publishing; after successful cleanup that
+same exact next position can return its already verified local
+observation without writing. No claim is made that an absent pending
+file proves arbitrary prior session history.
+
+Actual process-death tests before replacement and after replacement
+before readback/cleanup leave the exact old or next signed complete
+envelope, respectively, and keep the exact pending bytes in both
+cases. A separate fresh-store retry using the actual checked matching
+receipt completes cleanup without a new signed envelope. Stage
+interruption before replace, wrong card/generation/operation, duplicate
+stage, unknown result, stale cleanup and ordinary Commit with pending
+all fail closed or preserve exact idempotence. These are actual
+process-exit/local-filesystem checks, not power-loss or whole-local-state
+rollback guarantees.
+
+The actual loopback v4 same-person second admission fixture stages
+the exact selected-person/device/approval-bound operation, refuses an
+alternate v3 operation, injects a real partial upload failure, retains
+the exact signed prior seq1/gen2 and pending bytes, retries the
+same actual immutable plan, independently verifies real publication
+and commits seq2/gen3 before cleanup. In the observed fixture:
+partial HEAD/POST/blobPUT/manifestPUT=10/8/8/1;
+exact retry=18/4/4/3. The original selected two-chunk material still
+authenticates from the signed current state under key generation3
+with GET 5 manifests/16 blobs. Local stage, failed local completion,
+successful signed state completion and selected read do not themselves
+write to the provider. This is the synthetic loopback workload, not
+a live GHCR performance/availability claim or a product deployment.
+
+The lower store/receipt boundary is now validated; the existing
+application-wide publication orchestrator still uses its original
+candidate store, not this explicit signed mode. Reconstructing the
+required checked issuance context independently on a fresh real
+process and integrating that exact recovery/cleanup path into the
+candidate CLI/desktop shared service remain separate next steps.
+No protocol CDDL, existing default runtime, installed GUI or live
+provider write.

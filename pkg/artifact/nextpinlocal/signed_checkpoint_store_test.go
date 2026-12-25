@@ -17,9 +17,10 @@ import (
 )
 
 type signedStoreTestReceipts struct {
-	genesis, next   *nexttrust.CandidatePinReceipt
-	before, after   *nexttrust.CandidateSignedLocalCheckpoint
-	card, wrongCard []byte
+	pending, alternate *nexttrust.VerifiedCandidateIssuance
+	genesis, next      *nexttrust.CandidatePinReceipt
+	before, after      *nexttrust.CandidateSignedLocalCheckpoint
+	card, wrongCard    []byte
 }
 
 func actualSignedStoreReceipts(t *testing.T) signedStoreTestReceipts {
@@ -64,6 +65,25 @@ func actualSignedStoreReceipts(t *testing.T) signedStoreTestReceipts {
 	for _, raw := range plan.Bundles[0].Objects {
 		delete(retained, nextwire.ObjectID(sha512.Sum384(raw)))
 	}
+	pending, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, plan, retained, f.budget, 8<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := nextrepo.PrepareCandidateScaleAdmission(ctx, delta, in, authority, req, f.signer, nexttrust.CandidateFirstCutBudget{Fixture: f.budget, MaxMaterialBytes: 1024, MaxChunks: 1, MaxPlanBytes: 4 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRetained := map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator{}
+	for _, raw := range f.bundles[2].Objects {
+		otherRetained[nextwire.ObjectID(sha512.Sum384(raw))] = in.Anchor
+	}
+	for _, raw := range other.Bundles[0].Objects {
+		delete(otherRetained, nextwire.ObjectID(sha512.Sum384(raw)))
+	}
+	alt, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, other, otherRetained, f.budget, 8<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
 	routes = append(routes, nexttrust.CandidateDeltaControlBinding{Full: plan.Cut.Anchor, Owned: plan.Cut.Anchor, Retained: retained})
 	all := append(append([]nexttrust.CandidateFixtureBundle(nil), old...), plan.Bundles...)
 	nextDelta, err := nexttrust.NewCandidateDeltaFixtureReader(pinTestOCI(t, all), routes, len(retained))
@@ -94,7 +114,7 @@ func actualSignedStoreReceipts(t *testing.T) signedStoreTestReceipts {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return signedStoreTestReceipts{genesis: f.genesis, next: next, before: before, after: after, card: card, wrongCard: wrongCard}
+	return signedStoreTestReceipts{genesis: f.genesis, next: next, before: before, after: after, card: card, wrongCard: wrongCard, pending: pending, alternate: alt}
 }
 func openSignedTestStore(t *testing.T, dir string) *SignedCheckpointStore {
 	t.Helper()
