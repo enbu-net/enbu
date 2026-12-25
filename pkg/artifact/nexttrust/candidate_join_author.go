@@ -127,11 +127,11 @@ func candidateAuthorJoin(ctx context.Context, g *GrantProof, authority *nextwire
 func candidateVerifyReaderApproval(ctx context.Context, reader candidateObjectReader, base *candidateFirstCutBase, in *CandidateFirstCutInput, approval *CandidateReaderApproval, b CandidateFixtureBudget) (*nextwire.UnverifiedJoinRequest, []byte, error) {
 	return candidateVerifyAuthorityJoin(ctx, reader, base.scope.trust, in.Initial.Identity, approval, b)
 }
-func candidateVerifyAuthorityJoin(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, approval *CandidateReaderApproval, b CandidateFixtureBudget) (*nextwire.UnverifiedJoinRequest, []byte, error) {
-	if identity == nil || approval == nil || !validCandidateJoinName(approval.Name) {
+func candidateReadAuthorityJoin(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*nextwire.UnverifiedJoinRequest, []byte, error) {
+	if loc == nil || t == nil {
 		return nil, nil, artifact.ErrInvalid
 	}
-	wire, err := candidateRecord(ctx, reader, &approval.Join, CandidateFixtureJoinRequest, b.MaxRecordBytes)
+	wire, err := candidateRecord(ctx, reader, loc, CandidateFixtureJoinRequest, b.MaxRecordBytes)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -140,23 +140,12 @@ func candidateVerifyAuthorityJoin(ctx context.Context, reader candidateObjectRea
 		return nil, nil, err
 	}
 	j := &join.Request
-	if join.Ref != approval.Join.Owner || join.Device != approval.ExpectedDevice || j.Nonce != approval.ExpectedNonce ||
-		j.Workspace != t.anchor.body.Workspace || j.Scope != t.anchor.body.Scope || j.Pause != nil ||
+	if join.Ref != loc.Owner || j.Workspace != t.anchor.body.Workspace || j.Scope != t.anchor.body.Scope || j.Pause != nil ||
 		join.Device == t.device || j.Card.Key.Equal(t.card.Key) || j.Card.Recipient == t.card.Recipient {
 		return nil, nil, artifact.ErrAuthority
 	}
 	if err := nextwire.VerifyStatementSignature(nextwire.JoinStatement, join.Body, join.Signature, &j.Card, b.MaxRecordBytes); err != nil {
 		return nil, nil, err
-	}
-	// Explicit compared nonce + approved final name. The decrypted
-	// self-declared name is display only and never returned or logged.
-	plain, err := age.Decrypt(j.Name, identity)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer clear(plain)
-	if len(plain) == 0 || len(plain) > candidateJoinNameLimit || !utf8.Valid(plain) {
-		return nil, nil, artifact.ErrInvalid
 	}
 	card, id, err := nextwire.EncodeDeviceCard(j.Card.Key, j.Card.Recipient, b.MaxRecordBytes)
 	if err != nil {
@@ -165,5 +154,37 @@ func candidateVerifyAuthorityJoin(ctx context.Context, reader candidateObjectRea
 	if id != join.Device {
 		return nil, nil, ErrReference
 	}
+	return join, card, nil
+}
+func candidateOpenJoinDisplayName(join *nextwire.UnverifiedJoinRequest, identity *agefile.HybridIdentity) ([]byte, error) {
+	if join == nil || identity == nil {
+		return nil, artifact.ErrInvalid
+	}
+	plain, err := age.Decrypt(join.Request.Name, identity)
+	if err != nil {
+		return nil, err
+	}
+	if len(plain) == 0 || len(plain) > candidateJoinNameLimit || !utf8.Valid(plain) {
+		clear(plain)
+		return nil, artifact.ErrInvalid
+	}
+	return plain, nil
+}
+func candidateVerifyAuthorityJoin(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, approval *CandidateReaderApproval, b CandidateFixtureBudget) (*nextwire.UnverifiedJoinRequest, []byte, error) {
+	if identity == nil || approval == nil || !validCandidateJoinName(approval.Name) {
+		return nil, nil, artifact.ErrInvalid
+	}
+	join, card, err := candidateReadAuthorityJoin(ctx, reader, t, &approval.Join, b)
+	if err != nil {
+		return nil, nil, err
+	}
+	if join.Device != approval.ExpectedDevice || join.Request.Nonce != approval.ExpectedNonce {
+		return nil, nil, artifact.ErrAuthority
+	}
+	plain, err := candidateOpenJoinDisplayName(join, identity)
+	if err != nil {
+		return nil, nil, err
+	}
+	clear(plain)
 	return join, card, nil
 }

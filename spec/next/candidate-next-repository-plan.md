@@ -1675,3 +1675,43 @@ root budget before preparing any new plan. This continuation is
 local-only: it does not discover Join requests on a live provider,
 change directory lifetime policy or register an approval action
 in existing CLI/RPC/GUI.
+
+### Local signed Join review and explicitly compared nonce
+
+The read-only experimental runtime accepts an exact Join locator
+only from its internal resolver, independently opens the actual
+prior authority and validates the signed Join envelope, exact
+record ID, workspace/scope, fresh device card, and authority-only
+encrypted display label. Already-admitted/retired devices and
+authority self-identity are denied. The observed admin display
+fields are limited to device, comparison nonce and decrypted
+display name; the opaque in-memory review retains exact prior pin,
+Join locator, device and nonce only. The name is neither retained
+in the review nor persisted in local pending. No real user data,
+discovery, listing, or app registration is part of this fixture.
+
+The reviewed runtime requires an explicit compared nonce and the
+actual selected existing person/device/seat/approval; it reopens
+the prior selected role and requires the exact full selection,
+then independently verifies the Join again during authoring and
+pending/publication verification. A caller cannot construct a
+valid opaque review from raw fields or use a review from another
+pin. This is a typed explicit comparison contract; software
+cannot attest that a person actually compared two displayed
+codes. A future UI must require that explicit action before
+calling the reviewed prepare/resume lane; there is no automatic
+approval behavior here.
+
+Actual local fixture observes the signed self-declared name,
+rejects wrong device identity/locator/nonce and already admitted
+device, and never stages or writes from review alone. After real
+partial upload, original signed prior and same Join are re-observed,
+explicit comparison re-supplied, and exact v4 pending verified/
+resumed. A separate fixture-tag fault hook delegates the existing
+real completeIssuance proof and lock checks, injects failure
+after the actual pin CAS but before exact pending cleanup, then
+reviews the original prior while local pin already equals the
+pending next. Fresh independent readback and cleanup succeed
+without remote writes; no new auto-approval, pin bypass or
+default-build hook. Existing actual subprocess-death test remains
+separate and covers process exit without Close after partial upload.

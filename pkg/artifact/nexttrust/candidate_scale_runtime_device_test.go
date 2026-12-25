@@ -1,6 +1,7 @@
 package nexttrust_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"maps"
@@ -15,6 +16,10 @@ import (
 
 func TestCandidateRuntimeDerivesDeviceAdmissionAndResume(t *testing.T) {
 	t.Parallel()
+	checkCandidateRuntimeReviewedDevice(t, false)
+}
+func checkCandidateRuntimeReviewedDevice(t *testing.T, afterPin bool) {
+	t.Helper()
 	ctx := t.Context()
 	x := buildActualScaleOutboxFixture(t)
 	first, retained, prepared := x.prepare(t)
@@ -93,6 +98,40 @@ func TestCandidateRuntimeDerivesDeviceAdmissionAndResume(t *testing.T) {
 		t.Fatal(selected, err)
 	}
 	intent := nexttrust.NewCandidateScaleDeviceAdmissionInput(&second.input.Approval, *selected, nil)
+	review, err := runtime.ReviewJoin(ctx, &second.input.Approval.Join)
+	if err != nil || review == nil || review.Device != second.input.Approval.ExpectedDevice || review.ComparisonNonce != second.input.Approval.ExpectedNonce || review.DisplayName != "second actual reader" {
+		t.Fatal("actual Join display mismatch", err)
+	}
+	if v, err := runtime.ReviewJoin(ctx, &x.input.Approval.Join); v != nil || err == nil {
+		t.Fatal("already admitted prior device reviewed")
+	}
+	wrongLoc := second.input.Approval.Join
+	wrongLoc.Owner.Object[0] ^= 1
+	if v, err := runtime.ReviewJoin(ctx, &wrongLoc); v != nil || err == nil {
+		t.Fatal("wrong exact Join locator reviewed")
+	}
+	_, otherIdentity := fixtureDeviceSeed(t, 243)
+	wrongRuntime, err := nextissuancelocal.NewScaleStatusSession(svc, access, x.f.budget.Fixture, func(context.Context) (*agefile.HybridIdentity, error) { return otherIdentity.Identity, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := wrongRuntime.ReviewJoin(ctx, &second.input.Approval.Join); v != nil || err == nil {
+		t.Fatal("wrong authority identity displayed name")
+	}
+	reviewed := &nextissuancelocal.ReviewedScaleDeviceIntent{Review: review.Handle, Selection: selected, ComparedNonce: second.input.Approval.ExpectedNonce, DisplayName: review.DisplayName}
+	wrongReviewed := *reviewed
+	wrongReviewed.ComparedNonce[0] ^= 1
+	beforeReview := x.r.publicationCounts()
+	if p, err := runtime.PrepareReviewedDeviceAdmission(ctx, &wrongReviewed, x.f.device.signer, x.f.budget, 8192, 16<<20); p != nil || err == nil {
+		t.Fatal("unmatched human comparison accepted")
+	}
+	if x.r.publicationCounts() != beforeReview {
+		t.Fatal("review or wrong comparison wrote")
+	}
+	if _, err := store.ReadIssuance(ctx); !errors.Is(err, nextpinlocal.ErrNoCandidateIssuance) {
+		t.Fatal("review staged authorization")
+	}
+
 	bad := *intent
 	bad.Admission.Slot++
 	if p, err := runtime.PrepareDeviceAdmission(ctx, &bad, x.f.device.signer, x.f.budget, 8192, 16<<20); p != nil || err == nil {
@@ -101,7 +140,7 @@ func TestCandidateRuntimeDerivesDeviceAdmissionAndResume(t *testing.T) {
 	if p, err := runtime.PrepareDeviceAdmission(ctx, intent, x.f.device.signer, x.f.budget, 0, 16<<20); p != nil || err == nil {
 		t.Fatal("derived route bound ignored")
 	}
-	plan, err := runtime.PrepareDeviceAdmission(ctx, intent, x.f.device.signer, x.f.budget, 8192, 16<<20)
+	plan, err := runtime.PrepareReviewedDeviceAdmission(ctx, reviewed, x.f.device.signer, x.f.budget, 8192, 16<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +158,9 @@ func TestCandidateRuntimeDerivesDeviceAdmissionAndResume(t *testing.T) {
 	pending, err := store.ReadIssuance(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if bytes.Contains(pending.Wire(), []byte(review.DisplayName)) {
+		t.Fatal("pending contains plain review label")
 	}
 	_, next := pending.Positions()
 	if err = store.Close(); err != nil {
@@ -148,6 +190,11 @@ func TestCandidateRuntimeDerivesDeviceAdmissionAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	access.Prior = prior
+	expectedGeneration := uint64(2)
+	if afterPin {
+		simulateReviewedAfterPin(t, x, second, store, delta, initial, prior, intent, pending, len(retained))
+		expectedGeneration = 3
+	}
 	svc, err = nextissuancelocal.NewMembership(store, x.host, testControlRepo, testDataRepo, second.base, *second.budget)
 	if err != nil {
 		t.Fatal(err)
@@ -159,13 +206,29 @@ func TestCandidateRuntimeDerivesDeviceAdmissionAndResume(t *testing.T) {
 	bad = *intent
 	bad.Existing.Approval[0] ^= 1
 	before = x.r.publicationCounts()
-	if v, err := runtime.ResumeDeviceAdmission(ctx, &bad, 8192, 2); v != nil || !errors.Is(err, nexttrust.ErrCandidateIssuanceConflict) {
+	if v, err := runtime.ResumeDeviceAdmission(ctx, &bad, 8192, expectedGeneration); v != nil || !errors.Is(err, nexttrust.ErrCandidateIssuanceConflict) {
 		t.Fatal("wrong selection accepted", v, err)
 	}
 	if x.r.publicationCounts() != before {
 		t.Fatal("wrong selected approval wrote")
 	}
-	out, err := runtime.ResumeDeviceAdmission(ctx, intent, 8192, 2)
+	freshReview, err := runtime.ReviewPendingJoin(ctx, &second.input.Approval.Join)
+	if err != nil || freshReview == nil || freshReview.ComparisonNonce != reviewed.ComparedNonce {
+		t.Fatal("fresh pending review mismatch", err)
+	}
+	reviewed.Review = freshReview.Handle
+	wrongReviewed = *reviewed
+	wrongReviewed.ComparedNonce[0] ^= 1
+	if v, err := runtime.ResumeReviewedDeviceAdmission(ctx, &wrongReviewed, 8192, expectedGeneration); v != nil || err == nil {
+		t.Fatal("wrong pending comparison accepted")
+	}
+	if x.r.publicationCounts() != before {
+		t.Fatal("wrong pending review wrote")
+	}
+	out, err := runtime.ResumeReviewedDeviceAdmission(ctx, reviewed, 8192, expectedGeneration)
+	if afterPin && x.r.publicationCounts() != before {
+		t.Fatal("after-pin cleanup caused remote writes")
+	}
 	if err != nil || out.Pin.Value != next || out.Pin.LocalGeneration != 3 {
 		t.Fatal(out, err)
 	}
@@ -173,11 +236,17 @@ func TestCandidateRuntimeDerivesDeviceAdmissionAndResume(t *testing.T) {
 	if err != nil || status.Verified.Pin != out.Pin.Value || status.LocalGeneration != 3 || status.Verified.KeyGeneration != 3 || len(status.Verified.Live) != 1 {
 		t.Fatal(status, err)
 	}
+	if v, err := out.Next.ReviewJoin(ctx, &second.input.Approval.Join); v != nil || err == nil {
+		t.Fatal("already admitted device reviewed again")
+	}
+	if v, err := out.Next.PrepareReviewedDeviceAdmission(ctx, reviewed, x.f.device.signer, x.f.budget, 8192, 16<<20); v != nil || err == nil {
+		t.Fatal("stale prior review accepted")
+	}
 	if v, err := runtime.Status(ctx); v != nil || !errors.Is(err, nexttrust.ErrCandidatePinLink) {
 		t.Fatal("old runtime silently advanced", v, err)
 	}
 	if _, err = store.ReadIssuance(ctx); !errors.Is(err, nextpinlocal.ErrNoCandidateIssuance) {
 		t.Fatal(err)
 	}
-	t.Log("actual selected verified person/slot/device/approval; internally derived exact prior routes, interrupted upload and fresh pending resume without caller retained map")
+	t.Logf("actual signed Join review + explicit comparison, internally derived exact prior routes, interrupted upload and fresh pending resume (after-pin=%t) without caller retained map", afterPin)
 }
