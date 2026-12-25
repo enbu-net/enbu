@@ -18,11 +18,13 @@ import (
 )
 
 type signedLocalCheckpointFixture struct {
-	x      *actualScaleOutboxFixture
-	wire   []byte
-	state  nexttrust.CandidatePinState
-	access nexttrust.CandidatePinnedCheckpointAccess
-	delta  *nexttrust.CandidateDeltaFixtureReader
+	prepared *nexttrust.CandidateSignedLocalCheckpoint
+	receipt  *nexttrust.CandidatePinReceipt
+	x        *actualScaleOutboxFixture
+	wire     []byte
+	state    nexttrust.CandidatePinState
+	access   nexttrust.CandidatePinnedCheckpointAccess
+	delta    *nexttrust.CandidateDeltaFixtureReader
 }
 
 func buildSignedLocalCheckpointFixture(t *testing.T) *signedLocalCheckpointFixture {
@@ -102,7 +104,7 @@ func buildSignedLocalCheckpointFixture(t *testing.T) *signedLocalCheckpointFixtu
 		t.Fatal(err)
 	}
 	access := nexttrust.CandidatePinnedCheckpointAccess{Genesis: initial.Genesis, Root: initial.Root, Grant: initial.Grant, Device: initial.Device, Identity: initial.Identity}
-	return &signedLocalCheckpointFixture{x: x, wire: wire, state: *issued.Pin, access: access, delta: delta}
+	return &signedLocalCheckpointFixture{x: x, wire: wire, state: *issued.Pin, access: access, delta: delta, prepared: signed, receipt: issued.Receipt}
 }
 func (s *signedLocalCheckpointFixture) retireOld(t *testing.T) {
 	t.Helper()
@@ -286,4 +288,65 @@ func TestCandidateSignedLocalCheckpointValidSignatureDoesNotExcuseMalformedBasel
 			t.Fatal("structurally malformed but signed local checkpoint accepted", malformed.index, got, e)
 		}
 	}
+}
+
+// Separate explicit signed store namespace using the actual checked
+// loopback publication receipts. It is not a migration of the existing
+// v1 publication service or a duplicated authoritative production pin.
+func TestCandidateSignedLocalCheckpointReopenActualPersistedEnvelopeAfterGC(t *testing.T) {
+	t.Parallel()
+	f := buildSignedLocalCheckpointFixture(t)
+	card := f.x.f.device.wire
+	dir := t.TempDir()
+	store, err := nextpinlocal.OpenSignedCheckpoint(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gen, changed, err := nexttrust.ApplyCandidatePin(nil, f.x.genesis, 0)
+	if err != nil || !changed {
+		t.Fatal(gen, changed, err)
+	}
+	prepared, err := nexttrust.PrepareCandidateSignedLocalCheckpoint(gen, f.x.genesis, f.x.authority, card, f.x.f.device.signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Commit(t.Context(), f.x.genesis, prepared, card, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Commit(t.Context(), f.receipt, f.prepared, card, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.retireOld(t)
+	fresh, err := nextpinlocal.OpenSignedCheckpoint(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = fresh.Close() })
+	signed, err := fresh.Read(t.Context(), card, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := signed.State()
+	if err != nil || state != f.state {
+		t.Fatal(state, err)
+	}
+	raw, err := signed.Wire()
+	if err != nil || !slices.Equal(raw, f.wire) {
+		t.Fatal("persisted envelope differs", err)
+	}
+	m0, b0, o0 := f.x.r.counts()
+	before := f.x.r.publicationCounts()
+	out, err := f.read(t, raw, &state)
+	if err != nil || out.Pin != state.Value || out.Material == nil || out.Material.Digest != artifact.Digest(sha512.Sum384(f.x.f.data)) || out.Material.FetchedChunks != 2 {
+		t.Fatal(out, err)
+	}
+	m1, b1, o1 := f.x.r.counts()
+	if o1 != o0 || f.x.r.publicationCounts() != before || m1-m0 != 5 || b1-b0 != 16 {
+		t.Fatal(m1-m0, b1-b0, o1-o0)
+	}
+	t.Logf("fresh signed store after close/reopen + old data GC GET %d manifests/%d blobs, identical persisted bytes and actual selected material", m1-m0, b1-b0)
 }

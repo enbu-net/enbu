@@ -179,3 +179,54 @@ atomic signed checkpoint store, process-death behavior and pending
 outbox integration are separate next slices. No installed application,
 new-device/cross-term acceptance or hardware Signer latency measurement.
 Whole valid local-state rollback remains explicitly outside guarantees.
+
+## Single atomic signed local-state store (second experiment)
+
+Explicit `SignedCheckpointStore` mode uses the existing rooted
+candidate pin filename, OS lock and atomic replace (same one state
+file, no independently mirrored baseline file). The existing v1
+`Store` does not interpret this mode; no silent migration or default
+registration. It receives only actual independently checked pin
+receipts and a matching in-process signed observation prepared from
+that exact receipt. Private signer access remains outside the
+filesystem shell. Decoding a valid signed local file produces only
+a read observation: it cannot manufacture the preparation capability.
+
+Under the lock, the new store verifies the exact complete prior signed
+envelope, recomputes the existing pure expected-generation/pin-CAS
+decision from the actual receipt, checks the exact prepared next
+envelope and signature, atomically replaces the single file, then
+reads back and checks byte equality and signature/pin. An already
+verified exact same-position retry returns the existing envelope
+without a new signature or file write. A present issuance outbox
+currently refuses ordinary commit; dedicated Stage/Complete integration
+is the next boundary, not implemented by this slice. Old v1, partial
+or corrupted files, wrong prior generation, wrong device card, mismatched
+receipt and a decoded observation supplied as preparation fail closed
+without overwriting the original file.
+
+Actual process-death tests use synthetic signed genesis and actual
+scale admission receipt. Child exits while the operating-system lock
+is held before atomic replace (after temp data sync), or directly after
+the atomic replace returns but before readback. A fresh process verifies
+the original exact complete signed envelope in the first case and the
+new exact complete envelope in the second, expected seq/generation 0/1
+and 1/2 respectively; byte equality is checked independently. The
+existing rooted atomic rename routine uses file sync and best-effort
+directory sync; these are process-death tests, not a guarantee across
+power loss, all filesystems or whole valid local-state rollback.
+
+Separate actual loopback publication fixture: the existing service
+produces actual verified synthetic receipts, then an explicitly dedicated
+experimental signed store commits them, closes, and is opened fresh.
+After retirement of four old-data and answered Join roots, the persisted
+signed bytes are independently reloaded/verified and the original
+two-chunk material is actually authenticated again: GET 5 manifests /
+16 blobs, no remote writes. No in-process prior receipt is passed into
+the read. This test is not simultaneous product v1/signed authoritative
+storage nor a migration of the existing live publication service.
+
+Hardware signer latency, native filesystem behavior on other OSs,
+normative owner discovery, new/active pin advancement/recovery and
+authority issuance outbox integration remain distinct. No server/GUI,
+production default, new protocol CDDL or real GHCR changes.

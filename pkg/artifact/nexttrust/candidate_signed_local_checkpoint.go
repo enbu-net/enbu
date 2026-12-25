@@ -53,8 +53,9 @@ type candidateLocalCheckpointEnvelope struct {
 // exact own accepted pinned read. It is not an issuance/activation or
 // pin-advance proof, and signing is not monotonic anti-rollback.
 type CandidateSignedLocalCheckpoint struct {
-	state *candidateLocalCheckpointBody
-	wire  []byte
+	state    *candidateLocalCheckpointBody
+	wire     []byte
+	prepared *CandidatePinReceipt
 }
 
 func (c *CandidateSignedLocalCheckpoint) Wire() ([]byte, error) {
@@ -95,7 +96,12 @@ func PrepareCandidateSignedLocalCheckpoint(pin *CandidatePinState, pinReceipt *C
 	for i := range p.owners {
 		body.Owners[i] = candidateLocalCheckpointOwner{Sequence: uint64(i), Location: candidateLocalLocator(&p.owners[i])}
 	}
-	return signCandidateLocalCheckpoint(body, signer, card)
+	out, err := signCandidateLocalCheckpoint(body, signer, card)
+	if err != nil {
+		return nil, err
+	}
+	out.prepared = pinReceipt
+	return out, nil
 }
 func signCandidateLocalCheckpoint(body *candidateLocalCheckpointBody, signer signing.Signer, card *nextwire.DeviceCard) (*CandidateSignedLocalCheckpoint, error) {
 	if err := validateCandidateLocalCheckpoint(body); err != nil {
@@ -182,4 +188,15 @@ func VerifyCandidateSignedLocalCheckpoint(wire, cardWire []byte, expected *Candi
 		return nil, err
 	}
 	return &CandidateSignedLocalCheckpoint{state: body, wire: bytes.Clone(wire)}, nil
+}
+
+// CheckCandidateSignedCheckpointCommit verifies that an in-process
+// signed checkpoint was prepared from this exact independently checked
+// pin receipt and the transaction's derived resulting local state.
+// A decoded signed file is a read observation, never commit evidence.
+func CheckCandidateSignedCheckpointCommit(c *CandidateSignedLocalCheckpoint, receipt *CandidatePinReceipt, next *CandidatePinState) error {
+	if c == nil || !receipt.valid() || !next.valid() || c.prepared != receipt || c.state == nil || c.state.Pin != *next || next.Value != receipt.value {
+		return artifact.ErrInvalid
+	}
+	return nil
 }
