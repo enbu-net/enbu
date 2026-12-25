@@ -255,3 +255,59 @@ compaction, history omission/retention, multi-Commit audit, late
 imports, deletions, recovery, recurring cuts or newest network pin
 selection. Current candidate-format crypto/transport still awaits
 normative review; no product service or provider retention approval.
+
+## Candidate verified pin and actual local durability slice
+
+Separate `nextpinlocal` is an explicitly opened dedicated directory,
+never the current app pin or default service. `nexttrust` creates an
+opaque receipt only after exact OCI fixture readback: initial receipt
+requires the complete signed one-owner genesis, actual role/key path,
+owned empty Snapshot/History/Coverage; the first-cut receipt rechecks
+that genesis and exact signed successor, replay, owned material and
+chronological history. A prepared plan, zero receipt, caller boolean
+or locally loaded value does not constitute verification. OCI fixture
+transport supplies untrusted bytes; this is not a production provider
+publication/durability or newest-network-pin attestation.
+
+The pure pin decision stores only typed public workspace/scope/device,
+Root/Grant/Anchor exact references, term and sequence, candidate format
+version and local compare-generation. No plaintext, material DEK,
+scope key, signer, private identity or credentials. It requires
+expected generation, exact identity/predecessor, rejects backward
+sequence and distinct same-position statement forks, conservatively
+preserves the exact envelope when the statement is equal, and permits
+idempotent resubmission of an identical current receipt without
+incrementing generation. This candidate supports only verified
+single-owner genesis and its first same-term Cut, not general durable
+recovery, late imports, handovers, cached state or pin advancement.
+
+The shell holds the existing OS-backed exclusive lock only across
+read/decision/atomic local write/readback; no remote operations under
+lock. A new root-relative fsutil atomic helper uses exclusive random
+same-directory temp creation, mode 0600, file sync, checked old
+lock-handle identity immediately before rename, existing transient
+rename retry, and best-effort directory sync after rename. The root
+capability remains independent of a renamed/replaced original path.
+Pin and lock must be dedicated regular files, symlinks rejected.
+Loaded canonical CBOR is bounded and malformed state is never silently
+overwritten. Existing app persistence continues unchanged.
+
+Tests include actual independently published loopback OCI genesis +
+4,194,321-byte Commit + first Cut, fetched by a fresh verifier before
+local receipt commit/readback; actual separate process death after
+synced temporary file and before rename leaves old generation1, and
+after successful rename/readback leaves new generation2, with the OS
+lock reacquired by a separate process. Also tested concurrent expected
+generation (one winner, one stale), idempotent retry, actual signed
+same-position fork, rollback, foreign identity, missing/zero receipt,
+corrupt state denial, injected pre-rename interruption, directory
+replacement, symlink pin/lock and displaced lock detection.
+
+The observed process-crash tests and permission/rename tests are from
+the local Linux environment; no Windows/macOS native result or
+power-loss durability guarantee is inferred. Directory sync is
+best-effort as in existing fsutil. The dedicated state directory and
+OS account must be trusted: a hostile local actor can modify/roll
+back an old valid local file or replace a lock after validation.
+No secure monotonic TPM/hardware anti-rollback, production pin
+migration, current default app activation or provider write follows.
