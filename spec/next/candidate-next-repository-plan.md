@@ -1112,3 +1112,32 @@ old manifest still exists, nor suitable for a root-health audit,
 retirement/deletion approval, durable restart acceptance, or an
 assertion of provider retention. This experiment modifies only
 test code; the existing candidate reader and app remain unchanged.
+
+### Actual single-owner genesis + material + repeated admitted receivers
+
+A separate local test uses the actual existing nextrepo genesis preparer
+(fresh generated single-owner signing/encryption keys), actual authored
+binary Commit (4 MiB + 17 bytes, two chunks), actual localhost publication
+of the setup roots and Join requests, then six actual author/check
+admission steps through tree capacity growth. Each next Snapshot owns
+both original exact ciphertext chunk objects. The strict local registry's
+per-digest upload counter proves each of these two chunks was uploaded
+exactly once in the complete setup + six admissions. No material was
+re-encrypted for reader addition. Six new recipient identities independently
+read the full material through their own authenticated current Snapshot;
+the earliest admitted reader also reads the same exact material at the
+sixth transition. The full plaintext digest, version and byte count of
+each selected read match the original authored material.
+
+One observed local run, first/last newly uploaded bytes 17,994/23,764 (all
+new small control/data objects, not original material chunks). Six
+admission publications only: HEAD112, POST71, blob PUT71, manifest PUT18.
+Six separate full-recipient readbacks cover 25,165,926 plaintext bytes /
+25,167,108 exact material-object wire bytes for both original chunks,
+66 logical object reads and 12 manifest GET; earliest admitted receiver
+at the final generation additionally reads 10 objects and 4 manifests.
+This is actual independent member possession/readability, not merely
+authority assertions or Snapshot metadata. Initial publication and Join
+uploads are intentionally separately counted; no GHCR/S3/provider
+retention or deletion guarantee. Actual removal and subsequent lazy
+rekey are a different protocol step, never inferred from reader addition.

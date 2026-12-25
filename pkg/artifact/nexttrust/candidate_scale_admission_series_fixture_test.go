@@ -13,13 +13,24 @@ import (
 )
 
 type CandidateScaleStepForTest struct {
-	Approval CandidateReaderApproval
-	Slot     uint64
-	Person   nextwire.PersonID
-	Commits  []CandidateFixtureLocator
+	Approval           CandidateReaderApproval
+	Slot               uint64
+	Person             nextwire.PersonID
+	Commits            []CandidateFixtureLocator
+	Identity           *agefile.HybridIdentity
+	Material           *nextwire.VersionID
+	ContinuingMaterial *CandidateScaleMaterialReaderForTest
+}
+type CandidateScaleMaterialReaderForTest struct {
+	Device   nextwire.DeviceID
 	Identity *agefile.HybridIdentity
+	Version  nextwire.VersionID
 }
 type CandidateScaleStepObservationForTest struct {
+	ContinuingMaterial                                                                             *CandidateFixtureMaterialObservation
+	ContinuingMaterialReads, ContinuingMaterialManifests                                           int
+	Material                                                                                       *CandidateFixtureMaterialObservation
+	MaterialReads, MaterialManifests                                                               int
 	Generation                                                                                     uint64
 	AuthorReads, AuthorManifests, VerifyReads, VerifyManifests, RecipientReads, RecipientManifests int
 	ControlObjects, Live, History                                                                  int
@@ -118,6 +129,43 @@ func candidateVerifyScaleSeriesStepForTest(ctx context.Context, old *candidateMe
 	if err != nil {
 		return nil, err
 	}
+	if step.Material != nil {
+		obs.Material, obs.MaterialReads, obs.MaterialManifests, err = candidateCheckScaleMaterialRecipientForTest(ctx, delta, verified, old, next, &plan.Cut, &CandidateScaleMaterialReaderForTest{Device: step.Approval.ExpectedDevice, Identity: step.Identity, Version: *step.Material}, b)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if step.ContinuingMaterial != nil {
+		obs.ContinuingMaterial, obs.ContinuingMaterialReads, obs.ContinuingMaterialManifests, err = candidateCheckScaleMaterialRecipientForTest(ctx, delta, verified, old, next, &plan.Cut, step.ContinuingMaterial, b)
+		if err != nil {
+			return nil, err
+		}
+	}
 	keep = true
 	return next, nil
+}
+
+func candidateCheckScaleMaterialRecipientForTest(ctx context.Context, delta *CandidateDeltaFixtureReader, verified map[nextwire.RecordRef]*AnchorProof, old, next *candidateMembershipContext, loc *CandidateFixtureCut, request *CandidateScaleMaterialReaderForTest, b CandidateFixtureBudget) (*CandidateFixtureMaterialObservation, int, int, error) {
+	r, err := delta.candidateSeriesOperation(verified)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	c := &candidateCountingReader{reader: r}
+	rt := candidateTransitionTrust(old.scope.trust, next.scope.trust.anchor, &loc.Anchor, request.Device)
+	s, err := candidateOpenTransitionScope(ctx, c, rt, request.Identity, b)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer s.close()
+	snap, err := candidateSnapshot(ctx, c, s, rt.anchor, &loc.Snapshot, b)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	v := candidateFindVersion(snap.candidates, request.Version)
+	remaining := b.Material
+	got, err := candidateTransitionMaterial(ctx, c, v, rt.anchor, &loc.Snapshot, &remaining)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return got, c.reads, candidateSeriesManifestReads(r), nil
 }

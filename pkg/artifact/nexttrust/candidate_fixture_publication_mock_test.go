@@ -14,13 +14,14 @@ import (
 type fixturePublishingRegistry struct {
 	fixtureOCIRegistry
 	pending                                        map[string]string
+	blobUploads                                    map[string]int
 	serial                                         int
 	heads, posts, blobPuts, manifestPuts, accepted int
 	dropNextBlob                                   bool
 }
 
 func newPublishingRegistry() *fixturePublishingRegistry {
-	return &fixturePublishingRegistry{responses: make(map[string]fixtureOCIResponse), pending: make(map[string]string)}
+	return &fixturePublishingRegistry{responses: make(map[string]fixtureOCIResponse), pending: make(map[string]string), blobUploads: make(map[string]int)}
 }
 func fixtureRepoPrefix(path string) (string, bool) {
 	for _, name := range []string{testControlRepo, testDataRepo} {
@@ -111,6 +112,7 @@ func (r *fixturePublishingRegistry) finishUpload(w http.ResponseWriter, req *htt
 	}
 	delete(r.pending, req.URL.Path)
 	path := prefix + "/blobs/" + d.String()
+	r.blobUploads[path]++
 	if r.dropNextBlob {
 		r.dropNextBlob = false
 	} else {
@@ -155,4 +157,10 @@ func (r *fixturePublishingRegistry) publicationCounts() fixturePublicationCounts
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return fixturePublicationCounts{heads: r.heads, posts: r.posts, blobPuts: r.blobPuts, manifestPuts: r.manifestPuts, accepted: r.accepted}
+}
+
+func (r *fixturePublishingRegistry) blobUploadCount(path string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.blobUploads[path]
 }
