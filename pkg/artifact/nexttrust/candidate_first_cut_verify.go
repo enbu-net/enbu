@@ -60,6 +60,8 @@ func checkCandidateFirstCut(ctx context.Context, source candidateFixtureSource, 
 // distinct from data Coverage/replay and missing storage.
 var ErrCandidateHistoryMismatch = errors.New("candidate first cut history does not match authenticated accepted edits")
 
+const candidateHistorySet = "set"
+
 type candidateFirstHistoryIndex struct {
 	_     struct{} `cbor:",toarray"`
 	Pages []nextwire.ObjectID
@@ -120,7 +122,7 @@ func candidateCheckFirstHistory(ctx context.Context, reader candidateObjectReade
 		return ErrCandidateHistoryMismatch
 	}
 	g := &page.Groups[0]
-	if g.Commit != r.ref.Statement || g.Author != r.author || g.Origin != nil || g.EditCount != 1 || len(g.Edits) != 1 || g.Edits[0].Artifact != r.changes.Edits[0].Artifact || g.Edits[0].Operation != "set" {
+	if g.Commit != r.ref.Statement || g.Author != r.author || g.Origin != nil || g.EditCount != 1 || len(g.Edits) != 1 || g.Edits[0].Artifact != r.changes.Edits[0].Artifact || g.Edits[0].Operation != candidateHistorySet {
 		return ErrCandidateHistoryMismatch
 	}
 	return nil

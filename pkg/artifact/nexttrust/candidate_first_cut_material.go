@@ -9,8 +9,8 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
-func candidateAuthorCutChunks(ctx context.Context, reader candidateObjectReader, base *candidateFirstCutBase, loc *CandidateFixtureLocator, b CandidateFirstCutBudget) ([][]byte, error) {
-	value := base.core.live[0].Value
+func candidateAuthorCutChunks(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, core *replayCoreResult, loc *CandidateFixtureLocator, b CandidateFirstCutBudget) ([][]byte, error) {
+	value := core.live[0].Value
 	blob := value.Material.Blob
 	if blob == nil {
 		if len(value.Material.Inline) > b.MaxMaterialBytes {
@@ -36,7 +36,7 @@ func candidateAuthorCutChunks(ctx context.Context, reader candidateObjectReader,
 		if expected == 0 || expected > nextwire.MaterialChunkBytes {
 			return nil, artifact.ErrInvalid
 		}
-		wire, err := candidateAuthorCheckedChunk(ctx, reader, base.scope.trust.anchor, loc, id, blob.DEK, int(expected), b.Fixture.MaxPackBytes, h)
+		wire, err := candidateAuthorCheckedChunk(ctx, reader, scope.trust.anchor, loc, id, blob.DEK, int(expected), b.Fixture.MaxPackBytes, h)
 		if err != nil {
 			return nil, err
 		}

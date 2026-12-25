@@ -86,6 +86,10 @@ func candidateAuthorCreation(ctx context.Context, s *candidateAuthenticatedScope
 		return nil, err
 	}
 	id := nextwire.CreatedArtifactID(creation)
+	return candidateAuthorSingleEdit(ctx, s, card, signer, req, b, id, &creation, []nextwire.VersionID{})
+}
+func candidateAuthorSingleEdit(ctx context.Context, s *candidateAuthenticatedScope, card *nextwire.DeviceCard, signer signing.Signer, req *CandidateCreationInput, b CandidateCreationBudget, id nextwire.ArtifactID, creation *nextwire.Creation, observed []nextwire.VersionID) (*CandidateCreationPlan, error) {
+	a := s.trust.anchor
 	value, chunks, err := candidateAuthorMaterial(ctx, a, req, b)
 	if err != nil {
 		return nil, err
@@ -96,7 +100,7 @@ func candidateAuthorCreation(ctx context.Context, s *candidateAuthenticatedScope
 			clear(value.Material.Blob.DEK)
 		}
 	}()
-	ch := &nextwire.ChangesPayload{ObservedAnchor: a.ref, Edits: []nextwire.Edit{{Artifact: id, Create: &creation, Observed: []nextwire.VersionID{}, Value: value}}}
+	ch := &nextwire.ChangesPayload{ObservedAnchor: a.ref, Edits: []nextwire.Edit{{Artifact: id, Create: creation, Observed: observed, Value: value}}}
 	plain, err := nextwire.EncodeChangesPayload(ch, b.Fixture.Payload)
 	if err != nil {
 		return nil, err

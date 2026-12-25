@@ -382,3 +382,39 @@ This service is a candidate first-Cut slice only; it does not guarantee
 remote atomic multi-root visibility, current head discovery, generalized
 authoring, native platform crash durability, GHCR parity, or production
 compatibility. There is no existing GUI/CLI invocation.
+
+### Actual second same-term update and Cut
+
+An isolated second direct update now starts from the exact independently
+verified genesis, first creation and first Cut. The verified first
+Snapshot has exactly one current version; the author checks the
+caller-supplied expected version against that actual version and its
+writer identity before generating a new signed Commit under Anchor 1.
+The update observes that exact previous version, preserves artifact ID,
+and produces a new version with newly encrypted material. The second
+Cut verifies the exact direct signed update, whole-Commit replay,
+complete canonical Snapshot and its own Coverage delta; the two cuts
+retain the exact genesis horizon and both predecessor skip links.
+Neither first Coverage nor a prior Commit is copied into the next
+delta. No retroactive retention, pruning, concurrent edit merging or
+key/term transition is implemented by this slice.
+
+The new Snapshot independently owns both history page ciphertexts,
+preserving the first page byte-for-byte and appending a sole chronological
+page for the second accepted Commit with the same-audience previous-page
+link. Its encrypted index contains only the two opaque IDs in oldest-
+first order. The verifier rereads both old and updated full material
+from their own retained Snapshot roots, with one shared bounded material
+budget; it checks chronological history and exact prior page ownership.
+No old ciphertext is claimed erased, kept by the updated Snapshot, or
+deleted from storage. A correctly signed but semantically mismatched
+second history group is a distinct display-history audit failure.
+
+Actual local HTTP publication tests issue the original creation, first
+Cut (Snapshot then Coverage then Anchor), second update, second Cut in
+separate operations. They independently verify the two binary versions
+and the exact retained three-Anchor/two-receipt sequence. Missing carried
+history, stale expected version, old Commit offered as the new update,
+and insufficient material verification budget fail closed. This is not
+generalized durable outbox/pin support for seq2, integration into the
+existing application, or GHCR/provider runtime evidence.

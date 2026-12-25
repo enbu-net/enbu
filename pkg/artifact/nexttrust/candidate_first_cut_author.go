@@ -14,7 +14,7 @@ func candidateAuthorFirstCut(ctx context.Context, reader candidateObjectReader, 
 	keys := old.body.Keys
 	keys.Skips = []nextwire.RecordRef{old.ref}
 	cut := &nextwire.Anchor{Workspace: old.body.Workspace, Scope: old.body.Scope, Grant: old.grant.ref, Seq: 1, Previous: &old.ref, Horizon: &old.ref, Keys: keys}
-	chunks, err := candidateAuthorCutChunks(ctx, reader, base, commitRoot, b)
+	chunks, err := candidateAuthorCutChunks(ctx, reader, base.scope, base.core, commitRoot, b)
 	if err != nil {
 		return nil, err
 	}
@@ -53,8 +53,20 @@ func candidateAuthorFirstCut(ctx context.Context, reader candidateObjectReader, 
 	return &CandidateFirstCutPlan{Cut: CandidateFixtureCut{Anchor: locs[0], Snapshot: locs[1], Coverage: locs[2]}, Bundles: bundles}, nil
 }
 func candidateAuthorCutPacks(base *candidateFirstCutBase, cut *nextwire.Anchor, b CandidateFixtureBudget) ([][]byte, []byte, error) {
-	s := base.scope
-	plain, err := nextwire.EncodeSnapshot(base.core.live, b.Payload)
+	snap, cov, err := candidateAuthorProjectionPacks(base.scope, base.core, cut, b)
+	if err != nil {
+		return nil, nil, err
+	}
+	history, page, historyID, err := candidateAuthorFirstHistory(base, cut, b)
+	if err != nil {
+		return nil, nil, err
+	}
+	cut.History = historyID
+	return [][]byte{snap, history, page}, cov, nil
+}
+func candidateAuthorProjectionPacks(scope *candidateAuthenticatedScope, core *replayCoreResult, cut *nextwire.Anchor, b CandidateFixtureBudget) ([]byte, []byte, error) {
+	s := scope
+	plain, err := nextwire.EncodeSnapshot(core.live, b.Payload)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,11 +76,11 @@ func candidateAuthorCutPacks(base *candidateFirstCutBase, cut *nextwire.Anchor, 
 		return nil, nil, err
 	}
 	cut.Snapshot = id
-	cut.SnapshotDigest, err = nextwire.SuppliedSnapshotDigest(base.core.live, cut.Scope, s.key, b.Payload)
+	cut.SnapshotDigest, err = nextwire.SuppliedSnapshotDigest(core.live, cut.Scope, s.key, b.Payload)
 	if err != nil {
 		return nil, nil, err
 	}
-	covPlain, err := nextwire.EncodeCoverageDelta(&nextwire.CoverageDelta{Covered: base.core.applied, Handles: []nextwire.StatementID{}}, b.Payload)
+	covPlain, err := nextwire.EncodeCoverageDelta(&nextwire.CoverageDelta{Covered: core.applied, Handles: []nextwire.StatementID{}}, b.Payload)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -77,19 +89,14 @@ func candidateAuthorCutPacks(base *candidateFirstCutBase, cut *nextwire.Anchor, 
 		return nil, nil, err
 	}
 	cut.Coverage = covID
-	history, page, historyID, err := candidateAuthorFirstHistory(base, cut, b)
-	if err != nil {
-		return nil, nil, err
-	}
-	cut.History = historyID
-	return [][]byte{snap, history, page}, cov, nil
+	return snap, cov, nil
 }
 func candidateAuthorFirstHistory(base *candidateFirstCutBase, cut *nextwire.Anchor, b CandidateFixtureBudget) ([]byte, []byte, nextwire.ObjectID, error) {
 	r := base.record
 	// One direct edit, one complete history group, no omission/time.
 	// History uses the accepted predecessor's scope key, which this
 	// unchanged-generation cut retains. The index exposes only page ID.
-	pagePlain, err := artifact.EncodeBounded([]any{r.anchor.ref, r.anchor.grant.body.Term, cut.Seq, nil, nil, uint64(0), []any{[]any{r.ref.Statement, r.author, nil, uint64(1), []any{[]any{r.changes.Edits[0].Artifact, "set"}}}}}, min(b.Payload.MaxBytes, 64<<10))
+	pagePlain, err := artifact.EncodeBounded([]any{r.anchor.ref, r.anchor.grant.body.Term, cut.Seq, nil, nil, uint64(0), []any{[]any{r.ref.Statement, r.author, nil, uint64(1), []any{[]any{r.changes.Edits[0].Artifact, candidateHistorySet}}}}}, min(b.Payload.MaxBytes, 64<<10))
 	if err != nil {
 		return nil, nil, nextwire.ObjectID{}, err
 	}
