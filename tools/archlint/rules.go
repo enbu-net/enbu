@@ -1,10 +1,11 @@
 package main
 
 const (
-	artifactPkg       = "pkg/artifact"
-	artifactRepoPkg   = artifactPkg + "/repository"
-	artifactCausalPkg = artifactPkg + "/internal/causal"
-	storagePkg        = "pkg/storage"
+	artifactPkg         = "pkg/artifact"
+	artifactRepoPkg     = artifactPkg + "/repository"
+	artifactCausalPkg   = artifactPkg + "/internal/causal"
+	artifactNextWirePkg = artifactPkg + "/nextwire"
+	storagePkg          = "pkg/storage"
 )
 
 // graph pins the module's package graph: for each package (a directory
@@ -24,6 +25,7 @@ var graph = map[string][]string{
 	"pkg/age":                 {"pkg/secretmem"},
 	"pkg/apperr":              {},
 	artifactCausalPkg:         {},
+	artifactNextWirePkg:       {artifactPkg},
 	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},
 	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
@@ -82,6 +84,7 @@ var pure = []string{
 	artifactPkg,
 	artifactRepoPkg,
 	artifactCausalPkg,
+	artifactNextWirePkg,
 	"pkg/age",
 	"pkg/apperr",
 	"pkg/dotenv",

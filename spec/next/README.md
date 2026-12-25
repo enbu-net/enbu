@@ -1,8 +1,11 @@
 # Next protocol: Checkpointed Artifact Repository (draft)
 
 Status: architecture decided by the maintainer on 2026-12-12; this document
-is the decision record and the specification draft. Nothing here is
-implemented yet. The current protocol is [../artifact.md](../artifact.md).
+is the decision record and the specification draft. The initial
+[structural wire codec](../../pkg/artifact/nextwire/README.md) implements
+DeviceCard, Commit envelope and Pack header encoding/decoding only; it
+does not verify signatures, implement authority or change product paths.
+The current protocol is [../artifact.md](../artifact.md).
 Compatibility with it is out of scope.
 
 | File | Content |

@@ -1,0 +1,50 @@
+package nextwire
+
+import (
+	"bytes"
+	"testing"
+)
+
+// directHead is deliberately independent of the production CBOR library.
+// These small fixtures only need lengths through 16 bits.
+func directHead(major byte, n int) []byte {
+	switch {
+	case n < 24:
+		return []byte{major<<5 | byte(n)}
+	case n < 256:
+		return []byte{major<<5 | 24, byte(n)}
+	default:
+		return []byte{major<<5 | 25, byte(n >> 8), byte(n)}
+	}
+}
+
+func directBstr(b []byte) []byte { return append(directHead(2, len(b)), b...) }
+func directText(s string) []byte { return append(directHead(3, len(s)), s...) }
+
+func directArray(items ...[]byte) []byte {
+	return append(directHead(4, len(items)), bytes.Join(items, nil)...)
+}
+
+func TestIndependentVectorConstruction(t *testing.T) {
+	t.Parallel()
+	workspace := directBstr(bytes.Repeat([]byte{0x11}, 16))
+	scope := directBstr(bytes.Repeat([]byte{0x22}, 16))
+	anchor := directArray(directBstr(bytes.Repeat([]byte{0x33}, 48)), directBstr(bytes.Repeat([]byte{0x44}, 48)))
+	author := directBstr(bytes.Repeat([]byte{0x55}, 48))
+	change := directBstr(bytes.Repeat([]byte{0x66}, 48))
+	one := []byte{1}
+	body := directArray(directText("enbu.commit"), one, workspace, scope, anchor, author, change)
+	envelope := directArray(directBstr(body), directArray(directArray(author, directBstr([]byte{0xaa, 0x55}))))
+	pack := directArray(directText("enbu.pack"), one, workspace, scope, directText("coverage"), directBstr([]byte{0, 1}))
+	card := directArray(directText("enbu.device-card"), one, directArray(directText("enbu.sign.v1"), directBstr([]byte{1, 2, 3})), directText("age1pq1placeholder"))
+	for name, generated := range map[string][]byte{
+		"commit-body.cbor":     body,
+		"commit-envelope.cbor": envelope,
+		"pack.cbor":            pack,
+		"card-shape.cbor":      card,
+	} {
+		if !bytes.Equal(generated, fixture(t, name)) {
+			t.Fatal("independent vector changed", name)
+		}
+	}
+}
