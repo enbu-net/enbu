@@ -171,3 +171,11 @@ is text/dotenv material; retention/reader-addition policies remain
 separate. All scalable arrays use local byte/item budgets and distinguish
 `ErrPayloadBudget`; synthetic 4,097-candidate Snapshot passes adequate
 budgets without imposing a protocol cardinality limit.
+
+## Supplied deletion plan payload
+
+Canonical deletion plan is an ordered array of exact object IDs (not
+Commit statement IDs). Duplicate IDs are rejected as a proposed strict
+set-shape rule, preserving list order rather than normalizing signed
+input. Per-call byte/item budgets remain local incomplete work, not
+normative retention cardinality or proof of deletability.

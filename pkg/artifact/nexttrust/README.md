@@ -290,3 +290,37 @@ if a computed subset equals the supplied handles list. This is not
 completeness of network observations, authenticated decryption, current
 writer continuity, valid cutting or pruning authority. No actual source
 is deleted, no retention advanced and no durable receipt/pin is written.
+
+## Supplied same-term horizon and tombstone eligibility
+
+`CheckSameTermHorizonTransition` requires the exact signed successor of the
+checked current pin and its exact named horizon to lie on the checked
+retained suffix (or be the new cut itself, null horizon); going behind the
+old horizon or guessing a term boundary fails. `ObserveSuppliedTombstoneDrop`
+only classifies a live tombstone with **no other live candidate of its
+artifact** and exact supplied source Commit/tombstone plus its exact next
+Coverage cut in the checked window. The cut must list that statement and
+lie strictly below the proposed horizon. Missing/behind-horizon source
+receipt is unknown; at/after horizon stays retained, and edit/delete
+conflicts never resolve by forgetting. No actual candidate is removed.
+
+`CheckSuppliedDeletionPlan` binds the opaque exact signed deletion-plan
+Pack plus its separately supplied canonical object IDs (unbound plaintext,
+not deletion authorization). `ObserveSuppliedNoForgotten` requires every
+exact supplied old retained delta and the new successor's delta, one each,
+plus the new supplied Snapshot evidence and the exact supplied plan when
+one is referenced. It checks the supplied stored object references against
+forgotten receipt statements; a held **current** Snapshot candidate
+statement or its exact planned object ID exempts that supplied object.
+Another signed representation of the same statement is not deletion
+planned merely because its statement ID or another object ID was listed.
+The draft prose says receipts retained elsewhere can prevent forgetting;
+`next_cut.qnt` instead conservatively checks any forgotten-range receipt
+unless planned or held. A supplied old+retained duplicate receipt is
+thus *unresolved* here, not silently safe. Missing exact deltas/plan is
+incomplete, inconsistent refs reject. Record/item/snapshot/plan budgets
+are local per-pass limits. No supplied list proves complete actual
+storage observations, so `HorizonNoBlockInSuppliedObjects` is exactly
+that narrow observation, not a claim of safe forget/deletion. All proofs
+remain isolated from storage, key authentication, real pruning and
+persistent pin advancement.
