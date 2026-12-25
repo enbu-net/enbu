@@ -12,6 +12,9 @@ import (
 )
 
 type CandidateScaleRekeyObservationForTest struct {
+	FreshAdmission                                                                        *CandidateScaleStepObservationForTest
+	RefreshedRosterPages                                                                  int
+	RetiredAdmissionDenied, RemovedDeniedAfterFresh                                       bool
 	Generation, Sequence                                                                  uint64
 	Remaining, AuthorReads, AuthorManifests, VerifyReads, VerifyManifests, ControlObjects int
 	Current                                                                               *CandidateFixtureMaterialObservation
@@ -69,6 +72,11 @@ func candidateActualScaleRekeyForTest(ctx context.Context, delta *CandidateDelta
 	if duplicate, err := candidateAuthorScaleRekey(ctx, rr, next, change, signer, b); duplicate != nil || !errors.Is(err, ErrHandoverUnsupported) {
 		return nil, ErrCandidateMembershipTransition
 	}
+	if request.NextAdmission != nil {
+		if err = candidateRefreshAndAdmitForTest(ctx, delta, next, in, request, verified, signer, publish, obs, b); err != nil {
+			return nil, err
+		}
+	}
 	return obs, nil
 }
 func candidateCheckScaleRekeyRecipientsForTest(ctx context.Context, delta *CandidateDeltaFixtureReader, verified map[nextwire.RecordRef]*AnchorProof, old, next *candidateMembershipContext, request *CandidateScaleRemovalRequestForTest, loc *CandidateFixtureCut, obs *CandidateScaleRekeyObservationForTest, b CandidateFixtureBudget) error {
@@ -91,4 +99,47 @@ func candidateCheckScaleRekeyRecipientsForTest(ctx context.Context, delta *Candi
 	obs.RemovedDenied = true
 	obs.Current, _, _, err = candidateCheckScaleMaterialRecipientForTest(ctx, delta, verified, old, next, loc, &request.ContinuingMaterial, b)
 	return err
+}
+
+func candidateRefreshAndAdmitForTest(ctx context.Context, delta *CandidateDeltaFixtureReader, old *candidateMembershipContext, in *CandidateScaleAdmissionForTestInput, request *CandidateScaleRemovalRequestForTest, verified map[nextwire.RecordRef]*AnchorProof, signer signing.Signer, publish CandidateScalePublicationForTest, obs *CandidateScaleRekeyObservationForTest, b CandidateFirstCutBudget) error {
+	if request.RetiredAdmission == nil || request.RetiredAdmission.Approval.ExpectedDevice != request.Device {
+		return artifact.ErrInvalid
+	}
+	r, err := delta.candidateSeriesOperation(verified)
+	if err != nil {
+		return err
+	}
+	obs.RefreshedRosterPages, err = candidateRefreshScaleInventory(ctx, r, old, b.Fixture)
+	if err != nil {
+		return err
+	}
+	stale := &candidateScaleAdmissionIntent{approval: request.RetiredAdmission.Approval, slot: request.NextAdmission.Slot, person: request.NextAdmission.Person}
+	if plan, err := candidateAuthorScaleAdmission(ctx, r, old, &in.Initial, stale, signer, b); plan != nil || !errors.Is(err, ErrHandoverUnsupported) {
+		return ErrCandidateMembershipTransition
+	}
+	obs.RetiredAdmissionDenied = true
+	next, newDelta, admitted, err := candidateActualScaleStepForTest(ctx, old, delta, in, request.NextAdmission, verified, signer, publish, b)
+	if err != nil {
+		return err
+	}
+	defer next.scope.close()
+	obs.FreshAdmission = admitted
+	rr, err := newDelta.candidateSeriesOperation(verified)
+	if err != nil {
+		return err
+	}
+	rt := candidateTransitionTrust(old.scope.trust, next.scope.trust.anchor, &next.scope.trust.anchorRoot, request.Device)
+	denied, err := candidateOpenTransitionScope(ctx, rr, rt, request.RemovedMaterial.Identity, b.Fixture)
+	if denied != nil {
+		denied.close()
+		return ErrCandidateRemovedLeafRetained
+	}
+	if !errors.Is(err, artifact.ErrAuthority) {
+		if err != nil {
+			return err
+		}
+		return ErrCandidateRemovedLeafRetained
+	}
+	obs.RemovedDeniedAfterFresh = true
+	return nil
 }

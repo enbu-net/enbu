@@ -36,6 +36,9 @@ func candidateAuthorScaleAdmission(ctx context.Context, reader candidateObjectRe
 	if err != nil {
 		return nil, err
 	}
+	if old.retiredScaleDevices[join.Device] {
+		return nil, ErrHandoverUnsupported
+	}
 	if s.membership.hasDevice(join.Device) || s.membership.hasLeaf(intent.slot) {
 		return nil, ErrCandidateMembershipTransition
 	}

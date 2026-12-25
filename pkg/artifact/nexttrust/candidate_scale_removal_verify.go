@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -62,8 +63,13 @@ func candidateCheckScaleRemoval(ctx context.Context, reader candidateObjectReade
 	// The old inventory deliberately is not carried across a removal:
 	// admission after revocation requires a distinct verified current
 	// inventory baseline, rather than a stale monotonic add-only map.
+	retired := maps.Clone(old.retiredScaleDevices)
+	if retired == nil {
+		retired = make(map[nextwire.DeviceID]bool)
+	}
+	retired[intent.device] = true
 	keep = true
-	out := &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, rekey: rekey}
+	out := &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, rekey: rekey, retiredScaleDevices: retired}
 	return &candidateScaleRemovalChecked{context: out, changedTree: changed}, nil
 }
 func candidateCheckScaleRemovalControl(ctx context.Context, reader candidateObjectReader, old, next *candidateAuthenticatedScope, intent *candidateScaleRemovalIntent, role *candidateRole, found *candidateLocatedLeaf, b CandidateFixtureBudget) ([]nextwire.ObjectID, error) {

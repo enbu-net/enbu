@@ -22,6 +22,9 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 	if err != nil {
 		return nil, err
 	}
+	if old.retiredScaleDevices[join.Device] {
+		return nil, ErrHandoverUnsupported
+	}
 	if s.membership.hasDevice(join.Device) || s.membership.hasLeaf(intent.slot) {
 		return nil, ErrCandidateMembershipTransition
 	}
@@ -61,7 +64,7 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 		return nil, err
 	}
 	keep = true
-	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history}, nil
+	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, retiredScaleDevices: maps.Clone(old.retiredScaleDevices)}, nil
 }
 
 func candidateCheckScaleAdmissionControl(ctx context.Context, reader candidateObjectReader, s, next *candidateAuthenticatedScope, intent *candidateScaleAdmissionIntent, join *nextwire.UnverifiedJoinRequest, b CandidateFixtureBudget) error {

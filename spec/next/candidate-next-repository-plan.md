@@ -1187,3 +1187,35 @@ mixed removals/admissions, suspension/resume, multi-device person edits,
 or release activation. Local fixture publication bound accounts for the
 additional two planned three-root transitions, not a weakened protocol
 or old current-main scale gate.
+
+### Fresh membership after a verified current roster refresh
+
+After the actual removal and selected rekey above, the previous
+monotonic add-only membership inventory is not reused. The current
+independently checked authority context holds the exact current signed
+Anchor, actual current key and authenticated roster index. The explicit
+refresh opens each exact referenced current roster page and uses the
+existing deterministic complete inventory validation (ordering, duplicate
+device/leaf, fences and byte/item bounds). It does not compare the
+changed current roster to the obsolete emergency Grant digest. The
+authority must still exist in the verified inventory, and one previously
+removed device must be absent. This is a rare, bounded complete roster
+baseline operation, separate from ordinary selected lookup; the initial
+Grant bootstrap still checks the exact emergency membership commitment.
+
+After actual previous removal, a subsequent request using the old
+removed identity's original signed Join is explicitly unsupported by
+this candidate even with a new proposed slot/person; no publication
+occurs. This conservative candidate restriction is not a normative
+decision that re-admission is globally invalid. The retired identity set
+is only carried inside the actually verified in-operation scale context,
+not stored as a durable trusted receipt. A fresh distinct signed Join,
+actual admission and independent readback then succeeds after refresh:
+one current roster page in this small test, generation 9, author 12 object
+reads / 6 manifest GET, authority 32 / 7, new recipient independently
+reads identical full 4 MiB+17 material under the new generation after
+the preceding selected DEK rekey. The previously removed identity still
+fails actual current scope opening. This establishes one actual mixed
+add/remove/rekey/fresh-add lifecycle, not arbitrary suspension/resume,
+multi-device person changes, re-admission policy, production persistence,
+or a 1,000-member complete-refresh measurement.

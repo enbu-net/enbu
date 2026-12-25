@@ -3,6 +3,7 @@ package nexttrust
 import (
 	"bytes"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -89,5 +90,5 @@ func candidateCheckScaleRekey(ctx context.Context, reader candidateObjectReader,
 		return nil, err
 	}
 	keep = true
-	return &candidateMembershipContext{scope: next, snapshot: snap, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, rekey: state}, nil
+	return &candidateMembershipContext{scope: next, snapshot: snap, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), history: history, rekey: state, retiredScaleDevices: maps.Clone(old.retiredScaleDevices)}, nil
 }

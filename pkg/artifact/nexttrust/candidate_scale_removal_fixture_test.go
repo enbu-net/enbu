@@ -12,11 +12,12 @@ import (
 )
 
 type CandidateScaleRemovalRequestForTest struct {
-	CompleteRekey      bool
-	Device             nextwire.DeviceID
-	Approval           nextwire.ApprovalID
-	RemovedMaterial    CandidateScaleMaterialReaderForTest
-	ContinuingMaterial CandidateScaleMaterialReaderForTest
+	CompleteRekey                   bool
+	NextAdmission, RetiredAdmission *CandidateScaleStepForTest
+	Device                          nextwire.DeviceID
+	Approval                        nextwire.ApprovalID
+	RemovedMaterial                 CandidateScaleMaterialReaderForTest
+	ContinuingMaterial              CandidateScaleMaterialReaderForTest
 }
 type CandidateScaleRemovalObservationForTest struct {
 	Rekey                                                                                                 *CandidateScaleRekeyObservationForTest
@@ -28,7 +29,7 @@ type CandidateScaleRemovalObservationForTest struct {
 }
 
 func CandidateRemoveAfterActualScaleForTest(ctx context.Context, base *CandidateFixtureOCIReader, delta *CandidateDeltaFixtureReader, in *CandidateScaleAdmissionForTestInput, steps []CandidateScaleStepForTest, cuts []CandidateFixtureCut, request *CandidateScaleRemovalRequestForTest, signer signing.Signer, publish CandidateScalePublicationForTest, b CandidateFirstCutBudget) (*CandidateScaleRemovalObservationForTest, error) {
-	if len(steps) != len(cuts) || request == nil || request.Device != request.RemovedMaterial.Device || len(cuts) >= CandidateBoundedHistoryLimit || request.CompleteRekey && len(cuts)+2 > CandidateBoundedHistoryLimit {
+	if len(steps) != len(cuts) || request == nil || request.Device != request.RemovedMaterial.Device || len(cuts) >= CandidateBoundedHistoryLimit || request.CompleteRekey && len(cuts)+2 > CandidateBoundedHistoryLimit || request.NextAdmission != nil && (!request.CompleteRekey || len(cuts)+3 > CandidateBoundedHistoryLimit) {
 		return nil, artifact.ErrInvalid
 	}
 	return secretmem.Run(func() (*CandidateScaleRemovalObservationForTest, error) {

@@ -32,6 +32,13 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 		steps[i] = nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, ExpectedNonce: j.Nonce, Name: name}, Slot: uint64(i + 1), Person: nextwire.PersonID{byte(90 + i)}, Identity: p.Identity, Material: &f.creation.Version}
 		bundles = append(bundles, j.Bundle)
 	}
+	freshDevice, freshPair := fixtureDeviceSeed(t, 111)
+	freshJoin, err := nextrepo.PrepareCandidateJoinRequest(t.Context(), authority, freshDevice.signer, freshPair.PublicKey, "fresh reader after rekey", f.budget.Fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundles = append(bundles, freshJoin.Bundle)
+	fresh := nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: freshJoin.Locator, ExpectedDevice: freshJoin.Device, ExpectedNonce: freshJoin.Nonce, Name: "fresh reader after rekey"}, Slot: 7, Person: nextwire.PersonID{111}, Identity: freshPair.Identity, Material: &f.creation.Version}
 	steps[0].Commits = []nexttrust.CandidateFixtureLocator{f.creation.Locator}
 	steps[5].ContinuingMaterial = &nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[0].Approval.ExpectedDevice, Identity: steps[0].Identity, Version: f.creation.Version}
 	_, locs, err := nexttrust.BuildCandidateFixtureReader(bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 32, MaxObjects: 256, MaxBytes: 32 << 20})
@@ -40,7 +47,7 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 	}
 	r := newPublishingRegistry()
 	pub, host := useFixturePublisher(t, r)
-	pb := publicationBudget(len(bundles)+3*(len(steps)+2), nextfixtureoci.ReuseUploadedBlobInOperation)
+	pb := publicationBudget(len(bundles)+3*(len(steps)+3), nextfixtureoci.ReuseUploadedBlobInOperation)
 	initialReceipt, err := pub.Publish(t.Context(), bundles, locs, pb)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +118,7 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 	}
 	c := r.publicationCounts()
 	t.Logf("real authored single-owner genesis + 4MiB+17 blob + six actual admissions: both exact original ciphertext chunks referenced by all six Snapshots, each chunk uploaded once across initial publication+admissions; six independent recipient full plaintext reads %d bytes verified, %d covered chunk plaintext bytes (%d exact material-object wire bytes), %d objects/%d manifests separate material readback; earliest admitted reader final %d objects/%d manifests; new publication HEAD%d POST%d blobPUT%d manifestPUT%d first/last bytes %d/%d", 6*len(f.data), materialBytes, 6*wireBytes, materialReads, materialManifests, last.ContinuingMaterialReads, last.ContinuingMaterialManifests, c.heads-initialCounts.heads, c.posts-initialCounts.posts, c.blobPuts-initialCounts.blobPuts, c.manifestPuts-initialCounts.manifestPuts, state.published[0].UploadedBytes, state.published[5].UploadedBytes)
-	removal := &nexttrust.CandidateScaleRemovalRequestForTest{CompleteRekey: true, Device: steps[0].Approval.ExpectedDevice, Approval: state.approvals[0], RemovedMaterial: nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[0].Approval.ExpectedDevice, Identity: steps[0].Identity, Version: f.creation.Version}, ContinuingMaterial: nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[5].Approval.ExpectedDevice, Identity: steps[5].Identity, Version: f.creation.Version}}
+	removal := &nexttrust.CandidateScaleRemovalRequestForTest{CompleteRekey: true, NextAdmission: &fresh, RetiredAdmission: &steps[0], Device: steps[0].Approval.ExpectedDevice, Approval: state.approvals[0], RemovedMaterial: nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[0].Approval.ExpectedDevice, Identity: steps[0].Identity, Version: f.creation.Version}, ContinuingMaterial: nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[5].Approval.ExpectedDevice, Identity: steps[5].Identity, Version: f.creation.Version}}
 	bad := *removal
 	bad.Approval[0] ^= 1
 	preRemoval := len(state.published)
@@ -128,5 +135,11 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 		t.Fatal(result.Rekey)
 	}
 	t.Logf("actual bounded rekey complete: sequence%d same generation%d, pending%d; new DEK/chunks, exact old chunk IDs absent, old DEK denial, outside reader denied, remaining actual recipient full digest; author%d/%d manifests verify%d/%d manifests new control objects%d", result.Rekey.Sequence, result.Rekey.Generation, result.Rekey.Remaining, result.Rekey.AuthorReads, result.Rekey.AuthorManifests, result.Rekey.VerifyReads, result.Rekey.VerifyManifests, result.Rekey.ControlObjects)
+
+	mixed := result.Rekey
+	if mixed.RefreshedRosterPages != 1 || !mixed.RetiredAdmissionDenied || !mixed.RemovedDeniedAfterFresh || mixed.FreshAdmission == nil || mixed.FreshAdmission.Generation != 9 || mixed.FreshAdmission.Live != 1 || mixed.FreshAdmission.History != 1 || mixed.FreshAdmission.Material == nil || mixed.FreshAdmission.Material.Digest != want {
+		t.Fatal("fresh reader after verified current baseline", mixed)
+	}
+	t.Logf("actual fresh distinct admission after rekey: complete current roster refresh%d page, previously removed identity still denied, gen%d, new recipient exact full material; author%d/%d manifests verify%d/%d manifests", mixed.RefreshedRosterPages, mixed.FreshAdmission.Generation, mixed.FreshAdmission.AuthorReads, mixed.FreshAdmission.AuthorManifests, mixed.FreshAdmission.VerifyReads, mixed.FreshAdmission.VerifyManifests)
 
 }

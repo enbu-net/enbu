@@ -116,13 +116,14 @@ func VerifyCandidateMembershipPin(ctx context.Context, source *CandidateFixtureO
 }
 
 type candidateMembershipContext struct {
-	scope        *candidateAuthenticatedScope
-	snapshot     *candidateAuthenticatedSnapshot
-	snapshotRoot CandidateFixtureLocator
-	anchors      []nextwire.RecordRef
-	history      []candidateMembershipHistoryPage
-	layout       *candidateMembershipLayoutResult
-	rekey        *candidateMembershipRekeyState
+	scope               *candidateAuthenticatedScope
+	snapshot            *candidateAuthenticatedSnapshot
+	snapshotRoot        CandidateFixtureLocator
+	anchors             []nextwire.RecordRef
+	history             []candidateMembershipHistoryPage
+	layout              *candidateMembershipLayoutResult
+	rekey               *candidateMembershipRekeyState
+	retiredScaleDevices map[nextwire.DeviceID]bool
 }
 
 func candidateMakeMembershipReceipt(prior *CandidatePinReceipt, old, next *candidateMembershipContext, cut *CandidateFixtureCut) (*CandidatePinReceipt, error) {

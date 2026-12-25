@@ -99,12 +99,26 @@ func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reade
 	if err := s.loadRosterIndex(ctx, reader, b); err != nil {
 		return err
 	}
-	refs := s.roster
+	inventory, err := s.readCompleteRosterInventory(ctx, reader, b)
+	if err != nil {
+		return err
+	}
 	t := s.trust
-	// The initial emergency membership commitment needs *all* pages.
-	// This is not the path used for an ordinary role lookup.
+	if t.grant.body.Membership == nil || inventory.Digest() != *t.grant.body.Membership {
+		return ErrMembershipCommitment
+	}
+	s.membership = candidateRosterMembershipFromInventory(inventory)
+	return nil
+}
+func candidateRosterMembershipFromInventory(inventory *nextwire.SuppliedRosterInventory) *candidateRosterMembership {
+	return &candidateRosterMembership{initial: inventory, addedDevices: make(map[nextwire.DeviceID]bool), addedLeaves: make(map[uint64]bool)}
+}
+func (s *candidateAuthenticatedScope) readCompleteRosterInventory(ctx context.Context, reader candidateObjectReader, b CandidateFixtureBudget) (*nextwire.SuppliedRosterInventory, error) {
+	refs := s.roster
+	// A complete membership baseline needs all exact authenticated pages.
+	// This is not the ordinary selected-role path.
 	if len(refs) == 0 || len(refs) > b.Payload.MaxItems {
-		return nextwire.ErrPayloadBudget
+		return nil, nextwire.ErrPayloadBudget
 	}
 	pages := make([][]byte, len(refs))
 	defer func() {
@@ -116,25 +130,20 @@ func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reade
 	for i := range refs {
 		p, err := s.openRosterPage(ctx, reader, &refs[i], b)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		pages[i] = p
 		s.bootstrapPages++
 		if len(p) > remaining {
-			return nextwire.ErrPayloadBudget
+			return nil, nextwire.ErrPayloadBudget
 		}
 		remaining -= len(p)
 	}
 	inventory, err := nextwire.IndexedRosterCommitmentInventory(refs, pages, b.Payload.MaxBytes, b.Payload.MaxBytes)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if t.grant.body.Membership == nil || inventory.Digest() != *t.grant.body.Membership {
-		return ErrMembershipCommitment
-	}
-	s.membership = &candidateRosterMembership{initial: inventory, addedDevices: make(map[nextwire.DeviceID]bool), addedLeaves: make(map[uint64]bool)}
-	s.roster = refs
-	return nil
+	return inventory, nil
 }
 
 func (s *candidateAuthenticatedScope) openRosterPage(ctx context.Context, reader candidateObjectReader, ref *nextwire.RosterRef, b CandidateFixtureBudget) ([]byte, error) {
