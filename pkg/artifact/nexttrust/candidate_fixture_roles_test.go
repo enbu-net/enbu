@@ -21,7 +21,11 @@ type fixtureMember struct {
 	slot   uint64
 	rights []nextwire.RosterRight
 }
-type multiFixtureOptions struct{ readOnlyAuthor, wrongAuthority, wrongReaderPerson bool }
+type multiFixtureOptions struct {
+	readOnlyAuthor, wrongAuthority, wrongReaderPerson                            bool
+	depth                                                                        uint64
+	wrongTreeKey, wrongTreeLink, omitTreeNode, duplicateTreeSlot, wrongTreeDepth bool
+}
 
 func multiMembers(t *testing.T, opt multiFixtureOptions) []fixtureMember {
 	t.Helper()
@@ -32,12 +36,20 @@ func multiMembers(t *testing.T, opt multiFixtureOptions) []fixtureMember {
 		if i == 1 || i == 2 && opt.readOnlyAuthor {
 			rights = []nextwire.RosterRight{nextwire.ReadRight}
 		}
-		members[i] = fixtureMember{device: d, pair: pair, person: nextwire.PersonID{byte(i + 1)}, slot: uint64(i), rights: rights}
+		slot := uint64(i)
+		if opt.depth > 1 {
+			slot = uint64(i)<<(2*(opt.depth-1)) | 3
+		}
+		members[i] = fixtureMember{device: d, pair: pair, person: nextwire.PersonID{byte(i + 1)}, slot: slot, rights: rights}
 	}
 	return members
 }
 
 func multiTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, members []fixtureMember, secret []byte, opt multiFixtureOptions) ([][]byte, nextwire.ObjectID, nextwire.ObjectID) {
+	t.Helper()
+	if opt.depth > 1 {
+		return deepFixtureTree(t, r, scope, members, secret, opt)
+	}
 	t.Helper()
 	authority := members[0].device.id
 	objects := make([][]byte, 0, len(members)+2)

@@ -23,6 +23,8 @@ type CandidateFixtureReplayResult struct {
 	CheckedSuccessor     *nextwire.RecordRef
 	BootstrapRosterPages int // all pages of initial emergency commitment
 	RoleRosterPages      int // selected-page actual reads, one per distinct role
+	RoleTreeObjects      int
+	ReaderHPKEOpens      int
 }
 
 type candidateAuthenticatedSnapshot struct {
@@ -40,7 +42,7 @@ type candidateAuthenticatedCommit struct {
 // candidate-format roster and signed emergency membership; authenticate
 // current Snapshot and Commit Changes via exact fixture root locators;
 // and run the shared private pure whole-Commit worklist. It supports only
-// depth-one initial control contexts, not general product
+// initial control contexts with bounded direct tree paths, not general product
 // Root transition, path-index, revocation, storage or durable pin logic.
 func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
 	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) {
@@ -79,6 +81,8 @@ func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureRead
 		out := candidateReplayResult(core, digest)
 		out.BootstrapRosterPages = scope.bootstrapPages
 		out.RoleRosterPages = scope.rolePages
+		out.RoleTreeObjects = scope.roleTreeObjects
+		out.ReaderHPKEOpens = scope.readerHPKEOpens
 		if in.Cut != nil {
 			cut, err := candidateCheckCut(ctx, reader, scope, core, in.Cut, b)
 			if err != nil {

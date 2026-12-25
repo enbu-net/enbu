@@ -19,7 +19,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-var candidateBudget = nexttrust.CandidateFixtureBudget{MaxRecordBytes: limit, MaxPackBytes: limit, Payload: replayPayloadBudget, Replay: replayWorkBudget}
+var candidateBudget = nexttrust.CandidateFixtureBudget{MaxRecordBytes: limit, MaxPackBytes: limit, MaxTreeDepth: 32, Payload: replayPayloadBudget, Replay: replayWorkBudget}
 
 type candidateOptions struct{ readOnly, wrongChangesKey, wrongSnapshotKey, wrongWrapAAD, wrongMembership, wrongPaths, cut, cutMissingCoverage, cutWrongCoverageKey, cutWrongSnapshot, cutChangedKeys bool }
 type candidateBuilt struct {

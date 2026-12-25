@@ -24,7 +24,9 @@ The actual checks are ordered:
    Anchor control root.
 2. Read the signed Anchor's exact seat index and page, one selected active device,
    and root/leaf packs, including the exact empty path index at depth one.
-   For a depth-one tree (up to four leaves), age unwrap to the person
+   Deeper trees follow exact signed parent references down the selected
+   path without requiring the still-unverified index acceleration.
+   For the bounded direct selected path, age unwrap to the person
    seed; derive the X-Wing key pair and compare the committed public
    key; open the HPKE root secret with the specified context. Derive
    the candidate scope key, without accepting any caller-supplied key.
@@ -74,10 +76,18 @@ signed/encrypted but unmatched Snapshot, a new generation, and an
 incorrect encrypted Coverage key.
 Fixed nonces in synthetic tests are not an encryption strategy.
 
-Not implemented here: arbitrary-depth/path-index tree verification, recovery
+Not implemented here: path-index acceleration and tree refresh verification, recovery
 or Root/Grant transition activation, current network/fork discovery, durable
 pin or general new Anchor validation, multi-cut coverage/history and pruning, blob/chunk
 retrieval, general writer APIs, OCI/S3 placement and lifecycle, and
 production AEAD/HPKE interoperability. These are release blockers, not
 covered by the candidate's test result. No production entry point uses
 this package.
+
+The sparse depth-2/3/5 fixture applies exact HPKE contexts at each hop,
+checks the derived public keys before using them, and gives 2/3/5 reader
+HPKE opens and 4/6/10 selected reader+writer tree objects (excluding the
+common root). It exercises the 1024-leaf address space at depth five with
+three actual persons, not a 1,000-person scale test. Wrong node public key,
+node index/level, missing referenced node, duplicate slot and local depth
+budget fail closed. No tree-wide search or latency claim.

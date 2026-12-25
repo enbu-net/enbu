@@ -73,9 +73,6 @@ func candidateSeat(ctx context.Context, reader *CandidateFixtureReader, t *candi
 	if !ok {
 		return 0, artifact.ErrAuthority
 	}
-	if leaf > 3 {
-		return 0, ErrHandoverUnsupported
-	}
 	return leaf, nil
 }
 
@@ -121,45 +118,118 @@ func candidateReadTree(ctx context.Context, reader *CandidateFixtureReader, t *c
 	if err = artifact.DecodeBounded(pack.Payload, &root, b.Payload.MaxBytes); err != nil {
 		return nil, err
 	}
-	if root.Generation != a.body.Keys.Generation || root.Level != 1 || len(root.Seals) == 0 || len(root.Seals) > 4 || root.MadeBy != t.grant.body.Authority {
+	if root.Generation != a.body.Keys.Generation || root.Level == 0 || root.MadeBy != t.grant.body.Authority {
 		return nil, ErrHandoverUnsupported
 	}
-	var slots uint8
-	for i := range root.Seals {
-		slot := root.Seals[i].Slot
-		if slot > 3 || slots&(1<<slot) != 0 {
-			return nil, artifact.ErrInvalid
-		}
-		slots |= 1 << slot
+	if root.Level > 32 || root.Level > b.MaxTreeDepth {
+		return nil, nextwire.ErrPayloadBudget
 	}
-	if err := candidateCheckEmptyPaths(ctx, reader, t, b); err != nil {
+	if err := candidateSealShape(root.Seals); err != nil {
 		return nil, err
 	}
+	if root.Level == 1 {
+		if err := candidateCheckEmptyPaths(ctx, reader, t, b); err != nil {
+			return nil, err
+		}
+	}
+
 	return &root, nil
 }
 
+// Each path step binds the exact selected seal and its parent coordinates;
+// parent public is absent only for the signed root, a sink key.
+type candidateTreeStep struct {
+	seal                     *candidateChildSeal
+	generation, level, index uint64
+	public                   []byte
+}
 type candidateLocatedLeaf struct {
 	leaf *candidateTreeLeaf
-	seal *candidateChildSeal
+	path []candidateTreeStep // root to leaf
 	wrap []byte
 }
+type candidateTreeNode struct {
+	_          struct{} `cbor:",toarray"`
+	Generation uint64
+	Level      uint64
+	Index      uint64
+	Public     []byte
+	Seals      []candidateChildSeal
+	MadeBy     nextwire.DeviceID
+}
 
+func candidateSealShape(seals []candidateChildSeal) error {
+	if len(seals) == 0 || len(seals) > 4 {
+		return artifact.ErrInvalid
+	}
+	var slots uint8
+	for i := range seals {
+		s := &seals[i]
+		if s.Slot > 3 || slots&(1<<s.Slot) != 0 || len(s.Enc) == 0 || len(s.CT) == 0 {
+			return artifact.ErrInvalid
+		}
+		slots |= 1 << s.Slot
+	}
+	return nil
+}
+func candidateSelectSeal(seals []candidateChildSeal, slot uint64) (*candidateChildSeal, error) {
+	for i := range seals {
+		if seals[i].Slot == slot {
+			return &seals[i], nil
+		}
+	}
+	return nil, ErrReference
+}
 func candidateFindLeaf(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, root *candidateRootTree, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
 	i, err := candidateSeat(ctx, reader, t, device, b)
 	if err != nil {
 		return nil, err
 	}
-	for j := range root.Seals {
-		seal := &root.Seals[j]
-		if seal.Slot == i {
-			return candidateReadLeaf(ctx, reader, t, seal, device, b)
+	if root.Level < 32 && i>>(2*root.Level) != 0 {
+		return nil, ErrLink
+	}
+	parent := candidateTreeNode{Generation: root.Generation, Level: root.Level, Index: 0, Seals: root.Seals}
+	path := make([]candidateTreeStep, 0, root.Level)
+	for parent.Level > 0 {
+		level := parent.Level - 1
+		slot := (i >> (2 * level)) & 3
+		seal, err := candidateSelectSeal(parent.Seals, slot)
+		if err != nil {
+			return nil, err
 		}
+		path = append(path, candidateTreeStep{seal: seal, generation: parent.Generation, level: parent.Level, index: parent.Index, public: parent.Public})
+		if level == 0 {
+			return candidateReadLeaf(ctx, reader, t, path, i, device, b)
+		}
+		node, err := candidateReadNode(ctx, reader, t, seal.Child, level, i>>(2*level), parent.Generation, b)
+		if err != nil {
+			return nil, err
+		}
+		parent = *node
 	}
 	return nil, ErrReference
 }
-func candidateReadLeaf(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, seal *candidateChildSeal, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
+func candidateReadNode(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, id nextwire.ObjectID, level, index, maxGeneration uint64, b CandidateFixtureBudget) (*candidateTreeNode, error) {
 	a := t.anchor
-	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, seal.Child, nextwire.TreeLeaf, b.MaxPackBytes)
+	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, id, nextwire.TreeNode, b.MaxPackBytes)
+	if err != nil {
+		return nil, err
+	}
+	var node candidateTreeNode
+	if err = artifact.DecodeBounded(pack.Payload, &node, b.Payload.MaxBytes); err != nil {
+		return nil, err
+	}
+	if node.Level != level || node.Index != index || node.Generation > maxGeneration || len(node.Public) == 0 || node.MadeBy != t.grant.body.Authority {
+		return nil, ErrLink
+	}
+	if err = candidateSealShape(node.Seals); err != nil {
+		return nil, err
+	}
+	return &node, nil
+}
+func candidateReadLeaf(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, path []candidateTreeStep, index uint64, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
+	a := t.anchor
+	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, path[len(path)-1].seal.Child, nextwire.TreeLeaf, b.MaxPackBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +237,7 @@ func candidateReadLeaf(ctx context.Context, reader *CandidateFixtureReader, t *c
 	if err = artifact.DecodeBounded(pack.Payload, &leaf, b.Payload.MaxBytes); err != nil {
 		return nil, err
 	}
-	if leaf.Index != seal.Slot || leaf.MadeBy != t.grant.body.Authority || len(leaf.Wraps) == 0 || len(leaf.Public) == 0 {
+	if leaf.Index != index || leaf.MadeBy != t.grant.body.Authority || len(leaf.Wraps) == 0 || len(leaf.Public) == 0 {
 		return nil, ErrLink
 	}
 	seen := make(map[nextwire.DeviceID]bool, len(leaf.Wraps))
@@ -185,37 +255,53 @@ func candidateReadLeaf(ctx context.Context, reader *CandidateFixtureReader, t *c
 	if wrap == nil {
 		return nil, artifact.ErrAuthority
 	}
-	return &candidateLocatedLeaf{leaf: &leaf, seal: seal, wrap: wrap}, nil
+	return &candidateLocatedLeaf{leaf: &leaf, path: path, wrap: wrap}, nil
 }
-func candidateOpenRootSecret(t *candidateInitialTrust, root *candidateRootTree, found *candidateLocatedLeaf, identity *agefile.HybridIdentity) ([]byte, error) {
-	seed, err := age.Decrypt(found.wrap, identity)
+func candidateOpenRootSecret(t *candidateInitialTrust, found *candidateLocatedLeaf, identity *agefile.HybridIdentity) ([]byte, int, error) {
+	secret, err := age.Decrypt(found.wrap, identity)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	defer clear(seed)
-	if len(seed) != 32 {
+	defer func() { clear(secret) }()
+	pub := found.leaf.Public
+	opens := 0
+	for i := len(found.path) - 1; i >= 0; i-- {
+		step := &found.path[i]
+		parent, err := candidateOpenParent(t, step, secret, pub)
+		if err != nil {
+			return nil, opens, err
+		}
+		clear(secret)
+		secret = parent
+		pub = step.public
+		opens++
+	}
+	return bytes.Clone(secret), opens, nil
+}
+func candidateOpenParent(t *candidateInitialTrust, step *candidateTreeStep, secret, pub []byte) ([]byte, error) {
+	if len(secret) != 32 {
 		return nil, artifact.ErrInvalid
 	}
-	priv, err := hpke.MLKEM768X25519().DeriveKeyPair(seed)
+	priv, err := hpke.MLKEM768X25519().DeriveKeyPair(secret)
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(priv.PublicKey().Bytes(), found.leaf.Public) {
+	if !bytes.Equal(priv.PublicKey().Bytes(), pub) {
 		return nil, artifact.ErrAuthority
 	}
 	a := t.anchor
-	info := candidateHPKEInfo(a.body.Workspace, a.body.Scope, root.Generation, root.Level, 0, found.seal.Slot)
-	recipient, err := hpke.NewRecipient(found.seal.Enc, priv, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	info := candidateHPKEInfo(a.body.Workspace, a.body.Scope, step.generation, step.level, step.index, step.seal.Slot)
+	recipient, err := hpke.NewRecipient(step.seal.Enc, priv, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
 	if err != nil {
 		return nil, err
 	}
-	secret, err := recipient.Open(nil, found.seal.CT)
+	parent, err := recipient.Open(nil, step.seal.CT)
 	if err != nil {
 		return nil, err
 	}
-	if len(secret) != 32 {
-		clear(secret)
+	if len(parent) != 32 {
+		clear(parent)
 		return nil, artifact.ErrInvalid
 	}
-	return secret, nil
+	return parent, nil
 }

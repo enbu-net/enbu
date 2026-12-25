@@ -23,6 +23,7 @@ type CandidateFixtureInput struct {
 
 type CandidateFixtureBudget struct {
 	MaxRecordBytes, MaxPackBytes int
+	MaxTreeDepth                 uint64
 	Payload                      nextwire.PayloadBudget
 	Replay                       ReplayBudget
 }

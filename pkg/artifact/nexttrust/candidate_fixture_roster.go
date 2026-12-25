@@ -15,12 +15,13 @@ import (
 // authenticated emergency roster commitment. No caller-supplied scope
 // key, rights, or supplied evidence can construct this type.
 type candidateAuthenticatedScope struct {
-	trust                     *candidateInitialTrust
-	key                       []byte
-	root                      *candidateRootTree
-	roster                    []nextwire.RosterRef
-	roles                     map[nextwire.DeviceID]*candidateRole
-	bootstrapPages, rolePages int
+	trust                            *candidateInitialTrust
+	key                              []byte
+	root                             *candidateRootTree
+	roster                           []nextwire.RosterRef
+	roles                            map[nextwire.DeviceID]*candidateRole
+	bootstrapPages, rolePages        int
+	roleTreeObjects, readerHPKEOpens int
 }
 type candidateRole struct {
 	card   *nextwire.DeviceCard
@@ -38,7 +39,7 @@ func candidateOpenScope(ctx context.Context, reader *CandidateFixtureReader, t *
 	if err != nil {
 		return nil, err
 	}
-	secret, err := candidateOpenRootSecret(t, root, found, identity)
+	secret, opens, err := candidateOpenRootSecret(t, found, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +49,7 @@ func candidateOpenScope(ctx context.Context, reader *CandidateFixtureReader, t *
 	if err != nil {
 		return nil, err
 	}
-	scope := &candidateAuthenticatedScope{trust: t, key: key, root: root, roles: make(map[nextwire.DeviceID]*candidateRole)}
+	scope := &candidateAuthenticatedScope{trust: t, key: key, root: root, roles: make(map[nextwire.DeviceID]*candidateRole), readerHPKEOpens: opens}
 	if err = scope.bootstrapRoster(ctx, reader, b); err != nil {
 		scope.close()
 		return nil, err
@@ -137,6 +138,7 @@ func (s *candidateAuthenticatedScope) roleFor(ctx context.Context, reader *Candi
 		}
 		found = leaf
 	}
+	s.roleTreeObjects += len(found.path)
 	card, err := candidateCard(ctx, reader, s.trust, device, b)
 	if err != nil {
 		return nil, err
