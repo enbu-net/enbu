@@ -467,10 +467,18 @@ roster-page = [* person]            ; at most 64 persons, sorted by person id
 person = [
   id: id,
   name: tstr,
-  rights: [+ right],
-  leaf: uint / null,                ; position in the tree; null without "read"
+  rights: [+ right],                ; in this order, each at most once:
+                                    ; ["read"] or ["read", "write"]
+  leaf: uint / null,                ; position in the tree; null while the person
+                                    ; has no active device (keys.md, Suspending)
   devices: [+ roster-device],
 ]
+
+; The rights a person holds in the scope (README, Trust plane). A writer
+; always also reads, so "write" never appears without "read"; losing
+; "read" takes "write" with it. Administration is not a right here: it
+; belongs to Root signers and the scope's Authority.
+right = "read" / "write"
 
 roster-device = [
   device: device-id,
@@ -530,7 +538,7 @@ seat-ref = [
                                     ; the page (a fence only orders)
   page: pack-ref,                   ; seat-page pack
 ]
-seat-page = [* seat]                ; at most 256 seats, sorted by device-id
+seat-page = [* seat]                ; at most 64 seats, sorted by device-id (keys.md)
 seat = [
   device: device-id,
   leaf: uint / null,                ; its person's leaf; null while suspended
