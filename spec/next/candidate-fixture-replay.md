@@ -137,3 +137,8 @@ extends the actual unchanged-key same-term comparison to 60 signed
 cuts through the local OCI reader, retaining only four exact Anchors
 and four receipts. This does not implement durable history retention,
 rekey or the old protocol's 60 membership-admission performance gate.
+
+The independent [reader-add/writer-only fixture](candidate-reader-admission-fixture.md)
+checks actual new key paths, one authenticated changed roster page and
+wrapped page keys, old/new Snapshot/Coverage, and retained binary
+DEKs/chunk references. It is not yet the full membership-state machine.

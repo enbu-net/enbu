@@ -41,6 +41,7 @@ type candidateInitialTrust struct {
 	pathMode                      CandidateFixturePathMode
 	pathIndex                     *candidateSparsePathIndex
 	pathIndexLoads, pathPageLoads int
+	verifiedCards                 map[nextwire.DeviceID]*nextwire.DeviceCard
 }
 
 func candidateOwner(loc *CandidateFixtureLocator, owner nextwire.RecordRef, role CandidateFixtureRole) error {
@@ -117,7 +118,7 @@ func checkCandidateInitialTrust(ctx context.Context, reader candidateObjectReade
 	if anchor.body.Seq != 0 || anchor.body.Keys.Root != root.ref || len(anchor.body.Keys.Recovery) != 0 {
 		return nil, ErrHandoverUnsupported
 	}
-	trust := &candidateInitialTrust{grant: grant, anchor: anchor, device: in.Device, card: card, cardWire: cardWire, anchorRoot: in.Anchor, pathMode: in.PathMode}
+	trust := &candidateInitialTrust{grant: grant, anchor: anchor, device: in.Device, card: card, cardWire: cardWire, anchorRoot: in.Anchor, pathMode: in.PathMode, verifiedCards: make(map[nextwire.DeviceID]*nextwire.DeviceCard)}
 	if err := candidateCheckIdentity(ctx, reader, trust, in.Identity, b); err != nil {
 		return nil, err
 	}
@@ -151,6 +152,9 @@ func candidateCard(ctx context.Context, reader candidateObjectReader, t *candida
 	if device == t.grant.body.Authority {
 		return t.card, nil
 	}
+	if card, ok := t.verifiedCards[device]; ok {
+		return card, nil
+	}
 	// This initial fixture introduces other cards under its first Anchor.
 	// No untrusted global card resolver or old roots are consulted.
 	wire, err := reader.Get(ctx, &t.anchorRoot, nextwire.ObjectID(device), b.MaxRecordBytes)
@@ -163,6 +167,9 @@ func candidateCard(ctx context.Context, reader candidateObjectReader, t *candida
 	}
 	if id != device {
 		return nil, ErrReference
+	}
+	if t.verifiedCards != nil {
+		t.verifiedCards[device] = card
 	}
 	return card, nil
 }

@@ -3,6 +3,7 @@ package nexttrust
 import (
 	"bytes"
 	"context"
+	"crypto/sha512"
 	"slices"
 	"sort"
 
@@ -22,34 +23,44 @@ type candidateAuthenticatedScope struct {
 	roles                            map[nextwire.DeviceID]*candidateRole
 	bootstrapPages, rolePages        int
 	roleTreeObjects, readerHPKEOpens int
+	rootFingerprint                  [48]byte
+	bootstrapInventory               *nextwire.SuppliedRosterInventory
 }
 type candidateRole struct {
 	card   *nextwire.DeviceCard
 	person nextwire.RosterPerson
 }
 
-func (s *candidateAuthenticatedScope) close() { clear(s.key); s.key = nil }
+func (s *candidateAuthenticatedScope) close() { clear(s.key); s.key = nil; clear(s.rootFingerprint[:]) }
 
-func candidateOpenScope(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) (*candidateAuthenticatedScope, error) {
+func candidateDeriveScope(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) (*candidateAuthenticatedScope, *candidateLocatedLeaf, error) {
 	root, err := candidateReadTree(ctx, reader, t, b)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	found, err := candidateFindLeaf(ctx, reader, t, root, t.device, b)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	secret, opens, err := candidateOpenRootSecret(t, found, identity)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer clear(secret)
 	a := t.anchor
 	key, err := candidateScopeKey(secret, a.body.Workspace, a.body.Scope, a.body.Keys.Generation)
 	if err != nil {
+		return nil, nil, err
+	}
+	scope := &candidateAuthenticatedScope{trust: t, key: key, root: root, roles: make(map[nextwire.DeviceID]*candidateRole), readerHPKEOpens: opens, rootFingerprint: sha512.Sum384(secret)}
+	return scope, found, nil
+}
+
+func candidateOpenScope(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) (*candidateAuthenticatedScope, error) {
+	scope, found, err := candidateDeriveScope(ctx, reader, t, identity, b)
+	if err != nil {
 		return nil, err
 	}
-	scope := &candidateAuthenticatedScope{trust: t, key: key, root: root, roles: make(map[nextwire.DeviceID]*candidateRole), readerHPKEOpens: opens}
 	if err = scope.bootstrapRoster(ctx, reader, b); err != nil {
 		scope.close()
 		return nil, err
@@ -61,7 +72,7 @@ func candidateOpenScope(ctx context.Context, reader candidateObjectReader, t *ca
 	return scope, nil
 }
 
-func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reader candidateObjectReader, b CandidateFixtureBudget) error {
+func (s *candidateAuthenticatedScope) loadRosterIndex(ctx context.Context, reader candidateObjectReader, b CandidateFixtureBudget) error {
 	t := s.trust
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, a.body.Keys.Roster, nextwire.RosterIndex, b.MaxPackBytes)
@@ -77,6 +88,19 @@ func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reade
 	if err != nil {
 		return err
 	}
+	if len(refs) == 0 || len(refs) > b.Payload.MaxItems {
+		return nextwire.ErrPayloadBudget
+	}
+	s.roster = refs
+	return nil
+}
+
+func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reader candidateObjectReader, b CandidateFixtureBudget) error {
+	if err := s.loadRosterIndex(ctx, reader, b); err != nil {
+		return err
+	}
+	refs := s.roster
+	t := s.trust
 	// The initial emergency membership commitment needs *all* pages.
 	// This is not the path used for an ordinary role lookup.
 	if len(refs) == 0 || len(refs) > b.Payload.MaxItems {
@@ -101,13 +125,14 @@ func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reade
 		}
 		remaining -= len(p)
 	}
-	digest, err := nextwire.IndexedRosterCommitment(refs, pages, b.Payload.MaxBytes, b.Payload.MaxBytes)
+	inventory, err := nextwire.IndexedRosterCommitmentInventory(refs, pages, b.Payload.MaxBytes, b.Payload.MaxBytes)
 	if err != nil {
 		return err
 	}
-	if t.grant.body.Membership == nil || digest != *t.grant.body.Membership {
+	if t.grant.body.Membership == nil || inventory.Digest() != *t.grant.body.Membership {
 		return ErrMembershipCommitment
 	}
+	s.bootstrapInventory = inventory
 	s.roster = refs
 	return nil
 }
@@ -176,15 +201,45 @@ func (s *candidateAuthenticatedScope) selectedRosterPerson(ctx context.Context, 
 	if err != nil {
 		return nextwire.RosterPerson{}, err
 	}
-	if len(people) == 0 || people[0].ID != s.roster[i].First {
-		return nextwire.RosterPerson{}, ErrReference
-	}
-	if i+1 < len(s.roster) && bytes.Compare(people[len(people)-1].ID[:], s.roster[i+1].First[:]) >= 0 {
-		return nextwire.RosterPerson{}, ErrReference
+	if err := candidateRosterFences(s.roster, i, people); err != nil {
+		return nextwire.RosterPerson{}, err
 	}
 	j := sort.Search(len(people), func(j int) bool { return bytes.Compare(people[j].ID[:], id[:]) >= 0 })
 	if j == len(people) || people[j].ID != id {
 		return nextwire.RosterPerson{}, artifact.ErrAuthority
 	}
 	return people[j], nil
+}
+
+// Used only after a separately checked signed successor in the isolated
+// admission fixture. Never reapply an initial emergency membership
+// commitment to a changed roster. The caller verifies the narrow exact
+// old/new index and changed-page transition before returning a result.
+func candidateOpenTransitionScope(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) (*candidateAuthenticatedScope, error) {
+	if err := candidateCheckIdentity(ctx, reader, t, identity, b); err != nil {
+		return nil, err
+	}
+	scope, found, err := candidateDeriveScope(ctx, reader, t, identity, b)
+	if err != nil {
+		return nil, err
+	}
+	if err = scope.loadRosterIndex(ctx, reader, b); err != nil {
+		scope.close()
+		return nil, err
+	}
+	if _, err = scope.roleFor(ctx, reader, t.device, found, b); err != nil {
+		scope.close()
+		return nil, err
+	}
+	return scope, nil
+}
+
+func candidateRosterFences(refs []nextwire.RosterRef, i int, people []nextwire.RosterPerson) error {
+	if len(people) == 0 || people[0].ID != refs[i].First {
+		return ErrReference
+	}
+	if i+1 < len(refs) && bytes.Compare(people[len(people)-1].ID[:], refs[i+1].First[:]) >= 0 {
+		return ErrReference
+	}
+	return nil
 }

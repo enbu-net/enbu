@@ -18,7 +18,7 @@ type CandidateFixtureCut struct {
 
 var ErrCandidateCoverageMismatch = errors.New("candidate fixture successor coverage does not equal authenticated replay")
 
-func candidateReadSuccessor(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*AnchorProof, error) {
+func candidateReadExactSuccessor(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*AnchorProof, error) {
 	wire, err := candidateRecord(ctx, reader, loc, CandidateFixtureAnchorControl, b.MaxRecordBytes)
 	if err != nil {
 		return nil, err
@@ -35,7 +35,18 @@ func candidateReadSuccessor(ctx context.Context, reader candidateObjectReader, s
 	if relation != DescendsFromPin || prev.body.Seq == ^uint64(0) || cut.body.Seq != prev.body.Seq+1 || cut.body.Previous == nil || *cut.body.Previous != prev.ref {
 		return nil, ErrLink
 	}
-	if cut.body.Deletions != nil || !candidateUnchangedKeys(prev, cut) {
+	if cut.body.Deletions != nil {
+		return nil, ErrHandoverUnsupported
+	}
+	return cut, nil
+}
+
+func candidateReadSuccessor(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*AnchorProof, error) {
+	cut, err := candidateReadExactSuccessor(ctx, reader, scope, loc, b)
+	if err != nil {
+		return nil, err
+	}
+	if !candidateUnchangedKeys(scope.trust.anchor, cut) {
 		return nil, ErrHandoverUnsupported
 	}
 	return cut, nil

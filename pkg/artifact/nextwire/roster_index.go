@@ -64,5 +64,30 @@ func IndexedRosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, 
 	if !validRosterIndex(entries) || len(entries) != len(pages) {
 		return MembershipDigest{}, artifact.ErrInvalid
 	}
-	return rosterCommitment(entries, pages, maxPageBytes, maxTotalBytes)
+	digest, _, err := rosterCommitment(entries, pages, maxPageBytes, maxTotalBytes)
+	return digest, err
+}
+
+// SuppliedRosterInventory is the global device/leaf set checked during
+// canonical supplied roster decoding. It is not authentication or a
+// membership decision: callers must independently verify decryption
+// and signed membership commitment.
+type SuppliedRosterInventory struct {
+	digest  MembershipDigest
+	devices map[DeviceID]bool
+	leaves  map[uint64]bool
+}
+
+func (r *SuppliedRosterInventory) Digest() MembershipDigest  { return r.digest }
+func (r *SuppliedRosterInventory) HasDevice(d DeviceID) bool { return r != nil && r.devices[d] }
+func (r *SuppliedRosterInventory) HasLeaf(i uint64) bool     { return r != nil && r.leaves[i] }
+func IndexedRosterCommitmentInventory(entries []RosterRef, pages [][]byte, maxPageBytes, maxTotalBytes int) (*SuppliedRosterInventory, error) {
+	if !validRosterIndex(entries) || len(entries) != len(pages) {
+		return nil, artifact.ErrInvalid
+	}
+	digest, v, err := rosterCommitment(entries, pages, maxPageBytes, maxTotalBytes)
+	if err != nil {
+		return nil, err
+	}
+	return &SuppliedRosterInventory{digest: digest, devices: v.devices, leaves: v.leaves}, nil
 }

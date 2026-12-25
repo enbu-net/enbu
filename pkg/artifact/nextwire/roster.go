@@ -166,12 +166,13 @@ func rosterArrayHeader(count uint64) ([]byte, error) {
 // is streamed over already validated canonical page payloads without a
 // roster-sized re-encoding or concatenation.
 func RosterCommitment(pages [][]byte, maxPageBytes, maxTotalBytes int) (MembershipDigest, error) {
-	return rosterCommitment(nil, pages, maxPageBytes, maxTotalBytes)
+	digest, _, err := rosterCommitment(nil, pages, maxPageBytes, maxTotalBytes)
+	return digest, err
 }
 
-func rosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, maxTotalBytes int) (MembershipDigest, error) {
+func rosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, maxTotalBytes int) (MembershipDigest, *rosterValidation, error) {
 	if maxTotalBytes < 1 || len(pages) > maxTotalBytes {
-		return MembershipDigest{}, artifact.ErrInvalid
+		return MembershipDigest{}, nil, artifact.ErrInvalid
 	}
 	v := newRosterValidation()
 	count := uint64(0)
@@ -180,7 +181,7 @@ func rosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, maxTota
 	for i, page := range pages {
 		persons, err := decodeRosterPage(page, maxPageBytes, &v)
 		if err != nil || len(persons) == 0 || (i < len(entries) && entries[i].First != persons[0].ID) {
-			return MembershipDigest{}, artifact.ErrInvalid
+			return MembershipDigest{}, nil, artifact.ErrInvalid
 		}
 		// Every validated page has 1..64 persons, so its canonical
 		// definite-length header is exactly one or two bytes.
@@ -190,17 +191,17 @@ func rosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, maxTota
 		}
 		payload := len(page) - offsets[i]
 		if maxTotalBytes < total || payload > maxTotalBytes-total {
-			return MembershipDigest{}, artifact.ErrInvalid
+			return MembershipDigest{}, nil, artifact.ErrInvalid
 		}
 		total += payload
 		count += uint64(len(persons))
 	}
 	header, err := rosterArrayHeader(count)
 	if err != nil {
-		return MembershipDigest{}, err
+		return MembershipDigest{}, nil, err
 	}
 	if maxTotalBytes < total || len(header) > maxTotalBytes-total {
-		return MembershipDigest{}, artifact.ErrInvalid
+		return MembershipDigest{}, nil, artifact.ErrInvalid
 	}
 	h := sha512.New384()
 	_, _ = h.Write(header)
@@ -209,5 +210,5 @@ func rosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, maxTota
 	}
 	var digest MembershipDigest
 	copy(digest[:], h.Sum(nil))
-	return digest, nil
+	return digest, &v, nil
 }
