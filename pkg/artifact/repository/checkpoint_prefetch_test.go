@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -95,4 +96,116 @@ func TestCheckpointLeafPrefetchAcrossInteriorPages(t *testing.T) {
 	if err != nil || !slices.Equal(got, want) || probe.peak.Load() != 2 || probe.reads.Load() != 20 {
 		t.Fatal(got, err, probe.peak.Load(), probe.reads.Load())
 	}
+}
+
+// A failed first fetch can stop the sibling, but a failed second fetch must
+// leave the first free to report its earlier error. Synchronize the readers
+// without wall-clock timing.
+func TestCheckpointLeafPrefetchFailureOrder(t *testing.T) {
+	t.Parallel()
+	e := testEpoch(t)
+	store := storagetest.NewMemory()
+	const kind = storage.ArtifactInventory
+	want := make([]uint64, 2*pageWidth)
+	for i := range want {
+		want[i] = uint64(i)
+	}
+	root, err := writePages(t.Context(), e, store, kind, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p page[uint64]
+	if err := e.get(t.Context(), store, kind, root, &p); err != nil || len(p.Children) != 2 {
+		t.Fatal(p, err)
+	}
+	first, second := address(p.Children[0]), address(p.Children[1])
+	t.Run("first fails", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			siblingStarted := make(chan struct{})
+			siblingCancelled := make(chan error, 1)
+			wrapped := storagetest.Wrap(store, storagetest.Hooks{
+				FetchHead: func(ctx context.Context, next storage.Store, k storage.Kind, rev digest.Digest) ([]byte, error) {
+					switch rev {
+					case first:
+						<-siblingStarted
+						return nil, storage.ErrCorrupt
+					case second:
+						close(siblingStarted)
+						<-ctx.Done()
+						siblingCancelled <- ctx.Err()
+						return nil, ctx.Err()
+					default:
+						return next.FetchHead(ctx, k, rev)
+					}
+				},
+			})
+			probe := &historyProbeStore{Store: wrapped, kind: kind, parallel: true}
+			done := make(chan struct{})
+			var got []uint64
+			var err error
+			go func() {
+				got, err = readPages[uint64](ctx, e, probe, kind, root)
+				close(done)
+			}()
+			synctest.Wait()
+			select {
+			case <-done:
+				if got != nil || !errors.Is(err, storage.ErrCorrupt) || ctx.Err() != nil {
+					t.Fatal(got, err, ctx.Err())
+				}
+				if err := <-siblingCancelled; !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			default:
+				t.Fatal("the earlier failure did not cancel and join its sibling")
+			}
+		})
+	})
+	t.Run("second fails", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			releaseFirst := make(chan struct{})
+			wrapped := storagetest.Wrap(store, storagetest.Hooks{
+				FetchHead: func(ctx context.Context, next storage.Store, k storage.Kind, rev digest.Digest) ([]byte, error) {
+					switch rev {
+					case first:
+						select {
+						case <-releaseFirst:
+							return nil, storage.ErrCorrupt
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					case second:
+						return nil, storage.ErrNotFound
+					default:
+						return next.FetchHead(ctx, k, rev)
+					}
+				},
+			})
+			probe := &historyProbeStore{Store: wrapped, kind: kind, parallel: true}
+			done := make(chan struct{})
+			var got []uint64
+			var err error
+			go func() {
+				got, err = readPages[uint64](ctx, e, probe, kind, root)
+				close(done)
+			}()
+			synctest.Wait()
+			select {
+			case <-done:
+				t.Fatal("the later failure stopped the earlier fetch", got, err)
+			default:
+			}
+			close(releaseFirst)
+			<-done
+			if got != nil || !errors.Is(err, storage.ErrCorrupt) || ctx.Err() != nil {
+				t.Fatal(got, err, ctx.Err())
+			}
+		})
+	})
 }

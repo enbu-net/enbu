@@ -139,12 +139,19 @@ func (r *pageReader[T]) canPair(a, b artifact.Digest) bool {
 }
 
 func (r *pageReader[T]) leafPair(ctx context.Context, ids [2]artifact.Digest) error {
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var wires [2][]byte
 	var errs [2]error
 	var wg sync.WaitGroup
 	for i := range ids {
 		wg.Go(func() {
-			wires[i], errs[i] = r.store.FetchHead(ctx, r.kind, address(ids[i]))
+			wires[i], errs[i] = r.store.FetchHead(fetchCtx, r.kind, address(ids[i]))
+			// The first failure wins in serial order. A later failure
+			// cannot cancel the first read or replace its error.
+			if i == 0 && errs[i] != nil {
+				cancel()
+			}
 		})
 	}
 	wg.Wait()
