@@ -78,7 +78,7 @@ func candidateIndexShape(index *candidateSparsePathIndex, depth uint64, b Candid
 	}
 	return nil
 }
-func candidateLoadIndex(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, depth uint64, b CandidateFixtureBudget) error {
+func candidateLoadIndex(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, depth uint64, b CandidateFixtureBudget) error {
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, a.body.Keys.Paths, nextwire.PathIndex, b.MaxPackBytes)
 	if err != nil {
@@ -96,7 +96,7 @@ func candidateLoadIndex(ctx context.Context, reader *CandidateFixtureReader, t *
 	return nil
 }
 
-func candidateIndexedPage(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, depth, leaf uint64, b CandidateFixtureBudget) ([][]*nextwire.ObjectID, error) {
+func candidateIndexedPage(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, depth, leaf uint64, b CandidateFixtureBudget) ([][]*nextwire.ObjectID, error) {
 	index := t.pathIndex
 	if index == nil {
 		return nil, artifact.ErrInvalid
@@ -157,7 +157,7 @@ func candidateHintID(index *candidateSparsePathIndex, page [][]*nextwire.ObjectI
 // Fetch selected interior nodes using the independently read signed index.
 // These are *hints*, not a verified path: the actual parent walk must
 // match every object ID and generation before using each node.
-func candidatePrefetchHints(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, root *candidateRootTree, leaf uint64, b CandidateFixtureBudget) ([]candidatePathHint, error) {
+func candidatePrefetchHints(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, root *candidateRootTree, leaf uint64, b CandidateFixtureBudget) ([]candidatePathHint, error) {
 	page, err := candidateIndexedPage(ctx, reader, t, root.Level, leaf, b)
 	if err != nil {
 		return nil, err

@@ -18,7 +18,7 @@ type CandidateFixtureCut struct {
 
 var ErrCandidateCoverageMismatch = errors.New("candidate fixture successor coverage does not equal authenticated replay")
 
-func candidateReadCut(ctx context.Context, reader *CandidateFixtureReader, scope *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*AnchorProof, error) {
+func candidateReadCut(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*AnchorProof, error) {
 	wire, err := candidateRecord(ctx, reader, loc, CandidateFixtureAnchorControl, b.MaxRecordBytes)
 	if err != nil {
 		return nil, err
@@ -46,7 +46,7 @@ func candidateUnchangedKeys(previous, cut *AnchorProof) bool {
 	return a.Root == b.Root && a.Generation == b.Generation && a.Roster == b.Roster && a.Seats == b.Seats && a.Tree == b.Tree && a.Paths == b.Paths && len(a.Recovery) == 0 && len(b.Recovery) == 0
 }
 
-func candidateCutCoverage(ctx context.Context, reader *CandidateFixtureReader, scope *candidateAuthenticatedScope, cut *AnchorProof, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*nextwire.CoverageDelta, error) {
+func candidateCutCoverage(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, cut *AnchorProof, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*nextwire.CoverageDelta, error) {
 	if err := candidateOwner(loc, cut.ref, CandidateFixtureCoverageRoot); err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func candidateCutCoverage(ctx context.Context, reader *CandidateFixtureReader, s
 	return nextwire.DecodeCoverageDelta(plain, b.Payload)
 }
 
-func candidateCheckCut(ctx context.Context, reader *CandidateFixtureReader, scope *candidateAuthenticatedScope, core *replayCoreResult, loc *CandidateFixtureCut, b CandidateFixtureBudget) (*AnchorProof, error) {
+func candidateCheckCut(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, core *replayCoreResult, loc *CandidateFixtureCut, b CandidateFixtureBudget) (*AnchorProof, error) {
 	cut, err := candidateReadCut(ctx, reader, scope, &loc.Anchor, b)
 	if err != nil {
 		return nil, err

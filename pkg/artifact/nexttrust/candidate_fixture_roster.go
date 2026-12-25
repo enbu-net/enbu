@@ -30,7 +30,7 @@ type candidateRole struct {
 
 func (s *candidateAuthenticatedScope) close() { clear(s.key); s.key = nil }
 
-func candidateOpenScope(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) (*candidateAuthenticatedScope, error) {
+func candidateOpenScope(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) (*candidateAuthenticatedScope, error) {
 	root, err := candidateReadTree(ctx, reader, t, b)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func candidateOpenScope(ctx context.Context, reader *CandidateFixtureReader, t *
 	return scope, nil
 }
 
-func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reader *CandidateFixtureReader, b CandidateFixtureBudget) error {
+func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reader candidateObjectReader, b CandidateFixtureBudget) error {
 	t := s.trust
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, a.body.Keys.Roster, nextwire.RosterIndex, b.MaxPackBytes)
@@ -112,7 +112,7 @@ func (s *candidateAuthenticatedScope) bootstrapRoster(ctx context.Context, reade
 	return nil
 }
 
-func (s *candidateAuthenticatedScope) openRosterPage(ctx context.Context, reader *CandidateFixtureReader, ref *nextwire.RosterRef, b CandidateFixtureBudget) ([]byte, error) {
+func (s *candidateAuthenticatedScope) openRosterPage(ctx context.Context, reader candidateObjectReader, ref *nextwire.RosterRef, b CandidateFixtureBudget) ([]byte, error) {
 	t := s.trust
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, ref.Page, nextwire.RosterPage, b.MaxPackBytes)
@@ -127,7 +127,7 @@ func (s *candidateAuthenticatedScope) openRosterPage(ctx context.Context, reader
 	return candidateOpenPack(pack, key, b.Payload.MaxBytes)
 }
 
-func (s *candidateAuthenticatedScope) roleFor(ctx context.Context, reader *CandidateFixtureReader, device nextwire.DeviceID, found *candidateLocatedLeaf, b CandidateFixtureBudget) (*candidateRole, error) {
+func (s *candidateAuthenticatedScope) roleFor(ctx context.Context, reader candidateObjectReader, device nextwire.DeviceID, found *candidateLocatedLeaf, b CandidateFixtureBudget) (*candidateRole, error) {
 	if role, ok := s.roles[device]; ok {
 		return role, nil
 	}
@@ -160,7 +160,7 @@ func (s *candidateAuthenticatedScope) roleFor(ctx context.Context, reader *Candi
 	return nil, artifact.ErrAuthority
 }
 
-func (s *candidateAuthenticatedScope) selectedRosterPerson(ctx context.Context, reader *CandidateFixtureReader, id nextwire.PersonID, b CandidateFixtureBudget) (nextwire.RosterPerson, error) {
+func (s *candidateAuthenticatedScope) selectedRosterPerson(ctx context.Context, reader candidateObjectReader, id nextwire.PersonID, b CandidateFixtureBudget) (nextwire.RosterPerson, error) {
 	// Search highest fence <= exact person ID, then only that page.
 	i := sort.Search(len(s.roster), func(j int) bool { return bytes.Compare(s.roster[j].First[:], id[:]) > 0 }) - 1
 	if i < 0 {

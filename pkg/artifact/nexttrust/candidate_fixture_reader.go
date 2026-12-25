@@ -195,3 +195,19 @@ func (r *CandidateFixtureReader) Get(ctx context.Context, loc *CandidateFixtureL
 	}
 	return bytes.Clone(o.wire), nil
 }
+
+// Only the isolated fixture sources in this package can start an
+// operation. The caller cannot substitute a raw plaintext/key callback.
+type candidateFixtureSource interface {
+	candidateOperation() (candidateObjectReader, error)
+}
+type candidateObjectReader interface {
+	Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, maxBytes int) ([]byte, error)
+}
+
+func (r *CandidateFixtureReader) candidateOperation() (candidateObjectReader, error) {
+	if r == nil || r.roots == nil {
+		return nil, artifact.ErrInvalid
+	}
+	return r, nil
+}

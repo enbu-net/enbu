@@ -48,7 +48,7 @@ func candidateOwner(loc *CandidateFixtureLocator, owner nextwire.RecordRef, role
 	}
 	return nil
 }
-func candidateRecord(ctx context.Context, reader *CandidateFixtureReader, loc *CandidateFixtureLocator, role CandidateFixtureRole, limit int) ([]byte, error) {
+func candidateRecord(ctx context.Context, reader candidateObjectReader, loc *CandidateFixtureLocator, role CandidateFixtureRole, limit int) ([]byte, error) {
 	if err := candidateOwner(loc, loc.Owner, role); err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func candidateRecord(ctx context.Context, reader *CandidateFixtureReader, loc *C
 // records and signatures, not caller-supplied proof objects. This narrow
 // initial context has no Root transitions or recovery reviewers. It is
 // not a proof of newest live network Root/Grant/Anchor or a durable pin.
-func checkCandidateInitialTrust(ctx context.Context, reader *CandidateFixtureReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*candidateInitialTrust, error) {
+func checkCandidateInitialTrust(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*candidateInitialTrust, error) {
 	if in.Identity == nil || in.Root.Owner != in.Genesis {
 		return nil, artifact.ErrInvalid
 	}
@@ -122,7 +122,7 @@ func checkCandidateInitialTrust(ctx context.Context, reader *CandidateFixtureRea
 	return trust, nil
 }
 
-func candidateFetchPack(ctx context.Context, reader *CandidateFixtureReader, loc *CandidateFixtureLocator, anchor *AnchorProof, id nextwire.ObjectID, kind nextwire.ContentKind, limit int) (*nextwire.Pack, error) {
+func candidateFetchPack(ctx context.Context, reader candidateObjectReader, loc *CandidateFixtureLocator, anchor *AnchorProof, id nextwire.ObjectID, kind nextwire.ContentKind, limit int) (*nextwire.Pack, error) {
 	wire, err := reader.Get(ctx, loc, id, limit)
 	if err != nil {
 		return nil, err
@@ -145,7 +145,7 @@ func candidateEligible(root *RootProof, grant *GrantProof) error {
 	return nil
 }
 
-func candidateCard(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, device nextwire.DeviceID, b CandidateFixtureBudget) (*nextwire.DeviceCard, error) {
+func candidateCard(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, device nextwire.DeviceID, b CandidateFixtureBudget) (*nextwire.DeviceCard, error) {
 	if device == t.grant.body.Authority {
 		return t.card, nil
 	}
@@ -165,7 +165,7 @@ func candidateCard(ctx context.Context, reader *CandidateFixtureReader, t *candi
 	return card, nil
 }
 
-func candidateCheckIdentity(ctx context.Context, reader *CandidateFixtureReader, trust *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) error {
+func candidateCheckIdentity(ctx context.Context, reader candidateObjectReader, trust *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) error {
 	readerCard, err := candidateCard(ctx, reader, trust, trust.device, b)
 	if err != nil {
 		return err

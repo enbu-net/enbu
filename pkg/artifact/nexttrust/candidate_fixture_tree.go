@@ -39,7 +39,7 @@ type candidateSeedWrap struct {
 	Wrap   []byte
 }
 
-func candidateSeat(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, device nextwire.DeviceID, b CandidateFixtureBudget) (uint64, error) {
+func candidateSeat(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, device nextwire.DeviceID, b CandidateFixtureBudget) (uint64, error) {
 	a := t.anchor
 	indexWire, err := reader.Get(ctx, &t.anchorRoot, a.body.Keys.Seats, b.MaxPackBytes)
 	if err != nil {
@@ -75,7 +75,7 @@ func candidateSeat(ctx context.Context, reader *CandidateFixtureReader, t *candi
 // A depth-one root has no internal node path pages. Check the actual
 // signed index is precisely the empty canonical shape; larger paths
 // remain intentionally unsupported by this fixture.
-func candidateCheckEmptyPaths(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, b CandidateFixtureBudget) error {
+func candidateCheckEmptyPaths(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, b CandidateFixtureBudget) error {
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, a.body.Keys.Paths, nextwire.PathIndex, b.MaxPackBytes)
 	if err != nil {
@@ -104,7 +104,7 @@ func candidateHPKEInfo(workspace nextwire.WorkspaceID, scope nextwire.ScopeID, g
 	return info
 }
 
-func candidateReadTree(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, b CandidateFixtureBudget) (*candidateRootTree, error) {
+func candidateReadTree(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, b CandidateFixtureBudget) (*candidateRootTree, error) {
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, a.body.Keys.Tree, nextwire.TreeRoot, b.MaxPackBytes)
 	if err != nil {
@@ -180,7 +180,7 @@ func candidateSelectSeal(seals []candidateChildSeal, slot uint64) (*candidateChi
 	}
 	return nil, ErrReference
 }
-func candidateFindLeaf(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, root *candidateRootTree, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
+func candidateFindLeaf(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, root *candidateRootTree, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
 	i, err := candidateSeat(ctx, reader, t, device, b)
 	if err != nil {
 		return nil, err
@@ -224,7 +224,7 @@ func candidateFindLeaf(ctx context.Context, reader *CandidateFixtureReader, t *c
 	}
 	return nil, ErrReference
 }
-func candidateReadNode(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, id nextwire.ObjectID, level, index, maxGeneration uint64, b CandidateFixtureBudget) (*candidateTreeNode, error) {
+func candidateReadNode(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, id nextwire.ObjectID, level, index, maxGeneration uint64, b CandidateFixtureBudget) (*candidateTreeNode, error) {
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, id, nextwire.TreeNode, b.MaxPackBytes)
 	if err != nil {
@@ -242,7 +242,7 @@ func candidateReadNode(ctx context.Context, reader *CandidateFixtureReader, t *c
 	}
 	return &node, nil
 }
-func candidateReadLeaf(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, path []candidateTreeStep, index uint64, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
+func candidateReadLeaf(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, path []candidateTreeStep, index uint64, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
 	a := t.anchor
 	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, path[len(path)-1].seal.Child, nextwire.TreeLeaf, b.MaxPackBytes)
 	if err != nil {

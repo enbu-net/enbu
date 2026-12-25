@@ -82,7 +82,7 @@ Fixed nonces in synthetic tests are not an encryption strategy.
 Not implemented here: normative path-index format and tree refresh verification, recovery
 or Root/Grant transition activation, current network/fork discovery, durable
 pin or general new Anchor validation, multi-cut coverage/history and pruning, blob/chunk
-retrieval, general writer APIs, OCI/S3 placement and lifecycle, and
+retrieval, general writer APIs, normative OCI/S3 placement and lifecycle, and
 production AEAD/HPKE interoperability. These are release blockers, not
 covered by the candidate's test result. No production entry point uses
 this package.
@@ -120,3 +120,8 @@ uses deliberately one-person pages to stress the difference between
 bootstrap enumeration and ordinary role selection. This tests synthetic
 local objects and key operations; not an OCI/S3 latency measurement,
 1,000 people with three devices each, or a production scale claim.
+
+The independent [local OCI fixture reader](candidate-oci-read-fixture.md)
+reads the same synthetic roots by explicit immutable manifests, verifies
+OCI descriptor SHA-256/size and protocol SHA-384 separately, and measures
+read-only operation counts. It is not a production OCI/S3 contract.

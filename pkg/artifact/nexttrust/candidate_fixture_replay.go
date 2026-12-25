@@ -46,10 +46,14 @@ type candidateAuthenticatedCommit struct {
 // and run the shared private pure whole-Commit worklist. It supports only
 // initial control contexts with bounded direct tree paths, not general product
 // Root transition, path-index, revocation, storage or durable pin logic.
-func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
+func RunCandidateFixtureReplay(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
 	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) {
-		if reader == nil || in == nil || in.PathMode > CandidateFixtureSparseIndexedPath {
+		if source == nil || in == nil || in.PathMode > CandidateFixtureSparseIndexedPath {
 			return nil, artifact.ErrInvalid
+		}
+		reader, err := source.candidateOperation()
+		if err != nil {
+			return nil, err
 		}
 		if len(in.Commits) > b.Replay.MaxCommits {
 			return nil, nextwire.ErrPayloadBudget
@@ -98,7 +102,7 @@ func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureRead
 	})
 }
 
-func candidateSnapshot(ctx context.Context, reader *CandidateFixtureReader, s *candidateAuthenticatedScope, a *AnchorProof, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedSnapshot, error) {
+func candidateSnapshot(ctx context.Context, reader candidateObjectReader, s *candidateAuthenticatedScope, a *AnchorProof, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedSnapshot, error) {
 	if err := candidateOwner(loc, a.ref, CandidateFixtureSnapshotRoot); err != nil {
 		return nil, err
 	}
@@ -131,7 +135,7 @@ func candidateSnapshot(ctx context.Context, reader *CandidateFixtureReader, s *c
 	return &candidateAuthenticatedSnapshot{scope: s, candidates: candidates}, nil
 }
 
-func candidateCommit(ctx context.Context, reader *CandidateFixtureReader, s *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedCommit, error) {
+func candidateCommit(ctx context.Context, reader candidateObjectReader, s *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedCommit, error) {
 	a := s.trust.anchor
 	wire, err := candidateRecord(ctx, reader, loc, CandidateFixtureCommitRoot, b.MaxRecordBytes)
 	if err != nil {
@@ -184,7 +188,7 @@ func candidateCommit(ctx context.Context, reader *CandidateFixtureReader, s *can
 	return &candidateAuthenticatedCommit{scope: s, record: replayRecord{anchor: a, ref: commit.Ref, author: commit.Commit.Author, changes: ch, plaintextDigest: sha512.Sum384(plain)}}, nil
 }
 
-func candidateCommitRecords(ctx context.Context, reader *CandidateFixtureReader, scope *candidateAuthenticatedScope, locs []CandidateFixtureLocator, b CandidateFixtureBudget) ([]*replayRecord, error) {
+func candidateCommitRecords(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, locs []CandidateFixtureLocator, b CandidateFixtureBudget) ([]*replayRecord, error) {
 	records := make([]*replayRecord, 0, len(locs))
 	for i := range locs {
 		c, err := candidateCommit(ctx, reader, scope, &locs[i], b)

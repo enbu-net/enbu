@@ -24,6 +24,8 @@ var candidateBudget = nexttrust.CandidateFixtureBudget{MaxRecordBytes: limit, Ma
 type candidateOptions struct{ readOnly, wrongChangesKey, wrongSnapshotKey, wrongWrapAAD, wrongMembership, wrongPaths, cut, cutMissingCoverage, cutWrongCoverageKey, cutWrongSnapshot, cutChangedKeys bool }
 type candidateBuilt struct {
 	reader   *nexttrust.CandidateFixtureReader
+	bundles  []nexttrust.CandidateFixtureBundle
+	locators []nexttrust.CandidateFixtureLocator
 	in       nexttrust.CandidateFixtureInput
 	expected []nextwire.SnapshotCandidate
 	digest   nextwire.SnapshotDigest
@@ -304,7 +306,7 @@ func buildCandidateFixture(t *testing.T, opt candidateOptions) candidateBuilt {
 	if opt.cut {
 		cut = &nexttrust.CandidateFixtureCut{Anchor: loc[commitEnd], Snapshot: loc[commitEnd+1], Coverage: loc[commitEnd+2]}
 	}
-	return candidateBuilt{reader: reader, in: nexttrust.CandidateFixtureInput{Genesis: rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Commits: loc[5:commitEnd], Cut: cut, Device: device.id, Identity: pair.Identity}, expected: expected, digest: resultDigest, pending: pendingRef.Statement}
+	return candidateBuilt{reader: reader, bundles: bundles, locators: loc, in: nexttrust.CandidateFixtureInput{Genesis: rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Commits: loc[5:commitEnd], Cut: cut, Device: device.id, Identity: pair.Identity}, expected: expected, digest: resultDigest, pending: pendingRef.Statement}
 }
 
 func TestActualAuthenticatedCandidateFixtureReplay(t *testing.T) {

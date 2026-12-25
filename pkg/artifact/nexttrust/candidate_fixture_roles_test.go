@@ -268,7 +268,7 @@ func buildMultiFixture(t *testing.T, opt multiFixtureOptions) candidateBuilt {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return candidateBuilt{reader: store, in: nexttrust.CandidateFixtureInput{Genesis: rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Commits: loc[5:], Device: readerDevice.id, Identity: members[1].pair.Identity, PathMode: fixturePathMode(opt)}}
+	return candidateBuilt{reader: store, bundles: bundles, locators: loc, in: nexttrust.CandidateFixtureInput{Genesis: rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Commits: loc[5:], Device: readerDevice.id, Identity: members[1].pair.Identity, PathMode: fixturePathMode(opt)}}
 }
 
 func TestCandidateDistinctReaderWriterAuthorityBoundedPageLookup(t *testing.T) {
