@@ -37,6 +37,7 @@ type RootProof struct {
 	number       uint64
 	threshold    uint64
 	signers      signerSet
+	grants       []nextwire.RecordRef
 	previous     *RootProof
 	recoveryOnly bool
 	reviewOnPath bool
@@ -171,7 +172,7 @@ func CheckGenesis(expected nextwire.RecordRef, wire []byte, limit int) (*RootPro
 	}
 	var workspace nextwire.WorkspaceID
 	copy(workspace[:], expected.Statement[:len(workspace)])
-	return &RootProof{ref: expected, workspace: workspace, threshold: root.Threshold, signers: signers,
+	return &RootProof{ref: expected, workspace: workspace, threshold: root.Threshold, signers: signers, grants: root.Grants,
 		recoveryOnly: !count.nextDevice, reviewOnPath: !count.nextDevice}, nil
 }
 
@@ -212,7 +213,7 @@ func CheckRootUpdate(previous *RootProof, expected nextwire.RecordRef, wire []by
 		return nil, ErrThreshold
 	}
 	return &RootProof{ref: expected, workspace: previous.workspace, number: root.Number, threshold: root.Threshold,
-		signers: signers, previous: previous, recoveryOnly: !count.oldDevice,
+		signers: signers, grants: root.Grants, previous: previous, recoveryOnly: !count.oldDevice,
 		reviewOnPath: previous.reviewOnPath || !count.oldDevice}, nil
 }
 

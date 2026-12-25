@@ -60,9 +60,8 @@ position compares by statement identity.
 RootProof, GrantProof and AnchorProof have private state. Zero values
 are rejected by proof consumers. They do not grant authority to use a
 Root/Grant/Anchor in the product. Additional verified state is still needed
-for Root carry and recovery-progress transitions, observed fork halts,
-active Grant selection (including ended Grant rules and intervening owner
-review), cross-term Anchor handover/rollback and emergency roster commitment,
+for recovery-progress transitions, observed fork halts, newest network
+Grant and owner-review state, cross-term Anchor handover/rollback and emergency roster commitment,
 role/revocation and key-tree/roster authentication, and all authenticated
 Snapshot/Coverage/material checks. Only after these are checked can an app
 advance its durable pin transactionally. This slice has no such operation.
@@ -74,3 +73,23 @@ and 561 ordered pin/current sequence pairs in a signed 33-Anchor chain.
 Malformed lists, unsupported identity transitions, recovery-only paths,
 same-statement alternative object representations, exact-reference errors
 and distinct same-position forks are tested.
+
+## Carry and observed activation
+
+`CheckCarry` consumes every exact reference in a Root's carry list, with
+one Grant per scope, and extends a complete checked carry ancestry. An
+older Grant can be carried only continuously; omission ends that carry.
+A newly signed Grant from the immediate predecessor Root may replace a
+known carry only via its higher verified Grant succession. The Root
+statement index is constructed at Root changes. This is a conservative
+structural continuity check, not a proof of unseen network observations.
+
+`CheckActivation` classifies candidate eligibility against that ancestry
+and supplied observed Grant proofs for its scope. It distinguishes an
+observed same-term fork, a superseding eligible term, historical-only
+validity, and unresolved Recovery-only review along the whole Grant
+succession. It neither records a fork halt nor clears review; an older
+term's observed fork must not be interpreted as a halt of a newer term.
+No caller can use it to claim all versions have been discovered or that
+roster, revocation, or key-access evidence has been verified. These checks
+are for Root/Grant transitions, not everyday Anchor or material reads.
