@@ -177,8 +177,9 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 }
 
 type issuanceAuditReader struct {
-	base, pending *CandidateFixtureReader
-	seen          map[CandidateFixtureLocator]map[nextwire.ObjectID]bool
+	base    candidateObjectReader
+	pending *CandidateFixtureReader
+	seen    map[CandidateFixtureLocator]map[nextwire.ObjectID]bool
 }
 
 func (r *issuanceAuditReader) candidateOperation() (candidateObjectReader, error) { return r, nil }
@@ -200,6 +201,22 @@ func (r *issuanceAuditReader) Get(ctx context.Context, loc *CandidateFixtureLoca
 // references otherwise verify. This prevents extra unchecked disk bytes
 // being exposed as publication material. No network write is performed.
 func VerifyRecoveredCandidateIssuance(ctx context.Context, base *CandidateFixtureReader, input *CandidateFirstCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
+	if base == nil {
+		return nil, artifact.ErrInvalid
+	}
+	return verifyRecoveredCandidateIssuance(ctx, base, input, pending, prior, budget)
+}
+
+// VerifyRecoveredCandidateIssuanceOCI reads the exact prior objects from
+// actual OCI fixture storage before any new publication. A caller cannot
+// replace that boundary with a trusted routing or plaintext assertion.
+func VerifyRecoveredCandidateIssuanceOCI(ctx context.Context, base *CandidateFixtureOCIReader, input *CandidateFirstCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
+	if base == nil {
+		return nil, artifact.ErrInvalid
+	}
+	return verifyRecoveredCandidateIssuance(ctx, base, input, pending, prior, budget)
+}
+func verifyRecoveredCandidateIssuance(ctx context.Context, base candidateFixtureSource, input *CandidateFirstCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
 	if base == nil || input == nil || pending == nil || pending.reader == nil || !prior.valid() || prior.proof != candidatePinGenesis ||
 		pending.body.Prior != prior.value {
 		return nil, artifact.ErrInvalid
@@ -212,7 +229,11 @@ func VerifyRecoveredCandidateIssuance(ctx context.Context, base *CandidateFixtur
 	if p != prior.value {
 		return nil, ErrCandidatePinIdentity
 	}
-	r := &issuanceAuditReader{base: base, pending: pending.reader, seen: make(map[CandidateFixtureLocator]map[nextwire.ObjectID]bool)}
+	source, err := base.candidateOperation()
+	if err != nil {
+		return nil, err
+	}
+	r := &issuanceAuditReader{base: source, pending: pending.reader, seen: make(map[CandidateFixtureLocator]map[nextwire.ObjectID]bool)}
 	got, err := CheckCandidateFirstCut(ctx, r, input, &pending.cut, budget)
 	if err != nil {
 		return nil, err

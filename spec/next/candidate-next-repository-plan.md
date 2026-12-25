@@ -349,3 +349,36 @@ power-loss durability, remote head visibility/distributed consensus,
 cross-process private key persistence, or native Windows/macOS execution.
 No current application path, production authoring, durable newest-head
 contract, or remote retirement path is activated.
+
+### Isolated local first-Cut begin/resume service
+
+`nextissuancelocal.Service` joins the isolated candidate pin/outbox with
+the loopback-only OCI adapter, still outside the current app. It accepts
+only the six explicit prior fixture bindings, an existing dedicated
+local state directory, and bounded operation settings. Begin requires an
+already independently checked prepared plan; stage persists it before
+any new writes. Resume needs the exact pending local bytes and actual
+reader identity in memory, **not** the former signer or original plan.
+It obtains a fresh genesis receipt from the actual local OCI source
+and verifies predecessor, creation and each pending object against
+that exact backend context; not a trusted caller-provided object map.
+The complete prospective binding set is checked before writes.
+
+The service publishes Snapshot (including material), Coverage, then
+the signed permanent Anchor in one bounded publication operation.
+A newly constructed read-only transport independently verifies all
+exact roots/selected material/history before the local pin may advance
+and the pending file may disappear. An already-pinned exact retry
+verifies again without publishing. Missing or corrupt prior bytes prevent
+all new writes; failures during or after any immutable manifest PUT or
+fresh readback preserve the local pending plan and old pin. Actual
+loopback HTTP tests inject rejection before each of the three manifest
+PUTs, acceptance with a failed response after each, and fresh readback
+failure, then reopen the service and retry without re-signing. A local
+pending-directory-entry resurrection after successful cleanup is also
+tested as an explicit simulation, not a real power-loss guarantee.
+
+This service is a candidate first-Cut slice only; it does not guarantee
+remote atomic multi-root visibility, current head discovery, generalized
+authoring, native platform crash durability, GHCR parity, or production
+compatibility. There is no existing GUI/CLI invocation.
