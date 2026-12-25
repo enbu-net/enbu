@@ -86,8 +86,30 @@ func replayCompareVersion(a, b nextwire.VersionID) int {
 	return bytes.Compare(a.Commit[:], b.Commit[:])
 }
 
+// replayRecord is private mathematical input, not an authorization type.
+// Separate supplied-observation and candidate-fixture authenticated
+// constructors build it only inside their own boundaries; a supplied
+// proof cannot be cast into a candidate-authenticated evidence type.
+type replayRecord struct {
+	anchor          *AnchorProof
+	ref             nextwire.RecordRef
+	author          nextwire.DeviceID
+	changes         *nextwire.ChangesPayload
+	plaintextDigest [48]byte
+}
+
+func (c *replayRecord) valid() bool { return c != nil && c.anchor.valid() && c.changes != nil }
+
+type replayCoreResult struct {
+	anchor                   *AnchorProof
+	live                     []nextwire.SnapshotCandidate
+	applied                  []nextwire.StatementID
+	observations             []ReplayCommitObservation
+	transitionEvidenceNeeded bool
+}
+
 type replayNode struct {
-	commit  *SuppliedCommitEvidence
+	commit  *replayRecord
 	missing int
 	state   ReplayObservation
 }
@@ -118,18 +140,47 @@ func ReplaySuppliedEpoch(base *SuppliedSnapshotEvidence, commits []*SuppliedComm
 	if !base.valid() {
 		return nil, artifact.ErrInvalid
 	}
-	if len(commits) > budget.MaxCommits || len(base.candidates) > budget.MaxVersions || budget.MaxDependencies < 0 {
+	if len(commits) > budget.MaxCommits {
 		return nil, nextwire.ErrPayloadBudget
 	}
-	nodes, err := replayNodes(base.anchor, commits)
+	records := make([]*replayRecord, len(commits))
+	byStatement := make(map[nextwire.StatementID]*SuppliedCommitEvidence, len(commits))
+	for i, c := range commits {
+		if !c.valid() {
+			return nil, artifact.ErrInvalid
+		}
+		records[i] = &replayRecord{anchor: c.anchor, ref: c.ref, author: c.author, changes: c.changes, plaintextDigest: c.plaintextDigest}
+		if byStatement[c.ref.Statement] == nil {
+			byStatement[c.ref.Statement] = c
+		}
+	}
+	core, err := replayEpochCore(base.anchor, base.candidates, records, budget)
 	if err != nil {
 		return nil, err
 	}
-	w := &replayWork{anchor: base.anchor, nodes: nodes, known: make(map[nextwire.VersionID]bool, len(base.candidates)),
-		live: make(map[nextwire.VersionID]*nextwire.SnapshotCandidate, len(base.candidates)), artifacts: make(map[nextwire.ArtifactID]bool),
-		waitVersion: make(map[nextwire.VersionID][]int), waitArtifact: make(map[nextwire.ArtifactID][]int), remainingVersions: budget.MaxVersions - len(base.candidates), remainingDeps: budget.MaxDependencies}
-	for i := range base.candidates {
-		v := &base.candidates[i]
+	out := &SuppliedReplayResult{anchor: core.anchor, live: core.live, applied: core.applied, observations: core.observations, transitionEvidenceNeeded: core.transitionEvidenceNeeded}
+	for _, id := range core.applied {
+		out.appliedCommits = append(out.appliedCommits, byStatement[id])
+	}
+	return out, nil
+}
+
+func replayEpochCore(anchor *AnchorProof, candidates []nextwire.SnapshotCandidate, commits []*replayRecord, budget ReplayBudget) (*replayCoreResult, error) {
+	if !anchor.valid() || candidates == nil {
+		return nil, artifact.ErrInvalid
+	}
+	if len(commits) > budget.MaxCommits || len(candidates) > budget.MaxVersions || budget.MaxDependencies < 0 {
+		return nil, nextwire.ErrPayloadBudget
+	}
+	nodes, err := replayNodes(anchor, commits)
+	if err != nil {
+		return nil, err
+	}
+	w := &replayWork{anchor: anchor, nodes: nodes, known: make(map[nextwire.VersionID]bool, len(candidates)),
+		live: make(map[nextwire.VersionID]*nextwire.SnapshotCandidate, len(candidates)), artifacts: make(map[nextwire.ArtifactID]bool),
+		waitVersion: make(map[nextwire.VersionID][]int), waitArtifact: make(map[nextwire.ArtifactID][]int), remainingVersions: budget.MaxVersions - len(candidates), remainingDeps: budget.MaxDependencies}
+	for i := range candidates {
+		v := &candidates[i]
 		w.known[v.Version] = true
 		w.live[v.Version] = v
 		w.artifacts[v.Version.Artifact] = true
@@ -152,8 +203,8 @@ func ReplaySuppliedEpoch(base *SuppliedSnapshotEvidence, commits []*SuppliedComm
 	return w.result(), nil
 }
 
-func replayNodes(anchor *AnchorProof, commits []*SuppliedCommitEvidence) ([]replayNode, error) {
-	unique := make(map[nextwire.StatementID]*SuppliedCommitEvidence, len(commits))
+func replayNodes(anchor *AnchorProof, commits []*replayRecord) ([]replayNode, error) {
+	unique := make(map[nextwire.StatementID]*replayRecord, len(commits))
 	for _, c := range commits {
 		if !c.valid() {
 			return nil, artifact.ErrInvalid
@@ -245,67 +296,4 @@ func (w *replayWork) awaken(waiting []int) {
 			w.ready = append(w.ready, i)
 		}
 	}
-}
-
-func (w *replayWork) apply(i int) error {
-	n := &w.nodes[i]
-	ch := n.commit.changes
-	if n.missing != 0 || n.state != ReplayPendingDependencies {
-		return artifact.ErrInvalid
-	}
-	// Check every output first. A malformed collision cannot leave a
-	// partly applied multi-artifact Commit even in this local worklist.
-	for _, e := range ch.Edits {
-		v := nextwire.VersionID{Commit: n.commit.ref.Statement, Artifact: e.Artifact}
-		if _, exists := w.known[v]; exists {
-			return ErrReplayVersionCollision
-		}
-	}
-	if ch.Origin != nil {
-		w.transitionEvidenceNeeded = true
-	}
-	for _, e := range ch.Edits {
-		for _, old := range e.Observed {
-			delete(w.live, old)
-		}
-		v := nextwire.VersionID{Commit: n.commit.ref.Statement, Artifact: e.Artifact}
-		// Human-display author certification and retained merge-base
-		// projection are cut transitions separate from the set model.
-		// Keep the checked signer and do not infer a Previous value.
-		candidate := nextwire.SnapshotCandidate{Version: v, Value: e.Value, Author: n.commit.author}
-		w.known[v] = true
-		w.live[v] = &candidate
-		if e.Base != nil || e.Value == nil {
-			w.transitionEvidenceNeeded = true
-		}
-	}
-	n.state = ReplayAppliedSupplied
-	// Publish *all* outputs to the pure worklist before waking dependencies.
-	for _, e := range ch.Edits {
-		v := nextwire.VersionID{Commit: n.commit.ref.Statement, Artifact: e.Artifact}
-		w.awaken(w.waitVersion[v])
-		delete(w.waitVersion, v)
-		if !w.artifacts[e.Artifact] {
-			w.artifacts[e.Artifact] = true
-			w.awaken(w.waitArtifact[e.Artifact])
-			delete(w.waitArtifact, e.Artifact)
-		}
-	}
-	return nil
-}
-
-func (w *replayWork) result() *SuppliedReplayResult {
-	r := &SuppliedReplayResult{anchor: w.anchor, live: make([]nextwire.SnapshotCandidate, 0, len(w.live)), applied: []nextwire.StatementID{}, observations: make([]ReplayCommitObservation, 0, len(w.nodes)), transitionEvidenceNeeded: w.transitionEvidenceNeeded}
-	for _, v := range w.live {
-		r.live = append(r.live, *v)
-	}
-	sort.Slice(r.live, func(i, j int) bool { return replayCompareVersion(r.live[i].Version, r.live[j].Version) < 0 })
-	for _, n := range w.nodes {
-		r.observations = append(r.observations, ReplayCommitObservation{Statement: n.commit.ref.Statement, State: n.state})
-		if n.state == ReplayAppliedSupplied {
-			r.applied = append(r.applied, n.commit.ref.Statement)
-			r.appliedCommits = append(r.appliedCommits, n.commit)
-		}
-	}
-	return r
 }

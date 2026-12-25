@@ -1,0 +1,202 @@
+package nexttrust
+
+import (
+	"context"
+	"crypto/sha512"
+
+	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
+	"github.com/enbu-net/enbu/pkg/secretmem"
+)
+
+// CandidateFixtureReplayResult is only the result of the specified
+// isolated candidate-format fixture. No operation persists a pin,
+// mutates storage, imports an old edit or activates the product. Only
+// inline materials are supported (chunk objects remain unverified).
+type CandidateFixtureReplayResult struct {
+	Live             []nextwire.VersionID
+	Applied          []nextwire.StatementID
+	Pending          []ReplayCommitObservation
+	Tombstones       []nextwire.VersionID
+	ViewDigest       nextwire.SnapshotDigest
+	CheckedSuccessor *nextwire.RecordRef
+}
+
+type candidateAuthenticatedSnapshot struct {
+	scope      *candidateAuthenticatedScope
+	candidates []nextwire.SnapshotCandidate
+}
+type candidateAuthenticatedCommit struct {
+	scope  *candidateAuthenticatedScope
+	record replayRecord
+}
+
+// RunCandidateFixtureReplay is the first actual authenticated fixture
+// vertical slice: validate initial signed trust; obtain a key from actual
+// card/seat/leaf/personal age unwrap/HPKE root secret; open the actual
+// candidate-format roster and signed emergency membership; authenticate
+// current Snapshot and Commit Changes via exact fixture root locators;
+// and run the shared private pure whole-Commit worklist. It supports only
+// the stated one-device initial control context, not general product
+// Root transition, path-index, revocation, storage or durable pin logic.
+func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
+	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) {
+		if reader == nil || in == nil {
+			return nil, artifact.ErrInvalid
+		}
+		if len(in.Commits) > b.Replay.MaxCommits {
+			return nil, nextwire.ErrPayloadBudget
+		}
+		trust, err := checkCandidateInitialTrust(ctx, reader, in, b)
+		if err != nil {
+			return nil, err
+		}
+		scope, err := candidateOpenScope(ctx, reader, trust, in.Identity, b)
+		if err != nil {
+			return nil, err
+		}
+		defer scope.close()
+		base, err := candidateSnapshot(ctx, reader, scope, trust.anchor, &in.Snapshot, b)
+		if err != nil {
+			return nil, err
+		}
+		records, err := candidateCommitRecords(ctx, reader, base.scope, in.Commits, b)
+		if err != nil {
+			return nil, err
+		}
+
+		core, err := replayEpochCore(base.scope.trust.anchor, base.candidates, records, b.Replay)
+		if err != nil {
+			return nil, err
+		}
+		digest, err := nextwire.SuppliedSnapshotDigest(core.live, trust.anchor.body.Scope, scope.key, b.Payload)
+		if err != nil {
+			return nil, err
+		}
+		out := candidateReplayResult(core, digest)
+		if in.Cut != nil {
+			cut, err := candidateCheckCut(ctx, reader, scope, core, in.Cut, b)
+			if err != nil {
+				return nil, err
+			}
+			out.CheckedSuccessor = &cut.ref
+		}
+		return out, nil
+	})
+}
+
+func candidateSnapshot(ctx context.Context, reader *CandidateFixtureReader, s *candidateAuthenticatedScope, a *AnchorProof, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedSnapshot, error) {
+	if err := candidateOwner(loc, a.ref, CandidateFixtureSnapshotRoot); err != nil {
+		return nil, err
+	}
+	pack, err := candidateFetchPack(ctx, reader, loc, a, a.body.Snapshot, nextwire.Snapshot, b.MaxPackBytes)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := candidateOpenPack(pack, s.key, b.Payload.MaxBytes)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(plain)
+	candidates, err := nextwire.DecodeSnapshot(plain, b.Payload)
+	if err != nil {
+		return nil, err
+	}
+	for i := range candidates {
+		c := &candidates[i]
+		if c.Value != nil && c.Value.Material.Blob != nil || c.Previous != nil && c.Previous.Value.Material.Blob != nil {
+			return nil, ErrHandoverUnsupported
+		}
+	}
+	digest, err := nextwire.SuppliedSnapshotDigest(candidates, a.body.Scope, s.key, b.Payload)
+	if err != nil {
+		return nil, err
+	}
+	if digest != a.body.SnapshotDigest {
+		return nil, ErrSnapshotAuditMismatch
+	}
+	return &candidateAuthenticatedSnapshot{scope: s, candidates: candidates}, nil
+}
+
+func candidateCommit(ctx context.Context, reader *CandidateFixtureReader, s *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateAuthenticatedCommit, error) {
+	a := s.trust.anchor
+	wire, err := candidateRecord(ctx, reader, loc, CandidateFixtureCommitRoot, b.MaxRecordBytes)
+	if err != nil {
+		return nil, err
+	}
+	commit, err := nextwire.DecodeCommit(wire, b.MaxRecordBytes)
+	if err != nil {
+		return nil, err
+	}
+	if commit.Ref != loc.Owner || commit.Commit.Anchor != a.ref {
+		return nil, ErrReference
+	}
+	if commit.Commit.Workspace != a.body.Workspace || commit.Commit.Scope != a.body.Scope {
+		return nil, ErrLink
+	}
+	// The only device supported by this fixture is the exact authority
+	// card authenticated through the initial trust/roster/seat/leaf path.
+	if commit.Commit.Author != s.trust.device || !s.writer(commit.Commit.Author) {
+		return nil, artifact.ErrAuthority
+	}
+	if err = nextwire.VerifyStatementSignature(nextwire.CommitStatement, commit.Body, commit.Signature, s.trust.card, b.MaxRecordBytes); err != nil {
+		return nil, err
+	}
+	pack, err := candidateFetchPack(ctx, reader, loc, a, commit.Commit.Changes, nextwire.Changes, b.MaxPackBytes)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := candidateOpenPack(pack, s.key, b.Payload.MaxBytes)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(plain)
+	ch, err := nextwire.DecodeChangesPayload(plain, b.Payload)
+	if err != nil {
+		return nil, err
+	}
+	if ch.ObservedAnchor != a.ref {
+		return nil, ErrReference
+	}
+	for _, edit := range ch.Edits {
+		if edit.Value != nil && edit.Value.Material.Blob != nil {
+			return nil, ErrHandoverUnsupported
+		}
+	}
+	if ch.Origin != nil {
+		return nil, ErrHandoverUnsupported
+	} // this narrow initial fixture only direct writes
+	return &candidateAuthenticatedCommit{scope: s, record: replayRecord{anchor: a, ref: commit.Ref, author: commit.Commit.Author, changes: ch, plaintextDigest: sha512.Sum384(plain)}}, nil
+}
+
+func candidateCommitRecords(ctx context.Context, reader *CandidateFixtureReader, scope *candidateAuthenticatedScope, locs []CandidateFixtureLocator, b CandidateFixtureBudget) ([]*replayRecord, error) {
+	records := make([]*replayRecord, 0, len(locs))
+	for i := range locs {
+		c, err := candidateCommit(ctx, reader, scope, &locs[i], b)
+		if err != nil {
+			return nil, err
+		}
+		if c.scope != scope {
+			return nil, ErrReference
+		}
+		records = append(records, &c.record)
+	}
+	return records, nil
+}
+
+func candidateReplayResult(core *replayCoreResult, digest nextwire.SnapshotDigest) *CandidateFixtureReplayResult {
+	out := &CandidateFixtureReplayResult{Live: make([]nextwire.VersionID, 0, len(core.live)), Applied: core.applied, Pending: []ReplayCommitObservation{}, Tombstones: []nextwire.VersionID{}, ViewDigest: digest}
+	for i := range core.live {
+		v := &core.live[i]
+		out.Live = append(out.Live, v.Version)
+		if v.Value == nil {
+			out.Tombstones = append(out.Tombstones, v.Version)
+		}
+	}
+	for _, o := range core.observations {
+		if o.State != ReplayAppliedSupplied {
+			out.Pending = append(out.Pending, o)
+		}
+	}
+	return out
+}
