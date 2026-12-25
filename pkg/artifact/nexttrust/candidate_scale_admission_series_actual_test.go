@@ -97,6 +97,7 @@ func TestCandidateActualSixtyAuthoredScaleAdmissions(t *testing.T) {
 	}
 	c := r.publicationCounts()
 	t.Logf("actual authored 5→65 members: initial reads%d/manifests%d; author[%d,%d] authority verify[%d,%d] recipient[%d,%d] logical reads; total publish HEAD%d POST%d blobPUT%d manifestPUT%d; total GET manifests%d blobs%d; test-only explicit owner route entries%d; first=%+v last=%+v first publish=%+v last publish=%+v", out.InitialReads, out.InitialManifests, minA, maxA, minV, maxV, minR, maxR, c.heads, c.posts, c.blobPuts, c.manifestPuts, m, bg, state.routeCount, out.Steps[0], out.Steps[59], state.published[0], state.published[59])
+	checkExactScaleReplay(t, base, state, r, in, steps, b)
 }
 
 type scaleSeriesPublication struct {
@@ -109,6 +110,8 @@ type scaleSeriesPublication struct {
 	owners     map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator
 	routeCount int
 	published  []nextfixtureoci.LocalFixtureRootReceipt
+	cuts       []nexttrust.CandidateFixtureCut
+	finalDelta *nexttrust.CandidateDeltaFixtureReader
 }
 
 func (s *scaleSeriesPublication) publish(p *nexttrust.CandidateScaleAdmissionPlanForTest) (*nexttrust.CandidateDeltaFixtureReader, error) {
@@ -133,5 +136,28 @@ func (s *scaleSeriesPublication) publish(p *nexttrust.CandidateScaleAdmissionPla
 	if err != nil {
 		return nil, err
 	}
-	return nexttrust.NewCandidateDeltaFixtureReader(base, s.routes, s.routeCount)
+	s.finalDelta, err = nexttrust.NewCandidateDeltaFixtureReader(base, s.routes, s.routeCount)
+	if err == nil {
+		s.cuts = append(s.cuts, p.Cut)
+	}
+	return s.finalDelta, err
+}
+
+func checkExactScaleReplay(t *testing.T, base *nexttrust.CandidateFixtureOCIReader, state *scaleSeriesPublication, r *fixturePublishingRegistry, in *nexttrust.CandidateScaleAdmissionForTestInput, steps []nexttrust.CandidateScaleStepForTest, b nexttrust.CandidateFixtureBudget) {
+	t.Helper()
+	m0, b0, o0 := r.counts()
+	cold, err := nexttrust.CandidateReplayActualScaleForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, false, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m1, b1, o1 := r.counts()
+	warm, err := nexttrust.CandidateReplayActualScaleForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, true, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m2, b2, o2 := r.counts()
+	if o0 != o1 || o1 != o2 || m1-m0 != cold.InitialManifests+cold.AuthorityManifests || m2-m1 != warm.InitialManifests+warm.AuthorityManifests || b1-b0 != cold.InitialReads+cold.AuthorityReads || b2-b1 != warm.InitialReads+warm.AuthorityReads || b1-b0 != b2-b1 || cold.Final != warm.Final || cold.Live != warm.Live || cold.History != warm.History || cold.AuthorityManifests <= warm.AuthorityManifests {
+		t.Fatal(cold, warm, m0, m1, m2, b0, b1, b2)
+	}
+	t.Logf("exact 60 authority replay cold manifest GET %d→warm %d; blob GET unchanged %d; per admission manifests first/last %d/%d→%d/%d range %d–%d→%d–%d; retained prior root metadata %d roots/%d descriptors; final identical live%d history%d", m1-m0, m2-m1, b1-b0, cold.FirstManifests, cold.LastManifests, warm.FirstManifests, warm.LastManifests, cold.MinManifests, cold.MaxManifests, warm.MinManifests, warm.MaxManifests, warm.CacheRoots, warm.CacheObjects, warm.Live, warm.History)
 }

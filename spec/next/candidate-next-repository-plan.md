@@ -1079,3 +1079,36 @@ that budget. A bounded authenticated locator and provider ownership/lifetime
 contract still need resolution; no durable full-restart or GHCR write
 claims. Old roots and Join objects were preseeded, not counted as new
 publication writes in these figures.
+
+### Same-tape prior immutable manifest evidence (test-only comparison)
+
+The previous actual 60-admission tape is independently replayed again in
+two modes. Fresh authority verification reads each required manifest
+from localhost. Warm selected verification reuses only descriptor maps
+actually decoded from the exact immutable manifest of an independently
+verified previous Anchor in this same uninterrupted authority replay.
+Both the logical locator and exact SHA256 manifest binding must match,
+the owner must be in the actual verified ancestry, and each selected
+blob is still freshly fetched and checked for exact SHA256, SHA384 and
+length. Root/Grant/Snapshot/Coverage bookkeeping is not smuggled into
+this permanent Anchor metadata cache. The local evidence budget is
+8,192 descriptor entries, not a protocol bound; no keys, plaintext,
+durable receipt, or caller-supplied cache is trusted.
+
+Two actual same-tape comparisons: manifest GET 478→246 and 455→246
+(46–49% fewer); blob GET exactly 2,009 in each mode. Manifest GET per
+admission range 6–9→4–5, with identical final Anchor, live version
+and retained history. Warm cache retains 61 roots / 679 descriptor
+entries at the end. Random fixture DeviceID placement changes prior
+owner reuse slightly across independently generated tapes, never
+within the fresh/warm comparison of one exact tape.
+
+Missing and corrupted selected blobs still fail, as do a changed
+manifest binding or unverified owner. A deliberately separate local
+test deletes the previous manifest while retaining its exact blob:
+the warm selected blob check succeeds, while cold ownership lookup
+fails. Thus cached metadata is explicitly NOT evidence that the
+old manifest still exists, nor suitable for a root-health audit,
+retirement/deletion approval, durable restart acceptance, or an
+assertion of provider retention. This experiment modifies only
+test code; the existing candidate reader and app remain unchanged.
