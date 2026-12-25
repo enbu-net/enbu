@@ -119,3 +119,21 @@ remains unresolved, including an earlier Grant on the supplied path.
 This is not proof that the supplied pages were decrypted/authenticated
 from the Anchor's complete roster index; those checks and actual
 revocation/key access/activation/durable pin rules remain separate.
+
+## Supplied roster layout (unauthenticated plaintext)
+
+`CheckSuppliedRosterLayout` verifies the exact opaque index Pack object
+ID and workspace/scope/content kind named by the signed Anchor; the
+supplied plaintext index's references then match each supplied opaque
+page Pack's exact object ID, workspace/scope and kind. The supplied
+plaintext pages must match the index's count/order/fences and full
+plaintext roster constraints. The result type is
+`UnauthenticatedRosterLayout`, marked explicitly because a separate
+plaintext argument cannot prove authenticated decryption of that Pack.
+A synthetic test supplies different valid-shaped plaintext alongside the
+same opaque Pack and demonstrates that it changes the supplied commitment
+without a proof of authentication. This is layout/reference evidence
+only, not authenticated roster completeness or usable membership. Future
+verification must decrypt the index from the Anchor's actual data key,
+open its page keys with the specified AAD, and decrypt each exact page
+rather than trust supplied plaintext.

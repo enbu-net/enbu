@@ -89,3 +89,16 @@ fences/pack references, decrypt, authorize members or verify key access.
 Independent hand-encoded CBOR/SHA-384 vectors and flattened encoder
 comparisons include 1,000 single-device people (1,000 devices) and 1,000
 three-device people (3,000 devices), plus page and CBOR-header boundaries.
+
+## Index payload and supplied roster fences
+
+`EncodeRosterIndex` / `DecodeRosterIndex` check deterministic plaintext
+`[first, page, key]` entries, strictly ascending first-person IDs, unique
+page object references, and non-empty opaque sealed page-key bytes. The
+4,096-entry cap matches the existing bounded CBOR decoder. No sealed key
+is opened here; exact nonce/tag format and key authentication remain
+separate. `IndexedRosterCommitment` additionally checks the exact page
+count and each first-person fence against supplied canonical plaintext
+pages, retaining global ordering/uniqueness and byte budgets. A correct
+fence and digest cannot establish that these are the index's authentic
+decrypted pages without cryptographic binding.

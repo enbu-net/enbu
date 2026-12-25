@@ -166,6 +166,10 @@ func rosterArrayHeader(count uint64) ([]byte, error) {
 // is streamed over already validated canonical page payloads without a
 // roster-sized re-encoding or concatenation.
 func RosterCommitment(pages [][]byte, maxPageBytes, maxTotalBytes int) (MembershipDigest, error) {
+	return rosterCommitment(nil, pages, maxPageBytes, maxTotalBytes)
+}
+
+func rosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, maxTotalBytes int) (MembershipDigest, error) {
 	if maxTotalBytes < 1 || len(pages) > maxTotalBytes {
 		return MembershipDigest{}, artifact.ErrInvalid
 	}
@@ -175,7 +179,7 @@ func RosterCommitment(pages [][]byte, maxPageBytes, maxTotalBytes int) (Membersh
 	offsets := make([]int, len(pages))
 	for i, page := range pages {
 		persons, err := decodeRosterPage(page, maxPageBytes, &v)
-		if err != nil || len(persons) == 0 {
+		if err != nil || len(persons) == 0 || (i < len(entries) && entries[i].First != persons[0].ID) {
 			return MembershipDigest{}, artifact.ErrInvalid
 		}
 		// Every validated page has 1..64 persons, so its canonical
