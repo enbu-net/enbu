@@ -5,6 +5,7 @@ const (
 	artifactRepoPkg   = artifactPkg + "/repository"
 	artifactCausalPkg = artifactPkg + "/internal/causal"
 	nextWirePkg       = artifactPkg + "/nextwire"
+	nextTrustPkg      = artifactPkg + "/nexttrust"
 	storagePkg        = "pkg/storage"
 )
 
@@ -26,6 +27,7 @@ var graph = map[string][]string{
 	"pkg/apperr":              {},
 	artifactCausalPkg:         {},
 	nextWirePkg:               {"pkg/age", artifactPkg, "pkg/signing"},
+	nextTrustPkg:              {artifactPkg, nextWirePkg, "pkg/signing"},
 	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},
 	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
@@ -85,6 +87,7 @@ var pure = []string{
 	artifactRepoPkg,
 	artifactCausalPkg,
 	nextWirePkg,
+	nextTrustPkg,
 	"pkg/age",
 	"pkg/apperr",
 	"pkg/dotenv",
