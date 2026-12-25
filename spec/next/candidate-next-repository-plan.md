@@ -455,3 +455,57 @@ genesis-only pin, and seq1 cannot roll back seq2. Authoring, publication
 of the update Commit itself, term change, generalized arbitrary
 sequence, old-root retirement and existing CLI/GUI activation are
 still outside this narrow candidate shell.
+
+### Generic bounded retained same-term sequence and typed history
+
+The isolated author/checker now handles an explicit 1–64 nonempty Cuts
+with unchanged key/roster and retained exact genesis horizon: one initial
+creation followed by direct compare-version updates to the same sole
+artifact. The newest and prior Skip refs are derived from exact retained
+Anchor identities, not caller assertions. This local fixture limit
+(also 8 MiB total ciphertext history budget) avoids implicitly assuming
+pruning/truncation, unsupported multi-artifact/merge semantics, or
+unbounded resource allocation. It is **not** a product lifetime or
+membership cap; the actual protocol's retained-history rules require
+separate verification. No earlier roots are retired or deleted.
+
+A full retained-chain verification independently checks each exact
+signed Commit, whole-Commit Snapshot projection, delta Coverage and
+one chronological display page in the same operation. A page is
+decrypted and audited once at its introducing Cut. The current signed
+index must append exactly one opaque page ID, and the current Snapshot
+must independently own each referenced old ciphertext page. Earlier
+intermediate copies are not refetched or claimed available. Typed
+history observations include accepted term/cut sequence, previous
+Anchor, Commit, author, artifact ID and a numeric operation. They are
+display observations, not independent data acceptance, reliable
+timestamps or prune authorization. An explicitly bounded sorted set of
+selected old/new Cut positions can have full material verified from
+its own root; unselected historical material is not claimed available.
+
+The public author independently opens the current exact retained
+sequence, verifies latest selected material and current history
+ownership, checks expected version and signer, then uses shared
+signed/encrypted update, projection, material and history helpers.
+A new Snapshot copies all prior history ciphertexts unchanged and
+appends the actual new page. The bounded test author exercised real
+third and fourth Cuts without more sequence-specific implementations.
+A separate test-only incremental author fixture builds 60 actual
+signed/encrypted inline Cuts (not 60 members/admissions). Fresh
+verification of those exact local HTTP roots used:
+
+| Retained Cuts | Manifest GET | Blob GET | Response bytes |
+| ---: | ---: | ---: | ---: |
+| 1 | 9 | 22 | 55,343 |
+| 8 | 37 | 78 | 189,051 |
+| 32 | 133 | 270 | 779,937 |
+| 60 | 245 | 494 | 1,722,627 |
+
+Request count is linear for this full audit (4n+5 and 8n+14);
+response bytes grow as per-cut signed encrypted history indices and
+manifest descriptor sets grow. This is not routine incremental pin
+or selected data read performance, not timing evidence, not the
+60-admission request cap, and not a GHCR/provider retention claim.
+The bounded proof currently revalidates explicit retained ancestry;
+a future exact opaque prior receipt can enable incremental verification
+without claiming a freshly loaded untrusted local pin is that proof.
