@@ -17,10 +17,11 @@ import (
 )
 
 type routedStoreTestReceipts struct {
-	genesis, next   *nexttrust.CandidatePinReceipt
-	before, after   *nexttrust.CandidateRoutedAuthorityCheckpoint
-	card, wrongCard []byte
-	incompatible    [][]byte
+	pending, alternate, unsupported *nexttrust.VerifiedCandidateIssuance
+	genesis, next                   *nexttrust.CandidatePinReceipt
+	before, after                   *nexttrust.CandidateRoutedAuthorityCheckpoint
+	card, wrongCard                 []byte
+	incompatible                    [][]byte
 }
 
 func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
@@ -64,6 +65,25 @@ func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
 	}
 	for _, raw := range plan.Bundles[0].Objects {
 		delete(retained, nextwire.ObjectID(sha512.Sum384(raw)))
+	}
+	pending, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, plan, retained, f.budget, 8<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := nextrepo.PrepareCandidateScaleAdmission(ctx, delta, in, authority, req, f.signer, nexttrust.CandidateFirstCutBudget{Fixture: f.budget, MaxMaterialBytes: 1024, MaxChunks: 1, MaxPlanBytes: 4 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRetained := map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator{}
+	for _, raw := range f.bundles[2].Objects {
+		otherRetained[nextwire.ObjectID(sha512.Sum384(raw))] = in.Anchor
+	}
+	for _, raw := range other.Bundles[0].Objects {
+		delete(otherRetained, nextwire.ObjectID(sha512.Sum384(raw)))
+	}
+	alt, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, other, otherRetained, f.budget, 8<<20)
+	if err != nil {
+		t.Fatal(err)
 	}
 	routes = append(routes, nexttrust.CandidateDeltaControlBinding{Full: plan.Cut.Anchor, Owned: plan.Cut.Anchor, Retained: retained})
 	all := append(append([]nexttrust.CandidateFixtureBundle(nil), old...), plan.Bundles...)
@@ -112,7 +132,7 @@ func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return routedStoreTestReceipts{genesis: f.genesis, next: next, before: before, after: after, card: card, wrongCard: wrongCard, incompatible: [][]byte{ownWire, v1Wire}}
+	return routedStoreTestReceipts{genesis: f.genesis, next: next, before: before, after: after, card: card, wrongCard: wrongCard, incompatible: [][]byte{ownWire, v1Wire}, pending: pending, alternate: alt, unsupported: f.verified(t, f.authored(t))}
 }
 func openRoutedTestStore(t *testing.T, dir string) *EncryptedAuthorityCheckpointStore {
 	t.Helper()

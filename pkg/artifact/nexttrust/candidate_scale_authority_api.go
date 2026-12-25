@@ -157,17 +157,28 @@ func VerifyCandidatePublishedScaleDeviceAdmission(ctx context.Context, base *Can
 	return verifyCandidatePublishedScaleAdmission(ctx, base, initial, prior, input.intent(), cut, b)
 }
 func verifyCandidatePublishedScaleAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, cut *CandidateFixtureCut, b CandidateFixtureBudget) (*CandidatePinReceipt, *CandidateScaleAuthorityReceipt, error) {
-	if base == nil || initial == nil || !prior.valid() || input == nil || cut == nil || len(input.commits) > 1 {
-		return nil, nil, artifact.ErrInvalid
-	}
-	if err := candidateValidateScaleRoutes(base, prior.proof, &cut.Anchor); err != nil {
+	checked, err := verifyCandidatePublishedScaleAdmissionChecked(ctx, base, initial, prior, input, cut, b, false)
+	if err != nil {
 		return nil, nil, err
 	}
-	type result struct {
-		pin       *CandidatePinReceipt
-		authority *CandidateScaleAuthorityReceipt
+	return checked.pin, checked.authority, nil
+}
+
+type candidateScalePublishedResult struct {
+	pin       *CandidatePinReceipt
+	authority *CandidateScaleAuthorityReceipt
+	session   *candidateOCIReadSession
+	cardWire  []byte
+}
+
+func verifyCandidatePublishedScaleAdmissionChecked(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, cut *CandidateFixtureCut, b CandidateFixtureBudget, capture bool) (*candidateScalePublishedResult, error) {
+	if base == nil || initial == nil || !prior.valid() || input == nil || cut == nil || len(input.commits) > 1 {
+		return nil, artifact.ErrInvalid
 	}
-	checked, err := secretmem.Run(func() (*result, error) {
+	if err := candidateValidateScaleRoutes(base, prior.proof, &cut.Anchor); err != nil {
+		return nil, err
+	}
+	return secretmem.Run(func() (*candidateScalePublishedResult, error) {
 		verified := maps.Clone(prior.proof.verified)
 		r, err := base.candidateSeriesOperation(verified)
 		if err != nil {
@@ -191,25 +202,31 @@ func verifyCandidatePublishedScaleAdmission(ctx context.Context, base *Candidate
 		if err = audit.complete(); err != nil {
 			return nil, err
 		}
-		verified[next.scope.trust.anchor.ref] = next.scope.trust.anchor
-		proof, err := candidateMakeScaleAuthorityReceipt(next, verified, cut)
-		if err != nil {
-			return nil, err
-		}
-		selection, err := candidateDeviceSelectionDigest(input, &prior.proof.value)
-		if err != nil {
-			return nil, err
-		}
-		pin := &CandidatePinReceipt{selection: selection, proof: candidatePinSuccessor, value: proof.value, prior: prior.proof.value, cut: *cut, scale: proof}
-		if !pin.valid() {
-			return nil, artifact.ErrInvalid
-		}
-		return &result{pin: pin, authority: &CandidateScaleAuthorityReceipt{proof: proof}}, nil
+		return candidateMakePublishedScaleResult(next, verified, cut, prior, input, delta, base, capture)
 	})
+}
+func candidateMakePublishedScaleResult(next *candidateMembershipContext, verified map[nextwire.RecordRef]*AnchorProof, cut *CandidateFixtureCut, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, delta *candidateDeltaSession, base *CandidateDeltaFixtureReader, capture bool) (*candidateScalePublishedResult, error) {
+	verified[next.scope.trust.anchor.ref] = next.scope.trust.anchor
+	proof, err := candidateMakeScaleAuthorityReceipt(next, verified, cut)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return checked.pin, checked.authority, nil
+	selection, err := candidateDeviceSelectionDigest(input, &prior.proof.value)
+	if err != nil {
+		return nil, err
+	}
+	pin := &CandidatePinReceipt{selection: selection, proof: candidatePinSuccessor, value: proof.value, prior: prior.proof.value, cut: *cut, scale: proof}
+	if !pin.valid() {
+		return nil, artifact.ErrInvalid
+	}
+	if !capture {
+		return &candidateScalePublishedResult{pin: pin, authority: &CandidateScaleAuthorityReceipt{proof: proof}}, nil
+	}
+	session, ok := delta.reader.(*candidateOCIReadSession)
+	if !ok || session.source != base.source {
+		return nil, artifact.ErrInvalid
+	}
+	return &candidateScalePublishedResult{pin: pin, authority: &CandidateScaleAuthorityReceipt{proof: proof}, session: session, cardWire: slices.Clone(next.scope.trust.cardWire)}, nil
 }
 
 // ScaleAuthority returns only the actual live authority proof attached

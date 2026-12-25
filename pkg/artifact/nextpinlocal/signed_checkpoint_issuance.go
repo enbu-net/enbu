@@ -50,41 +50,7 @@ func (s *SignedCheckpointStore) stageIssuance(ctx context.Context, p *nexttrust.
 	if state.Value != prior {
 		return nil, nexttrust.ErrCandidatePinLink
 	}
-	return s.stageSignedPendingLocked(ctx, lock, pending, raw, beforeReplace)
-}
-func (s *SignedCheckpointStore) stageSignedPendingLocked(ctx context.Context, lock *fsutil.Lock, pending *nexttrust.CandidateIssuance, raw []byte, beforeReplace func() error) (*nexttrust.CandidateIssuance, error) {
-	current, err := s.store.readIssuanceLocked()
-	if err == nil {
-		if !bytes.Equal(raw, current.Wire()) {
-			return nil, nexttrust.ErrCandidateIssuanceConflict
-		}
-		return current, nil
-	}
-	if !errors.Is(err, ErrNoCandidateIssuance) {
-		return nil, err
-	}
-	opts := fsutil.AtomicOptions{BeforeRename: func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if beforeReplace != nil {
-			if err := beforeReplace(); err != nil {
-				return err
-			}
-		}
-		return s.store.checkLock(lock)
-	}}
-	if err = fsutil.WriteFileAtomicRootWith(s.store.root, issuanceName, raw, 0o600, opts); err != nil {
-		return nil, err
-	}
-	readback, err := s.store.readIssuanceLocked()
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(raw, readback.Wire()) || !bytes.Equal(pending.Wire(), readback.Wire()) {
-		return nil, ErrReadbackMismatch
-	}
-	return readback, nil
+	return s.store.stageCheckpointPendingLocked(ctx, lock, pending, raw, beforeReplace)
 }
 
 // CompleteIssuance requires actual independently verified publication
@@ -123,33 +89,10 @@ func (s *SignedCheckpointStore) completeIssuance(ctx context.Context, receipt *n
 	if state.Value != next {
 		return nil, ErrReadbackMismatch
 	}
-	if err = s.removeSignedPendingLocked(ctx, lock, pending); err != nil {
+	if err = s.store.removeCheckpointPendingLocked(ctx, lock, pending); err != nil {
 		return nil, err
 	}
 	return got, nil
-}
-func (s *SignedCheckpointStore) removeSignedPendingLocked(ctx context.Context, lock *fsutil.Lock, pending *nexttrust.CandidateIssuance) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := s.store.checkLock(lock); err != nil {
-		return err
-	}
-	current, err := s.store.readIssuanceLocked()
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(current.Wire(), pending.Wire()) {
-		return nexttrust.ErrCandidateIssuanceConflict
-	}
-	if err = s.store.root.Remove(issuanceName); err != nil {
-		return err
-	}
-	if dir, e := s.store.root.Open("."); e == nil {
-		_ = dir.Sync()
-		_ = dir.Close()
-	}
-	return nil
 }
 func (s *SignedCheckpointStore) completedSignedIssuance(receipt *nexttrust.CandidatePinReceipt, card []byte, expected uint64) (*nexttrust.CandidateSignedLocalCheckpoint, error) {
 	current, err := s.readLocked(card, nil)
@@ -171,4 +114,63 @@ func (s *SignedCheckpointStore) completedSignedIssuance(receipt *nexttrust.Candi
 		return nil, ErrNoCandidateIssuance
 	}
 	return current, nil
+}
+
+func (s *Store) stageCheckpointPendingLocked(ctx context.Context, lock *fsutil.Lock, pending *nexttrust.CandidateIssuance, raw []byte, beforeReplace func() error) (*nexttrust.CandidateIssuance, error) {
+	current, err := s.readIssuanceLocked()
+	if err == nil {
+		if !bytes.Equal(raw, current.Wire()) {
+			return nil, nexttrust.ErrCandidateIssuanceConflict
+		}
+		return current, nil
+	}
+	if !errors.Is(err, ErrNoCandidateIssuance) {
+		return nil, err
+	}
+	opts := fsutil.AtomicOptions{BeforeRename: func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if beforeReplace != nil {
+			if err := beforeReplace(); err != nil {
+				return err
+			}
+		}
+		return s.checkLock(lock)
+	}}
+	if err = fsutil.WriteFileAtomicRootWith(s.root, issuanceName, raw, 0o600, opts); err != nil {
+		return nil, err
+	}
+	readback, err := s.readIssuanceLocked()
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(raw, readback.Wire()) || !bytes.Equal(pending.Wire(), readback.Wire()) {
+		return nil, ErrReadbackMismatch
+	}
+	return readback, nil
+}
+
+func (s *Store) removeCheckpointPendingLocked(ctx context.Context, lock *fsutil.Lock, pending *nexttrust.CandidateIssuance) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.checkLock(lock); err != nil {
+		return err
+	}
+	current, err := s.readIssuanceLocked()
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current.Wire(), pending.Wire()) {
+		return nexttrust.ErrCandidateIssuanceConflict
+	}
+	if err = s.root.Remove(issuanceName); err != nil {
+		return err
+	}
+	if dir, e := s.root.Open("."); e == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
 }

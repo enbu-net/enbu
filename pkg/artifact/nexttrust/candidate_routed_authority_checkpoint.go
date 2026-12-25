@@ -45,6 +45,9 @@ func (c *CandidateRoutedAuthorityCheckpoint) State() (CandidatePinState, error) 
 }
 
 func PrepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *CandidatePinState, receipt *CandidatePinReceipt, authority *CandidateScaleAuthorityReceipt, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, cardWire []byte, signer signing.Signer) (*CandidateRoutedAuthorityCheckpoint, error) {
+	return prepareCandidateRoutedAuthorityCheckpoint(ctx, pin, receipt, authority, source, access, cardWire, signer, nil)
+}
+func prepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *CandidatePinState, receipt *CandidatePinReceipt, authority *CandidateScaleAuthorityReceipt, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, cardWire []byte, signer signing.Signer, session *candidateOCIReadSession) (*CandidateRoutedAuthorityCheckpoint, error) {
 	if !pin.valid() || !receipt.valid() || !authority.valid() || source == nil || source.source == nil || signer == nil || pin.Value != receipt.value || pin.Value != authority.proof.value ||
 		pin.LocalGeneration != pin.Value.Sequence+1 || receipt.scale != nil && receipt.scale != authority.proof {
 		return nil, artifact.ErrInvalid
@@ -69,7 +72,7 @@ func PrepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *Candida
 		for i := range p.owners {
 			body.Owners[i] = candidateLocalCheckpointOwner{Sequence: uint64(i), Location: candidateLocalLocator(&p.owners[i])}
 		}
-		routes, err := buildCandidateLocalAuthorityRoutes(ctx, source, access, body, p)
+		routes, err := buildCandidateLocalAuthorityRoutes(ctx, source, access, body, p, session)
 		if err != nil {
 			return nil, err
 		}

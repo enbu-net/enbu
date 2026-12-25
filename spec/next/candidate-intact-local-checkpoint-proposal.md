@@ -512,3 +512,60 @@ keygen4, same live version and history. Old data remained unavailable.
 Both CAS boundaries were tested by actual child process interruption
 before/after replacement, not power loss. Existing state formats and
 ordinary stored pending safeguards remain separate.
+
+## Routed authority outbox and same-operation descriptor reuse
+
+The explicit encrypted routed store now stages and completes actual
+verified scale v3/v4 admissions under the same single pin/outbox lock.
+Non-scale verified intents and any preexisting incompatible pending
+format cannot be consumed or overwritten. A complete replacement first
+authenticates and atomically reads back the exact new signed/encrypted
+checkpoint, then removes only its exact unchanged pending bytes.
+Unknown publication, unrelated receipt, decoded observation, stale
+generation, invalid signature or missing actual proof cannot authorize
+advancement. When the actual exact next state is already committed,
+independent matching readback permits cleanup with no new local
+signature. Actual child-process interruption is tested before staging,
+after staging, before and after state replacement, and after completed
+cleanup; this does not simulate physical power loss.
+
+A combined explicit candidate admission readback/preparation operation
+can reuse only the immutable actual descriptor indexes verified in
+that exact readback's private fresh OCI session. It binds the exact
+source, locator, manifest digest, accepted prior pin, actual authority
+identity and signed successor returned by the independent publication
+verifier. The same operation still fetches every required permanent
+or current root whose descriptor index it did not actually read.
+No prior-operation or persisted descriptor cache is accepted as current
+availability. A missing uncached owner, foreign source or changed
+manifest digest fails closed. Current role, rekey, history, whole
+actual publication inventory, material and signed-link checks are all
+unchanged. An operation-owned signer is acquired only after actual
+independent verification succeeds; local preparation performs no
+provider or pin/outbox writes. Existing separate verifier entry points
+do not retain the optional descriptor-session evidence.
+
+One synthetic actual loopback v4 readback + compact checkpoint capture
+measured 16 manifest / 51 blob GETs separately versus 9 / 51 using
+same-operation reuse, seven fewer manifest GETs (-43.75%, total GETs
+67 -> 60, -10.45%). Decrypted canonical private witness and exact local
+pin were byte/value identical. This is not a full lifecycle/admission
+request target, performance result on live GHCR or 1,000-person scale.
+The fresh restart still independently rechecks its own actual objects;
+there is no cross-restart cache reuse. The v3 first-admission path also
+checks the independently verified actual signer and successor.
+
+Actual v4 partial publication (HEAD/POST/blob PUT/manifest PUT
+10/8/8/1) left the exact accepted prior and exact pending bytes. A new
+rooted encrypted local store and fresh loopback transport reconstructed
+the prior without its retired initial data or historical route recipe.
+Explicit existing-device selection and the complete persisted v4 intent
+were independently reverified before exact successful retry (18/4/4/3),
+then actual readback and signed/encrypted state seq2/gen3 completion.
+After predecessor data and answered Join retirement, another fresh
+restart revalidated current authority; an actual selected two-chunk
+material read fetched 5 manifest / 15 blob GETs and matched original
+plaintext digest, no provider writes during restore or cleanup.
+The candidate is not the existing app's registered service, actual
+native GUI or production owner discovery. No normative CDDL or live
+GHCR behavior is changed.

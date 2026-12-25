@@ -47,7 +47,10 @@ func candidateAuthorityRouteLocators(access *CandidatePinnedCheckpointAccess, bo
 	return out, nil
 }
 
-func buildCandidateLocalAuthorityRoutes(ctx context.Context, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, body *candidateLocalAuthorityPublic, proof *candidateScaleAuthorityReceipt) (*candidateLocalAuthorityRoutes, error) {
+func buildCandidateLocalAuthorityRoutes(ctx context.Context, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, body *candidateLocalAuthorityPublic, proof *candidateScaleAuthorityReceipt, session *candidateOCIReadSession) (*candidateLocalAuthorityRoutes, error) {
+	if session != nil && session.source != source.source {
+		return nil, ErrReference
+	}
 	current := source.byFull[proof.cut.Anchor]
 	if len(current.Retained) > candidateLocalAuthorityRouteLimit {
 		return nil, nextwire.ErrPayloadBudget
@@ -69,10 +72,11 @@ func buildCandidateLocalAuthorityRoutes(ctx context.Context, source *CandidateDe
 		}
 		// Check actual descriptor/root context at capture, not merely
 		// that an untrusted caller provided a manifest digest.
-		descriptors, e := candidateFetchOCIManifest(ctx, source.source.transport, loc, manifest, source.source.budget)
-		if e != nil {
-			return nil, e
+		descriptors, err := candidateCaptureRoutedManifest(ctx, source.source, loc, manifest, session)
+		if err != nil {
+			return nil, err
 		}
+
 		observed[*loc] = descriptors
 		out.Roots[i] = candidateLocalAuthorityRouteRoot{Locator: candidateLocalLocator(loc), Manifest: manifest}
 	}
@@ -159,4 +163,26 @@ func checkCandidateRoutedBindingDescriptors(loc *CandidateFixtureLocator, retain
 		}
 	}
 	return nil
+}
+
+// Only the private session created by this exact actual readback can
+// supply cached descriptors. The caller prechecks its exact source.
+// No externally supplied or previous-operation cache enters this path.
+func candidateCaptureRoutedManifest(ctx context.Context, source *CandidateFixtureOCIReader, loc *CandidateFixtureLocator, manifest CandidateOCIManifestID, session *candidateOCIReadSession) (map[nextwire.ObjectID]ocispec.Descriptor, error) {
+	if source == nil || loc == nil {
+		return nil, artifact.ErrInvalid
+	}
+	expected, ok := source.bindings[*loc]
+	if !ok || expected != manifest || manifest == (CandidateOCIManifestID{}) {
+		return nil, ErrReference
+	}
+	if session != nil {
+		if session.source != source {
+			return nil, ErrReference
+		}
+		if descriptors := session.manifests[*loc]; descriptors != nil {
+			return descriptors, nil
+		}
+	}
+	return candidateFetchOCIManifest(ctx, source.transport, loc, manifest, source.budget)
 }
