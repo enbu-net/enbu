@@ -661,3 +661,42 @@ It checks 4,194,321B unchanged file material, scope/root separation,
 new reader-only permissions and old-audience history. Prior measured
 read/write fixture and this actual narrow writer are distinct. No
 existing application, durable membership pin or live GHCR activation.
+
+### Actual writer-only approval after reader admission
+
+A second actual authority author takes the exact previously verified
+admission and explicit currently observed participant device/approval.
+It independently reopens the actual continuing Authority path and
+verifies the prior signed reader addition, old/new roster boundaries,
+new key separation, retained material and old-audience history.
+It does **not** obtain the other person's private age or signing key to
+prepare the change. The authorized current person must be precisely
+the previously joined read-only device, with the expected approval
+value. The new person/leaf/card and other member are unchanged. Wrong
+device, stale approval and non-authority signer are refused.
+
+The new empty Cut keeps generation 2, root secret, tree, seats and
+paths exactly; only the changed encrypted roster page gets a fresh
+page key and approval ID, and read gains write. The data key and
+semantic Snapshot digest are unchanged; empty Coverage is independently
+verified; current material ciphertext, prior history index and old
+history page are copied byte-for-byte into the new Snapshot root.
+There is no new history group for an empty cut. The existing candidate
+transition uses the prior Anchor as the explicit horizon with both
+exact skip refs; no physical deletion or generalized retention claim.
+Unchanged control objects are exact copied rooted fixture bytes, not
+a provider retention optimization.
+
+Independent actual local OCI verification opens the prior and new
+participant paths and confirms prior read-only, current writer, same
+scope/root key and fresh exact approval. A test-only actual newly
+authorized participant signs and encrypts a direct update using the
+new scope; the continuing Authority independently checks that real
+Commit signature/role/Changes and whole-Commit replay. The previous
+reader-only signature denial remains checked separately. Local
+bootstrap + creation + signed join + reader admission + writer
+promotion measured cumulative HEAD59, POST38, blobPUT38,
+manifestPUT13 and GET manifest13/blob84 for 4,194,321B material
+preservation (subsequent actual participant update verification
+measured separately). No user/app activation, participant key
+disclosure or live GHCR operation.

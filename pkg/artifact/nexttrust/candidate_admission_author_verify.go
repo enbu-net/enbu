@@ -16,6 +16,7 @@ type CandidateAuthoredAdmissionInput struct {
 	ParticipantIdentity *agefile.HybridIdentity
 }
 type CandidateAuthoredAdmissionObservation struct {
+	ParticipantApproval                                                         nextwire.ApprovalID
 	Admission                                                                   *CandidateFixtureAdmissionObservation
 	Join                                                                        nextwire.RecordRef
 	ReaderOnly, OldAudienceHistory, NewAudienceHistoryDenied, FirstFenceChanged bool
@@ -61,38 +62,58 @@ func candidateCheckAuthoredAdmission(ctx context.Context, reader candidateObject
 	if err := candidateCheckAdmissionOldHistory(ctx, reader, base, got.scope, &in.Cut.Snapshot, b); err != nil {
 		return nil, err
 	}
-	return &CandidateAuthoredAdmissionObservation{Admission: got.observation, Join: ready.join.Ref, ReaderOnly: true, OldAudienceHistory: true, NewAudienceHistoryDenied: true, FirstFenceChanged: base.scope.roster[0].First != got.scope.roster[0].First}, nil
+	return &CandidateAuthoredAdmissionObservation{Admission: got.observation, Join: ready.join.Ref, ParticipantApproval: role.person.Devices[0].Approval, ReaderOnly: true, OldAudienceHistory: true, NewAudienceHistoryDenied: true, FirstFenceChanged: base.scope.roster[0].First != got.scope.roster[0].First}, nil
 }
 func candidateCheckAdmissionOldHistory(ctx context.Context, reader candidateObjectReader, base *candidateFirstCutBase, newScope *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) error {
+	_, _, err := candidateAdmissionHistoryCarry(ctx, reader, base, newScope, loc, b)
+	return err
+}
+func candidateAdmissionHistoryCarry(ctx context.Context, reader candidateObjectReader, base *candidateFirstCutBase, newScope *candidateAuthenticatedScope, loc *CandidateFixtureLocator, b CandidateFixtureBudget) ([][]byte, nextwire.ObjectID, error) {
 	cut := newScope.trust.anchor
-	raw, err := candidateSecondHistoryPlain(ctx, reader, newScope, cut, loc, cut.body.History, nextwire.HistoryIndex, b.Payload.MaxBytes, b)
+	indexWire, err := reader.Get(ctx, loc, cut.body.History, b.MaxPackBytes)
 	if err != nil {
-		return err
+		return nil, nextwire.ObjectID{}, err
+	}
+	indexPack, err := checkExactPack(cut, cut.body.History, nextwire.HistoryIndex, indexWire, b.MaxPackBytes)
+	if err != nil {
+		return nil, nextwire.ObjectID{}, err
+	}
+	raw, err := candidateOpenPack(indexPack, newScope.key, b.Payload.MaxBytes)
+	if err != nil {
+		return nil, nextwire.ObjectID{}, err
 	}
 	defer clear(raw)
 	var index candidateFirstHistoryIndex
 	if err := artifact.DecodeBounded(raw, &index, b.Payload.MaxBytes); err != nil {
-		return err
+		return nil, nextwire.ObjectID{}, err
 	}
 	if len(index.Pages) != 1 {
-		return ErrCandidateHistoryMismatch
+		return nil, nextwire.ObjectID{}, ErrCandidateHistoryMismatch
 	}
-	pack, err := candidateFetchPack(ctx, reader, loc, cut, index.Pages[0], nextwire.HistoryPage, b.MaxPackBytes)
+	id := index.Pages[0]
+	wire, err := reader.Get(ctx, loc, id, b.MaxPackBytes)
 	if err != nil {
-		return err
+		return nil, nextwire.ObjectID{}, err
+	}
+	pack, err := checkExactPack(cut, id, nextwire.HistoryPage, wire, b.MaxPackBytes)
+	if err != nil {
+		return nil, nextwire.ObjectID{}, err
 	}
 	limit := min(b.Payload.MaxBytes, 64<<10)
 	plain, err := candidateOpenPack(pack, base.scope.key, limit)
 	if err != nil {
-		return err
+		return nil, nextwire.ObjectID{}, err
 	}
 	defer clear(plain)
 	var page candidateFirstHistoryPage
 	if err := artifact.DecodeBounded(plain, &page, limit); err != nil {
-		return err
+		return nil, nextwire.ObjectID{}, err
 	}
 	if _, err := candidateVerifiedBoundedHistory(&page, nil, base.record, cut); err != nil {
-		return err
+		return nil, nextwire.ObjectID{}, err
 	}
-	return candidateRejectOtherKey(pack, newScope, b)
+	if err := candidateRejectOtherKey(pack, newScope, b); err != nil {
+		return nil, nextwire.ObjectID{}, err
+	}
+	return [][]byte{indexWire, wire}, id, nil
 }

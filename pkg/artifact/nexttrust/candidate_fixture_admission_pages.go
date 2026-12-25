@@ -53,7 +53,14 @@ func candidatePagePeople(ctx context.Context, reader candidateObjectReader, s *c
 	return people, nil
 }
 func candidateVerifyAdmissionPages(ctx context.Context, reader candidateObjectReader, old, continuing, participant *candidateAuthenticatedScope, in *CandidateFixtureAdmissionInput, b CandidateFixtureBudget) error {
-	if participant.roles[in.Participant] == nil {
+	return candidateVerifyAdmissionRolePages(ctx, reader, old, continuing, participant.roles[in.Participant], in, b)
+}
+
+// The verified Authority-side role can be audited without requiring the
+// other person's private identity for authoring. Independent recipient
+// readback still opens that participant's actual scope separately.
+func candidateVerifyAdmissionRolePages(ctx context.Context, reader candidateObjectReader, old, continuing *candidateAuthenticatedScope, role *candidateRole, in *CandidateFixtureAdmissionInput, b CandidateFixtureBudget) error {
+	if role == nil {
 		return artifact.ErrAuthority
 	}
 	page, err := candidateChangedPage(old, continuing)
@@ -78,7 +85,7 @@ func candidateVerifyAdmissionPages(ctx context.Context, reader candidateObjectRe
 	if err != nil {
 		return err
 	}
-	observed := &participant.roles[in.Participant].person
+	observed := &role.person
 	if in.Mode == CandidateFixtureAddReader {
 		if old.membership == nil || old.membership.hasDevice(in.Participant) || observed.Leaf == nil || old.membership.hasLeaf(*observed.Leaf) {
 			return ErrCandidateMembershipTransition

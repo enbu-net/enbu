@@ -36,6 +36,9 @@ func candidateAuthorAdmissionControl(ctx context.Context, reader candidateObject
 }
 func candidateAuthorAdmissionRoster(before []nextwire.RosterPerson, member *nextwire.RosterPerson, cut *nextwire.Anchor, key []byte, b CandidateFixtureBudget) ([][]byte, error) {
 	people := append(slices.Clone(before), *member)
+	return candidateAuthorMembershipRoster(people, cut, key, b)
+}
+func candidateAuthorMembershipRoster(people []nextwire.RosterPerson, cut *nextwire.Anchor, key []byte, b CandidateFixtureBudget) ([][]byte, error) {
 	slices.SortFunc(people, func(a, c nextwire.RosterPerson) int { return bytes.Compare(a.ID[:], c.ID[:]) })
 	plain, err := nextwire.EncodeRosterPage(people, b.Payload.MaxBytes)
 	if err != nil {

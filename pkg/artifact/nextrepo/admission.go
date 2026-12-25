@@ -13,3 +13,7 @@ func PrepareCandidateJoinRequest(ctx context.Context, a *nexttrust.CandidateJoin
 func PrepareCandidateReaderAdmission(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateReaderAdmissionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateReaderAdmissionPlan, error) {
 	return nexttrust.PrepareCandidateReaderAdmission(ctx, source, in, signer, b)
 }
+
+func PrepareCandidateWriterPromotion(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateWriterPromotionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateWriterPromotionPlan, error) {
+	return nexttrust.PrepareCandidateWriterPromotion(ctx, source, in, signer, b)
+}
