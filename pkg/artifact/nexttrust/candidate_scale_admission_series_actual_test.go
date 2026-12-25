@@ -2,6 +2,7 @@ package nexttrust_test
 
 import (
 	"crypto/sha512"
+	"errors"
 	"fmt"
 	"maps"
 	"testing"
@@ -62,6 +63,9 @@ func TestCandidateActualSixtyAuthoredScaleAdmissions(t *testing.T) {
 	state := &scaleSeriesPublication{t: t, pub: pub, host: host, budget: pb, bindings: bindings, routes: []nexttrust.CandidateDeltaControlBinding{{Full: initial.Anchor, Owned: initial.Anchor}}, owners: make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator)}
 	for _, raw := range f.bundles[2].Objects {
 		state.owners[nextwire.ObjectID(sha512.Sum384(raw))] = initial.Anchor
+		if err := state.rememberContentHint(raw); err != nil {
+			t.Fatal(err)
+		}
 	}
 	delta, err := nexttrust.NewCandidateDeltaFixtureReader(base, state.routes, 0)
 	if err != nil {
@@ -101,18 +105,19 @@ func TestCandidateActualSixtyAuthoredScaleAdmissions(t *testing.T) {
 }
 
 type scaleSeriesPublication struct {
-	t          *testing.T
-	pub        *nextfixtureoci.LocalFixturePublisher
-	host       string
-	budget     *nextfixtureoci.LocalFixturePublicationBudget
-	bindings   []nexttrust.CandidateOCIRootBinding
-	routes     []nexttrust.CandidateDeltaControlBinding
-	owners     map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator
-	routeCount int
-	published  []nextfixtureoci.LocalFixtureRootReceipt
-	cuts       []nexttrust.CandidateFixtureCut
-	approvals  []nextwire.ApprovalID
-	finalDelta *nexttrust.CandidateDeltaFixtureReader
+	t            *testing.T
+	pub          *nextfixtureoci.LocalFixturePublisher
+	host         string
+	budget       *nextfixtureoci.LocalFixturePublicationBudget
+	bindings     []nexttrust.CandidateOCIRootBinding
+	routes       []nexttrust.CandidateDeltaControlBinding
+	owners       map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator
+	routeCount   int
+	published    []nextfixtureoci.LocalFixtureRootReceipt
+	cuts         []nexttrust.CandidateFixtureCut
+	approvals    []nextwire.ApprovalID
+	finalDelta   *nexttrust.CandidateDeltaFixtureReader
+	contentHints map[nextwire.ObjectID]nextwire.CandidateContentLocator
 }
 
 func (s *scaleSeriesPublication) publish(p *nexttrust.CandidateScaleAdmissionPlanForTest) (*nexttrust.CandidateDeltaFixtureReader, error) {
@@ -124,6 +129,9 @@ func (s *scaleSeriesPublication) publish(p *nexttrust.CandidateScaleAdmissionPla
 		id := nextwire.ObjectID(sha512.Sum384(raw))
 		delete(retained, id)
 		s.owners[id] = p.Cut.Anchor
+		if err := s.rememberContentHint(raw); err != nil {
+			return nil, err
+		}
 	}
 	s.routes = append(s.routes, nexttrust.CandidateDeltaControlBinding{Full: p.Cut.Anchor, Owned: p.Cut.Anchor, Retained: retained})
 	s.routeCount += len(retained)
@@ -172,4 +180,29 @@ func checkExactScaleReplay(t *testing.T, base *nexttrust.CandidateFixtureOCIRead
 	}
 	t.Logf("actual sixty-admission current receipt reopen %d object/%d manifest GET, complete roster pages%d, exact same final live%d history%d", reopened.Reads, reopened.Manifests, reopened.CompleteRosterPages, reopened.Live, reopened.History)
 
+	direct, err := nexttrust.CandidateReplayScaleWithDirectHintsForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, state.contentHints, b)
+	if err != nil || direct.Final != cold.Final || direct.Live != cold.Live || direct.History != cold.History || direct.AuthorityReads != cold.AuthorityReads || direct.DirectRetainedReads == 0 || direct.AuthorityManifests >= cold.AuthorityManifests {
+		t.Fatal(direct, err)
+	}
+	m4, b4, o4 := r.counts()
+	if o4 != o3 || m4-m3 != direct.InitialManifests+direct.AuthorityManifests || b4-b3 != direct.InitialReads+direct.AuthorityReads {
+		t.Fatal("direct exact request accounting", m4, b4, o4, direct)
+	}
+	t.Logf("same tape direct retained selected transport: %d→%d total fresh authority manifest GET, %d blob GET unchanged, %d retained direct reads; per admission manifests %d–%d→%d–%d, explicit untrusted %d dual hints; no old manifest ownership/liveness proof", m1-m0, m4-m3, b4-b3, direct.DirectRetainedReads, cold.MinManifests, cold.MaxManifests, direct.MinManifests, direct.MaxManifests, len(state.contentHints))
+
+	if absent, err := nexttrust.CandidateReplayScaleWithDirectHintsForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, nil, b); absent != nil || !errors.Is(err, nexttrust.ErrReference) {
+		t.Fatal("missing exact direct hint must not fallback", absent, err)
+	}
+}
+
+func (s *scaleSeriesPublication) rememberContentHint(raw []byte) error {
+	if s.contentHints == nil {
+		s.contentHints = make(map[nextwire.ObjectID]nextwire.CandidateContentLocator)
+	}
+	ref, err := nextwire.MakeCandidateContentLocator(raw, 8<<20)
+	if err != nil {
+		return err
+	}
+	s.contentHints[ref.Object] = ref
+	return nil
 }
