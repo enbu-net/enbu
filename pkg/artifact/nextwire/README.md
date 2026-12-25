@@ -115,3 +115,19 @@ index/page fence check requires a nonempty indexed page with matching
 first prefix and every seat strictly below the next fence. Equal-prefix
 full IDs within a page are supported; a collision across page boundaries
 is ambiguous and rejected rather than silently route to the wrong page.
+
+## Per-cut Coverage delta
+
+`CoverageDelta` is the exact sorted disjoint statement ID sets covered and
+handled at one cut (`next_cut.qnt` excludes covered from its certified set).
+No cumulative receipt carry or history retention is encoded. Coverage
+supports explicit per-call byte/item budgets rather than a protocol-level
+4096 cardinality cap; each 48-byte digest occupies 50 canonical CBOR
+bytes. The existing fxamacker strict decoder is configured with checked
+per-call array/map limits, bounded by the input byte count and caller
+item budget, then exact canonical re-encoding and aggregate count
+validation. A budget overrun (including malicious oversized claimed
+array length detected before allocation) is `ErrPayloadBudget`, not
+permanent invalidity, a negative membership result or an advanceable
+receipt frontier. Canonical 4096 and 4097 entries both pass with adequate
+budgets. No production payload decryption is involved.

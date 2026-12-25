@@ -181,3 +181,27 @@ page must be nonempty and cannot cross into the next page prefix; duplicate
 index fences are rejected. This is authenticated plaintext **seat-layout
 reference** evidence with no HPKE opens, no roster-right authorization,
 no actual key possession and no durable pin movement.
+
+## Same-term retained Coverage window
+
+`CheckSameTermCoverageWindow` checks a complete contiguous signed Anchor
+suffix from the exact pinned Anchor through its exact horizon ref (null
+means the pin itself). Each previous object link/sequence is checked; a
+per-pass record budget does not become a retention rule or a negative
+receipt result. It indexes only this supplied retained window, no
+cumulative receipts. Cross-term horizon/void checks need a separately
+verified handover; absence behind the horizon is **unknown**, not void.
+
+`CheckSuppliedCoverageDelta` binds the opaque parent Pack digest/header
+and independently validates supplied plaintext `covered`/`handles`;
+there is no authenticated plaintext relation yet. `ObserveSuppliedCoverage`
+distinguishes current pending, actual verified same-position fork,
+unknown/missing successor (including behind horizon), awaiting supplied
+payload, and membership/not-listed in the **exact next cut's supplied**
+delta. A cut at the horizon may itself cover its exact externally
+verified previous Anchor. Another cut's delta cannot be substituted.
+`ObserveHandledInSuppliedCut` is only that cut's late-source list
+observation, not proof of absence anywhere else. No whole-Commit
+application, auto-import, source deletion, horizon advancement or trusted
+pin is authorized by these types. Work-budget failure is local incomplete
+work and not a determinate invalidity or proof of a late Commit.
