@@ -31,7 +31,7 @@ export function SidebarResizer({
       top="0"
       w="8px"
       h="full"
-      cursor="col-resize"
+      cursor={available ? "col-resize" : "not-allowed"}
       touchAction="none"
       zIndex="1"
       _hover={{ bg: "border.strong" }}

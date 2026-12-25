@@ -143,6 +143,20 @@ export type SettingsPersistence = {
   setBusy?: (busy: boolean) => Promise<void>;
 };
 
+type Pending = {
+  patch: Partial<Settings>;
+  result: Promise<boolean>;
+  complete: (saved: boolean) => void;
+};
+
+function pendingWrite(patch: Partial<Settings>): Pending {
+  let complete!: (saved: boolean) => void;
+  const result = new Promise<boolean>((resolve) => {
+    complete = resolve;
+  });
+  return { patch, result, complete };
+}
+
 // Keep committed preferences separate from pending UI requests. Coalesce
 // queued patches, never carry a failed write into an unrelated later edit.
 export function createSettingsState(
@@ -153,14 +167,10 @@ export function createSettingsState(
   const store = createStore<Settings>(read());
   const requested = createStore<Settings>(store.get());
   const status = createStore({ saving: false, failed: false, available: true });
-  type Pending = {
-    patch: Partial<Settings>;
-    result: Promise<boolean>;
-    complete: (saved: boolean) => void;
-  };
   let persistence: SettingsPersistence | undefined;
   let initialized = false;
   let draining = false;
+  let releasing = false;
   let queued: Pending | undefined;
   let writing: Pending | undefined;
   let drainResult: Promise<boolean> | undefined;
@@ -230,33 +240,41 @@ export function createSettingsState(
 
   async function drain(native: SettingsPersistence): Promise<boolean> {
     let allSaved = true;
-    do {
-      try {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- acquire the host gate before writes.
-        if (native.setBusy) await native.setBusy(true);
+    try {
+      if (native.setBusy) await native.setBusy(true);
+      do {
         // oxlint-disable-next-line eslint/no-await-in-loop -- one queue owner.
         if (!(await writeQueued(native))) allSaved = false;
-        // oxlint-disable-next-line eslint/no-await-in-loop -- release only after this queue drains.
-        if (native.setBusy) await native.setBusy(false);
-      } catch (err) {
-        console.error("native preference save gate failed", err);
-        initialized = false;
-        status.set({ failed: true, available: false });
-        allSaved = false;
-        queued?.complete(false);
-        queued = undefined;
-        updateRequested();
+        // A completion callback can enqueue another edit on this microtask
+        // boundary. Do not release the host gate until that queue is empty.
+      } while (queued);
+      if (native.setBusy) {
+        // The host clears its busy flag before the response reaches JS.
+        // Do not accept or display new requests during that interval: an
+        // application quit may be allowed by the host before the reply.
+        releasing = true;
+        status.set({ available: false });
+        await native.setBusy(false);
       }
-    } while (queued);
+    } catch (err) {
+      console.error("native preference save gate failed", err);
+      initialized = false;
+      status.set({ failed: true, available: false });
+      allSaved = false;
+      queued?.complete(false);
+      queued = undefined;
+      updateRequested();
+    }
     drainResult = undefined;
     draining = false;
-    status.set({ saving: false });
+    releasing = false;
+    status.set({ saving: false, available: initialized });
     return allSaved;
   }
 
   function update(change: Partial<Settings>): Promise<boolean> {
     const next = parseSettings({ ...requested.get(), ...change });
-    if (closing || (persistence && !initialized)) return Promise.resolve(false);
+    if (closing || releasing || (persistence && !initialized)) return Promise.resolve(false);
     const native = persistence;
     if (!native) {
       apply(next);
@@ -267,18 +285,15 @@ export function createSettingsState(
       updateRequested();
       return queued.result;
     }
-    let complete!: (saved: boolean) => void;
-    const result = new Promise<boolean>((resolve) => {
-      complete = resolve;
-    });
-    queued = { patch: change, result, complete };
+    const pending = pendingWrite(change);
+    queued = pending;
     updateRequested();
     if (!draining) {
       draining = true;
       status.set({ saving: true, failed: false });
       drainResult = drain(native);
     }
-    return result;
+    return pending.result;
   }
 
   // Called on a normal native close request. Freeze new edits until the host

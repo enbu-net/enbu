@@ -333,4 +333,71 @@ describe("desktop settings persistence", () => {
     expect(await closing).toBe(true);
     expect(busy.mock.calls).toEqual([[true], [false]]);
   });
+  it("does not accept phantom edits while the native idle release reply is held", async () => {
+    const state = createSettingsState(
+      () => defaultSettings,
+      () => {},
+    );
+    const release = deferredWrite();
+    const gateCleared = deferredWrite();
+    const save = vi
+      .fn<(previous: Settings | null, next: Settings) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    // The native flag is already false, but the bridge reply is delayed.
+    let nativeBusy = false;
+    const busy = vi.fn(async (value: boolean) => {
+      nativeBusy = value;
+      if (!value) {
+        gateCleared.resolve();
+        await release.promise;
+      }
+    });
+    await state.initialize({ load: async () => defaultSettings, save, setBusy: busy });
+    expect(await state.update({ sidebarWidth: 300 })).toBe(true);
+    await gateCleared.promise;
+    expect(nativeBusy).toBe(false);
+    expect(state.getStatus()).toEqual({ saving: true, failed: false, available: false });
+    expect(await state.update({ sidebarWidth: 310 })).toBe(false);
+    expect(state.getRequested().sidebarWidth).toBe(300);
+    expect(state.get().sidebarWidth).toBe(300);
+    expect(save).toHaveBeenCalledOnce();
+
+    // Window close waits for the release acknowledgment; an idle app-level
+    // quit cannot lose a newly accepted edit because there is none.
+    const closed = vi.fn();
+    const closing = state.prepareClose().then(closed);
+    expect(closed).not.toHaveBeenCalled();
+    release.resolve();
+    await closing;
+    expect(closed).toHaveBeenCalledExactlyOnceWith(true);
+    expect(state.get()).toEqual({ ...defaultSettings, sidebarWidth: 300 });
+    state.cancelClose();
+    expect(state.getStatus().available).toBe(true);
+    expect(await state.update({ sidebarWidth: 320 })).toBe(true);
+    await state.prepareClose();
+    expect(state.get().sidebarWidth).toBe(320);
+  });
+
+  it("drains edits enqueued by a prior acknowledgment before releasing the native gate", async () => {
+    const state = createSettingsState(
+      () => defaultSettings,
+      () => {},
+    );
+    const first = deferredWrite();
+    const busy = vi.fn<(value: boolean) => Promise<void>>().mockResolvedValue(undefined);
+    const save = vi
+      .fn<(previous: Settings | null, next: Settings) => Promise<void>>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(undefined);
+    await state.initialize({ load: async () => defaultSettings, save, setBusy: busy });
+    const editing = state.update({ sidebarWidth: 300 }).then((saved) => {
+      expect(saved).toBe(true);
+      return state.update({ sidebarWidth: 310 });
+    });
+    first.resolve();
+    expect(await editing).toBe(true);
+    expect(await state.prepareClose()).toBe(true);
+    expect(busy.mock.calls).toEqual([[true], [false]]);
+    expect(state.get().sidebarWidth).toBe(310);
+  });
 });
