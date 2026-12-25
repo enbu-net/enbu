@@ -2,13 +2,11 @@ package nextrepo
 
 import (
 	"crypto/hkdf"
-	"crypto/rand"
 	"crypto/sha512"
 	"encoding/binary"
 
-	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/internal/nextcandidate"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
-	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // These are authoring complements of the non-normative candidate
@@ -26,45 +24,7 @@ func (a *genesisAuthor) pack(kind nextwire.ContentKind, payload []byte) ([]byte,
 	return nextwire.EncodePack(a.workspace, a.scope, kind, payload, a.budget.PackBytes)
 }
 func (a *genesisAuthor) sealedPack(kind nextwire.ContentKind, base, plain []byte) ([]byte, nextwire.ObjectID, error) {
-	if len(plain) > a.budget.Payload.MaxBytes {
-		return nil, nextwire.ObjectID{}, nextwire.ErrPayloadBudget
-	}
-	// Obtain the exact canonical header through the existing pack codec;
-	// avoid a second hand-maintained pack kind/version constant.
-	header, _, err := nextwire.EncodePack(a.workspace, a.scope, kind, []byte{}, a.budget.PackBytes)
-	if err != nil {
-		return nil, nextwire.ObjectID{}, err
-	}
-	p, _, err := nextwire.DecodePack(header, a.budget.PackBytes)
-	if err != nil {
-		return nil, nextwire.ObjectID{}, err
-	}
-	aad, err := artifact.EncodeBounded([]any{p.Kind, p.Version, p.Workspace, p.Scope, p.Content}, 1024)
-	if err != nil {
-		return nil, nextwire.ObjectID{}, err
-	}
-	info := append([]byte("enbu.pack.xchacha.v1"), aad...)
-	key, err := hkdf.Key(sha512.New384, base, nil, string(info), 32)
-	if err != nil {
-		return nil, nextwire.ObjectID{}, err
-	}
-	defer clear(key)
-	wire, err := sealCandidateX(key, plain, aad)
-	if err != nil {
-		return nil, nextwire.ObjectID{}, err
-	}
-	return nextwire.EncodePack(a.workspace, a.scope, kind, wire, a.budget.PackBytes)
-}
-func sealCandidateX(key, plain, aad []byte) ([]byte, error) {
-	aead, err := chacha20poly1305.NewX(key)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, chacha20poly1305.NonceSizeX)
-	if _, err = rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return aead.Seal(nonce, nonce, plain, aad), nil
+	return nextcandidate.SealPack(a.workspace, a.scope, kind, base, plain, a.budget.Payload.MaxBytes, a.budget.PackBytes)
 }
 func (a *genesisAuthor) wrapPage(scopeKey, pageKey []byte, id nextwire.ObjectID) ([]byte, error) {
 	context := append([]byte{}, a.workspace[:]...)
@@ -78,5 +38,5 @@ func (a *genesisAuthor) wrapPage(scopeKey, pageKey []byte, id nextwire.ObjectID)
 	defer clear(key)
 	aad := append([]byte("enbu.roster.v1"), context...)
 	aad = append(aad, id[:]...)
-	return sealCandidateX(key, pageKey, aad)
+	return nextcandidate.SealX(key, pageKey, aad)
 }

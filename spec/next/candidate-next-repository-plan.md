@@ -163,3 +163,42 @@ also checks an empty live set. Wrong identity, invalid recipient,
 cancelled/budget-limited preparation, missing History or Coverage
 reject. This is a candidate-format authoring proof, not an app-visible
 workspace or production wire/security approval.
+
+## Actual one-create Commit authoring slice
+
+`nextrepo.PrepareCandidateCreation` opens the actual initial scope and
+authenticated roster through nexttrust, requires the active device's
+write right and exact matching signing public key, and verifies the
+initial empty Snapshot before authoring. There is no caller-supplied
+scope key, author assertion, existing ID, durable pin or network
+transport in the preparation API. It supports one fresh creation
+only in this initial candidate context; other live-set/merge/update/
+remove/import/late-edit cases are not yet supported by its writer.
+
+It chooses a fresh random creation nonce bound to the verified
+Anchor, encodes exactly one canonical edit, seals Changes with the
+actual opened scope key, and signs the Commit with the authenticated
+writer's signer. Inline bytes are encrypted in Changes; explicit blob
+mode generates a fresh per-version DEK, splits material into fixed
+4 MiB chunks and independently seals each under fresh random nonces.
+The output plan includes only signed public Commit, encrypted Changes
+and owned encrypted chunks plus exact typed locators; no plaintext
+key, metadata or raw data is returned. Shared authoring-only framing
+is isolated under internal/nextcandidate, independently opened by
+the existing nexttrust verifier.
+
+Independent tests use real newly generated genesis identity, inline
+and 4 MiB+17 byte binary data, replay the exact emitted signed
+Commit and full-read the actual material, check immutable source,
+distinct random identities and ciphertext for duplicate preparations,
+wrong signer/recipient and a real matching-signature read-only device
+denial. Budget checks reject excessive chunk count/bytes without a
+plan. An explicit separate strict loopback publication test pushes
+only synthetic plan objects, then a fresh no-cache reader verifies
+the complete genesis and actual Commit/material bytes over HTTP.
+Preparation itself never publishes or persists.
+The local end-to-end synthetic binary trial measured 20 HEAD, 20 upload
+POST, 20 blob PUT and six manifest PUT; fresh genesis and replay
+verification then made ten manifest and 39 blob GETs, including both
+material chunks. Full 4,194,321-byte plaintext SHA384 matched. These
+are fixture counts, not production/GHCR latency or activity estimates.

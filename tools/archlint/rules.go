@@ -5,6 +5,7 @@ const (
 	artifactRepoPkg           = artifactPkg + "/repository"
 	artifactCausalPkg         = artifactPkg + "/internal/causal"
 	artifactNextWirePkg       = artifactPkg + "/nextwire"
+	artifactNextCandidatePkg  = artifactPkg + "/internal/nextcandidate"
 	artifactNextTrustPkg      = artifactPkg + "/nexttrust"
 	artifactNextRepoPkg       = artifactPkg + "/nextrepo"
 	artifactNextFixtureOCIPkg = artifactPkg + "/nextfixtureoci"
@@ -29,9 +30,10 @@ var graph = map[string][]string{
 	"pkg/apperr":              {},
 	artifactCausalPkg:         {},
 	artifactNextWirePkg:       {"pkg/age", artifactPkg, "pkg/signing"},
-	artifactNextTrustPkg:      {artifactPkg, artifactNextWirePkg, "pkg/signing", "pkg/age", "pkg/secretmem"},
+	artifactNextTrustPkg:      {artifactPkg, artifactNextWirePkg, artifactNextCandidatePkg, "pkg/signing", "pkg/age", "pkg/secretmem"},
 	artifactNextFixtureOCIPkg: {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg},
-	artifactNextRepoPkg:       {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg, "pkg/age", "pkg/secretmem", "pkg/signing"},
+	artifactNextRepoPkg:       {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg, artifactNextCandidatePkg, "pkg/age", "pkg/secretmem", "pkg/signing"},
+	artifactNextCandidatePkg:  {artifactPkg, artifactNextWirePkg},
 	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},
 	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
@@ -91,6 +93,7 @@ var pure = []string{
 	artifactRepoPkg,
 	artifactCausalPkg,
 	artifactNextWirePkg,
+	artifactNextCandidatePkg,
 	artifactNextTrustPkg,
 	artifactNextRepoPkg,
 	"pkg/age",
