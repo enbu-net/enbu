@@ -127,6 +127,9 @@ func TestCandidateScaleOutboxActualAdmissionRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := nexttrust.CheckCandidateScaleDevicePendingHeader(ctx, x.prior, &x.f.input.Initial, x.authority, pending, x.f.budget.Fixture); err == nil {
+		t.Fatal("non-device v3 outbox advertised as same-person review")
+	}
 	exact := pending.Wire()
 	if bytes.Contains(exact, []byte(x.input.Approval.Name)) || bytes.Contains(exact, x.f.data) {
 		t.Fatal("pending plan contains plaintext intent or artifact")

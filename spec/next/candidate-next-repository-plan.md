@@ -1818,3 +1818,43 @@ selected-person devices. Direct app integration remains independently
 tested. This is not running an installed GUI or activating the candidate
 protocol; the CLI requires a separate single-invocation human confirmation
 flow rather than persisting tokens across invocations.
+
+### Checked staged recovery observation
+
+The independent explicit app/desktop/RPC recovery status is a read-only
+operation, not a side effect of an HTTP error string. Ready requires an
+actual current authority Status and no locally staged issuance before/after
+the check. A pending result requires a decoded exact v4 same-person outbox,
+both exact predecessor and current local pin (either prior or staged next),
+reopened actual prior authority/Snapshot/history, the staged independently
+signed exact successor Anchor and expected horizon/skip/key transition,
+and exact top-level staged Snapshot, history index, Coverage, roster/seat indexes and tree-root
+content identities. The local pin and exact decoded outbox bytes are checked
+again before responding. Missing/invalid/foreign/unauthorized evidence causes
+an error rather than advertising a recoverable operation. The local checksum
+is not a MAC.
+
+The typed phases are ready, pending re-review, or pending cleanup re-review
+(local pin equals staged next). Pending/required re-review do **not** assert
+that the original selection, entire staged inventory, ciphertexts, remote
+publish result or recipient possession has been independently verified now;
+they only identify the local operation that needs the original explicit
+review/selection/compared code. The unchanged Resume path performs all exact
+verification and actual remote readback before completion. The old app state
+is not silently switched to the pending next; the cleanup phase is explicitly
+an observation of the local pin, not a new verified status. Unknown HTTP
+outcome is not success.
+
+The candidate fixture tests the ready and actual interrupted publication
+phases, wrong authority/identity, corrupt local pending bytes, no remote
+writes from observation, explicit retry and stale old session after verified
+completion. The existing fixture hook that interrupts after actual local
+pin CAS but before cleanup verifies the separate cleanup review phase
+without permitting extra writes. The explicit RPC method remains absent
+from default registration. No installed GUI, live GHCR or production
+protocol activation is claimed.
+
+An additional fixture re-encodes the local checksum after dropping the signed
+history-index object; the header observation still rejects the staged bytes.
+A real v3 new-person outbox and mismatched prior receipt are also denied by
+the v4 same-person recovery status lane.

@@ -53,6 +53,8 @@ func HandleNextCandidateApproval(ctx context.Context, w *desktop.NextCandidateAp
 
 func candidateApprovalMethod(ctx context.Context, w *desktop.NextCandidateApprovalWorkspace, name string) reflect.Value {
 	switch name {
+	case "NextCandidateApprovalRecovery":
+		return reflect.ValueOf(func() (any, error) { return w.RecoveryStatus(ctx) })
 	case "NextCandidateApprovalStatus":
 		return reflect.ValueOf(func() (any, error) { return w.Status(ctx) })
 	case "NextCandidateRosterPage":

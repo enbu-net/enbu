@@ -261,3 +261,24 @@ func (w *NextCandidateApprovalWorkspace) RosterPage(ctx context.Context, page in
 	}
 	return out, nil
 }
+
+// The phase identifies ready or a locally checked staged review requirement.
+// It never means the remote publish succeeded or retry is authorized.
+type NextCandidateRecoveryStatus struct {
+	Phase                 nextissuancelocal.ScaleApprovalRecoveryPhase `json:"phase"`
+	LocalGeneration       uint64                                       `json:"local_generation"`
+	Pending               bool                                         `json:"pending"`
+	ReReviewRequired      bool                                         `json:"re_review_required"`
+	LocalPinAtPendingNext bool                                         `json:"local_pin_at_pending_next"`
+}
+
+func (w *NextCandidateApprovalWorkspace) RecoveryStatus(ctx context.Context) (NextCandidateRecoveryStatus, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	v, err := w.session.ApprovalRecovery(ctx)
+	if err != nil {
+		return NextCandidateRecoveryStatus{}, nextCandidateError(err)
+	}
+	pending := v.Phase == nextissuancelocal.ScaleApprovalPendingReview || v.Phase == nextissuancelocal.ScaleApprovalPendingCleanupReview
+	return NextCandidateRecoveryStatus{Phase: v.Phase, LocalGeneration: v.LocalGeneration, Pending: pending, ReReviewRequired: pending, LocalPinAtPendingNext: v.Phase == nextissuancelocal.ScaleApprovalPendingCleanupReview}, nil
+}

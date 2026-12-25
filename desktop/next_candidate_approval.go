@@ -122,3 +122,10 @@ func (w *NextCandidateApprovalWorkspace) Retry(ctx context.Context, review, sele
 	}
 	return w.Workspace.Retry(ctx, app.NextCandidateApprovalRequest{ReviewToken: review, SelectionToken: selection, ComparedCode: comparison, DisplayName: name, LocalGeneration: generation})
 }
+
+func (w *NextCandidateApprovalWorkspace) RecoveryStatus(ctx context.Context) (app.NextCandidateRecoveryStatus, error) {
+	if w == nil || w.Workspace == nil {
+		return app.NextCandidateRecoveryStatus{}, nextCandidateApprovalInputError()
+	}
+	return w.Workspace.RecoveryStatus(ctx)
+}

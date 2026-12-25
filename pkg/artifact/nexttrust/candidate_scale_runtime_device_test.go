@@ -190,6 +190,13 @@ func checkCandidateRuntimeReviewedDevice(t *testing.T, afterPin bool) {
 		t.Fatal(err)
 	}
 	access.Prior = prior
+	corrupt, err := nexttrust.CandidatePendingWithoutHistoryForTest(pending)
+	if err != nil {
+		t.Fatal("synthetic checksum-valid missing history fixture", err)
+	}
+	if err = nexttrust.CheckCandidateScaleDevicePendingHeader(ctx, delta, initial, prior, corrupt, x.f.budget.Fixture); err == nil {
+		t.Fatal("checksum valid missing signed top-level object accepted")
+	}
 	expectedGeneration := uint64(2)
 	if afterPin {
 		simulateReviewedAfterPin(t, x, second, store, delta, initial, prior, intent, pending, len(retained))
@@ -211,6 +218,14 @@ func checkCandidateRuntimeReviewedDevice(t *testing.T, afterPin bool) {
 	}
 	if x.r.publicationCounts() != before {
 		t.Fatal("wrong selected approval wrote")
+	}
+	recovery, err := runtime.ApprovalRecovery(ctx)
+	phase := nextissuancelocal.ScaleApprovalPendingReview
+	if afterPin {
+		phase = nextissuancelocal.ScaleApprovalPendingCleanupReview
+	}
+	if err != nil || recovery.Phase != phase || recovery.LocalGeneration != expectedGeneration || x.r.publicationCounts() != before {
+		t.Fatal("invalid recovery phase observation", recovery, err)
 	}
 	freshReview, err := runtime.ReviewPendingJoin(ctx, &second.input.Approval.Join)
 	if err != nil || freshReview == nil || freshReview.ComparisonNonce != reviewed.ComparedNonce {

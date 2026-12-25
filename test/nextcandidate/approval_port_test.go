@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -22,12 +24,15 @@ import (
 )
 
 type approvalPortFixture struct {
-	f       *taggedWorkspaceFixture
-	reader  *nexttrust.CandidateScaleAdmissionInput
-	join    nexttrust.CandidateReaderApproval
-	session *nextissuancelocal.ScaleStatusSession
-	fake    *clock.Fake
-	port    *app.NextCandidateApprovalWorkspace
+	f             *taggedWorkspaceFixture
+	reader        *nexttrust.CandidateScaleAdmissionInput
+	join          nexttrust.CandidateReaderApproval
+	session       *nextissuancelocal.ScaleStatusSession
+	wrongIdentity *nextissuancelocal.ScaleStatusSession
+	foreignPrior  *nextissuancelocal.ScaleStatusSession
+	stateDir      string
+	fake          *clock.Fake
+	port          *app.NextCandidateApprovalWorkspace
 }
 
 func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
@@ -50,7 +55,8 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := nextpinlocal.Open(t.TempDir())
+	stateDir := t.TempDir()
+	store, err := nextpinlocal.Open(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +111,19 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &approvalPortFixture{f: f, reader: reader, join: join, session: session, fake: fake, port: port}
+	_, wrongPair := device(t, 99)
+	wrongIdentity, err := nextissuancelocal.NewScaleStatusSession(svc, &access, f.budget, func(context.Context) (*agefile.HybridIdentity, error) { return wrongPair.Identity, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldAccess := access
+	oldAccess.Prior = gen
+	foreignPrior, err := nextissuancelocal.NewScaleStatusSession(svc, &oldAccess, f.budget, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &approvalPortFixture{foreignPrior: foreignPrior, f: f, reader: reader, join: join, session: session, wrongIdentity: wrongIdentity, stateDir: stateDir, fake: fake, port: port}
 }
 func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	t.Parallel()
@@ -113,6 +131,13 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	x := newApprovalPortFixture(t)
 	f, reader, join, session, fake, port := x.f, x.reader, x.join, x.session, x.fake, x.port
 
+	ready, err := port.RecoveryStatus(ctx)
+	if err != nil || ready.Phase != nextissuancelocal.ScaleApprovalReady || ready.Pending || ready.ReReviewRequired || ready.LocalGeneration != 2 {
+		t.Fatal(ready, err)
+	}
+	if out, e := x.wrongIdentity.ApprovalRecovery(ctx); out != nil || e == nil {
+		t.Fatal("unauthorized ready accepted", out, e)
+	}
 	getWrites := func() int { f.r.mu.Lock(); defer f.r.mu.Unlock(); return f.r.writes }
 	page, err := port.RosterPage(ctx, 0, false)
 	if err != nil || page.TotalPages != 1 || page.LocalGeneration != 2 || len(page.Choices) != 1 || page.Choices[0].Writer || len(page.Choices[0].Devices) != 1 || page.Choices[0].Devices[0] != reader.Approval.ExpectedDevice || page.Choices[0].Name != reader.Approval.Name {
@@ -181,6 +206,36 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 		t.Fatal("no real attempted publication")
 	}
 	before := getWrites()
+	pendingState, err := port.RecoveryStatus(ctx)
+	if err != nil || pendingState.Phase != nextissuancelocal.ScaleApprovalPendingReview || !pendingState.Pending || !pendingState.ReReviewRequired || pendingState.LocalPinAtPendingNext || pendingState.LocalGeneration != 2 {
+		t.Fatal(pendingState, err)
+	}
+	if out, e := x.wrongIdentity.ApprovalRecovery(ctx); out != nil || e == nil {
+		t.Fatal("unauthorized pending accepted", out, e)
+	}
+	if out, e := x.foreignPrior.ApprovalRecovery(ctx); out != nil || e == nil {
+		t.Fatal("foreign pending prior accepted", out, e)
+	}
+	pendingPath := filepath.Join(x.stateDir, "next-candidate-issuance.cbor")
+	wire, err := os.ReadFile(pendingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupt := bytes.Clone(wire)
+	corrupt[0] ^= 1
+	if err = os.WriteFile(pendingPath, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, e := port.RecoveryStatus(ctx); out.Pending || e == nil {
+		t.Fatal("corrupt pending falsely observed", out, e)
+	}
+	if err = os.WriteFile(pendingPath, wire, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if getWrites() != before {
+		t.Fatal("recovery observation wrote remotely")
+	}
+
 	if _, err := port.Approve(ctx, req); err == nil || getWrites() != before {
 		t.Fatal("duplicate token approved")
 	}
@@ -217,6 +272,13 @@ func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	}
 	if out, e := session.RosterChoices(ctx, 0, false); out != nil || e == nil {
 		t.Fatal("stale session roster page accepted", out, e)
+	}
+	ready, err = port.RecoveryStatus(ctx)
+	if err != nil || ready.Phase != nextissuancelocal.ScaleApprovalReady || ready.Pending || ready.ReReviewRequired || ready.LocalGeneration != 3 {
+		t.Fatal(ready, err)
+	}
+	if out, e := session.ApprovalRecovery(ctx); out != nil || e == nil {
+		t.Fatal("stale local pin recovery accepted", out, e)
 	}
 	current, err := port.Status(ctx)
 	if err != nil || current != done {

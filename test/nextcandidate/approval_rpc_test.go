@@ -15,6 +15,7 @@ import (
 	"github.com/enbu-net/enbu/desktop"
 	"github.com/enbu-net/enbu/desktop/rpc"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/artifact/nextissuancelocal"
 )
 
 type candidateApprovalRPCReply struct {
@@ -92,7 +93,7 @@ func TestCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T) {
 		}
 		return []any{review.Token, selection.Token, review.ComparisonCode, review.DisplayName, review.LocalGeneration}
 	}
-	for _, method := range []string{"NextCandidateApprovalStatus", "NextCandidateRosterPage", "NextCandidateReview", "NextCandidateSelect", "NextCandidateApprove", "NextCandidateRetry"} {
+	for _, method := range []string{"NextCandidateApprovalStatus", "NextCandidateApprovalRecovery", "NextCandidateRosterPage", "NextCandidateReview", "NextCandidateSelect", "NextCandidateApprove", "NextCandidateRetry"} {
 		if slices.Contains(rpc.Methods, method) {
 			t.Fatal("experimental approval registered", method)
 		}
@@ -106,6 +107,11 @@ func TestCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T) {
 	deny(callRaw([]byte(`{"jsonrpc":"2.0","id":{},"method":"NextCandidateApprovalStatus","params":[]}`)), "")
 	deny(callRaw([]byte(`{"jsonrpc":"2.0","id":1,"method":"NextCandidateApprovalStatus","params":[],"unknown":true}`)), "")
 	deny(callRaw([]byte(`{"jsonrpc":"2.0","method":"NextCandidateApprove","params":[]}`)), "")
+	var recovery app.NextCandidateRecoveryStatus
+	decode(call("NextCandidateApprovalRecovery"), &recovery)
+	if recovery.Phase != nextissuancelocal.ScaleApprovalReady || recovery.Pending || recovery.LocalGeneration != 2 {
+		t.Fatal(recovery)
+	}
 	req := reviewSelect(false)
 	bad := slices.Clone(req)
 	bad[2] = "00"
@@ -129,6 +135,14 @@ func TestCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T) {
 	f.r.mu.Unlock()
 	deny(call("NextCandidateApprove", req...), "")
 	before := writes()
+	decode(call("NextCandidateApprovalRecovery"), &recovery)
+	if recovery.Phase != nextissuancelocal.ScaleApprovalPendingReview || !recovery.Pending || !recovery.ReReviewRequired || recovery.LocalPinAtPendingNext || recovery.LocalGeneration != 2 {
+		t.Fatal(recovery)
+	}
+	if writes() != before {
+		t.Fatal("recovery observation wrote")
+	}
+
 	if before == 0 {
 		t.Fatal("missing actual publication attempts")
 	}
@@ -158,6 +172,10 @@ func TestCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T) {
 	deny(call("NextCandidateRetry", req...), apperr.CodeConflict)
 	var current app.NextCandidateStatus
 	decode(call("NextCandidateApprovalStatus"), &current)
+	decode(call("NextCandidateApprovalRecovery"), &recovery)
+	if recovery.Phase != nextissuancelocal.ScaleApprovalReady || recovery.Pending || recovery.LocalGeneration != 3 {
+		t.Fatal(recovery)
+	}
 	if current != done || writes() != before {
 		t.Fatal(current)
 	}
