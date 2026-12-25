@@ -71,7 +71,7 @@ func TestImDiskIsNotInstalledOnARM64(t *testing.T) {
 			continue
 		}
 		found = true
-		if condition := field(step, "if"); condition == nil || !strings.Contains(condition.Value, "runner.arch != 'ARM64'") {
+		if condition := field(step, "if"); condition == nil || condition.Value != "runner.os == 'Windows' && runner.arch != 'ARM64'" {
 			t.Fatal("the ImDisk installer would run on ARM64")
 		}
 	}
