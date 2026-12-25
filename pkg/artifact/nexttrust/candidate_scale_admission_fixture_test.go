@@ -16,16 +16,22 @@ import (
 )
 
 type CandidateScaleAdmissionForTestInput struct {
-	Initial  CandidateFixtureInput
-	Coverage CandidateFixtureLocator
-	Approval CandidateReaderApproval
-	Slot     uint64
-	Person   nextwire.PersonID
-	Commits  []CandidateFixtureLocator
+	Initial          CandidateFixtureInput
+	Coverage         CandidateFixtureLocator
+	Approval         CandidateReaderApproval
+	Slot             uint64
+	Person           nextwire.PersonID
+	Commits          []CandidateFixtureLocator
+	ExistingDevice   *nextwire.DeviceID
+	ExistingApproval nextwire.ApprovalID
 }
 
 func (in *CandidateScaleAdmissionForTestInput) intent() *candidateScaleAdmissionIntent {
-	return &candidateScaleAdmissionIntent{approval: in.Approval, slot: in.Slot, person: in.Person, commits: in.Commits}
+	out := &candidateScaleAdmissionIntent{approval: in.Approval, slot: in.Slot, person: in.Person, commits: in.Commits}
+	if in.ExistingDevice != nil {
+		out.existing = &candidateDeviceAdmissionSelection{device: *in.ExistingDevice, approval: in.ExistingApproval}
+	}
+	return out
 }
 
 type CandidateScaleAdmissionPlanForTest struct {

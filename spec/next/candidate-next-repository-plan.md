@@ -1352,3 +1352,40 @@ removal/rekey proof separately. Full same-person device authorization,
 approval continuity and roster/seat/pin/service transitions need
 their own reviewed composition, not a silent substitution of the
 person-admission API.
+
+### Actual same-person device admission (isolated direct-path candidate)
+
+The fixture now independently composes the signed Join request with
+explicit existing active device/approval, person ID and stable seat
+slot. Existing name, scope rights, other device approval IDs and leaf
+position remain exact; only a new active device with a fresh approval
+is appended. Every old device's actual seat/card and prior leaf wrap
+set are checked. The complete current inventory must establish that
+the new device was not already admitted, and the new roster/seat
+indexes independently verify the exact one-page edits. The changed
+leaf/path and scope key are refreshed, retaining sibling objects.
+The signed next Anchor, canonical Snapshot/Coverage and history
+are independently verified; both existing and new selected recipient
+identities separately reopen the updated scope and Snapshot. The
+old/new scope keys cannot open the other's authenticated data.
+
+Five synthetic people, depth two, one newly joined second device:
+local HTTP preseeded old roots, actual publication and readback. The
+author reads 23 selected objects (tree three), introduces ten control
+objects, publishes 16 objects and three manifests. Independent
+authority readback reads 47 objects/six manifests after initial 19
+objects/five manifests, and new/existing selected recipient readbacks
+read nine/two and eight/three respectively. Exact one live value and
+history event survive. Negative cases include wrong selected person,
+existing approval, slot, nonce, recipient identity and retained-root
+routing. These are selected fixture results, not a production workload.
+
+This first lane deliberately rejects the authority's own person,
+suspension and stale identity re-admission; it does not expose a
+public candidate service/outbox/pin API for same-person admissions
+yet, change per-person rights, assert all remote recipient private
+key possession, or claim a 1,000-person × three-device result. The
+existing public scale admission input still means a new distinct
+person and does not silently accept this operation. Future explicitly
+authorized same-person transitions must carry the full selected
+existing-device approval in their durable pending plan.

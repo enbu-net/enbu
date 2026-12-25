@@ -97,6 +97,12 @@ func candidateSeatEditedPeople(before []nextwire.Seat, edit *candidateSeatPageEd
 		}
 		leaf := edit.leaf
 		return slices.Insert(seats, at, nextwire.Seat{Device: edit.device, Leaf: &leaf}), nil
+	case candidateMembershipDeviceAdmission:
+		if found || inventory == nil || inventory.hasDevice(edit.device) || !inventory.hasLeaf(edit.leaf) {
+			return nil, ErrCandidateMembershipTransition
+		}
+		leaf := edit.leaf
+		return slices.Insert(seats, at, nextwire.Seat{Device: edit.device, Leaf: &leaf}), nil
 	case CandidateMembershipReaderRemoval:
 		if !found || seats[at].Leaf == nil || *seats[at].Leaf != edit.leaf || seats[at].Pause != nil {
 			return nil, artifact.ErrAuthority

@@ -106,7 +106,7 @@ func candidateRosterPageGeneration(old *candidateAuthenticatedScope, mode Candid
 		}
 		return nil
 	}
-	if mode != CandidateMembershipReaderAdmission && mode != CandidateMembershipReaderRemoval {
+	if mode != CandidateMembershipReaderAdmission && mode != CandidateMembershipReaderRemoval && mode != candidateMembershipDeviceAdmission {
 		return artifact.ErrInvalid
 	}
 	if prev == ^uint64(0) || generation != prev+1 || bytes.Equal(old.key, key) {

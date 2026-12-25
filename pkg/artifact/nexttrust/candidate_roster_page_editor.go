@@ -17,6 +17,7 @@ type candidateRosterPageEdit struct {
 	person                         nextwire.PersonID
 	device                         nextwire.DeviceID
 	expectedApproval, nextApproval nextwire.ApprovalID
+	existingDevice                 nextwire.DeviceID
 	added                          *nextwire.RosterPerson
 }
 type candidateRosterPagePlan struct {
@@ -83,6 +84,17 @@ func candidateRosterEditedPeople(before []nextwire.RosterPerson, edit *candidate
 			return nil, ErrCandidateMembershipTransition
 		}
 		return slices.Insert(people, at, *edit.added), nil
+	}
+	if edit.mode == candidateMembershipDeviceAdmission {
+		if !found || edit.added != nil {
+			return nil, artifact.ErrAuthority
+		}
+		next, err := candidateAppendApprovedDevice(&people[at], edit, inventory)
+		if err != nil {
+			return nil, err
+		}
+		people[at] = *next
+		return people, nil
 	}
 	if !found || edit.added != nil || len(people[at].Devices) != 1 || people[at].Devices[0].Device != edit.device || people[at].Devices[0].Approval != edit.expectedApproval {
 		return nil, artifact.ErrAuthority

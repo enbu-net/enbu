@@ -205,3 +205,13 @@ func (m *candidateRosterMembership) add(id nextwire.DeviceID, leaf uint64) error
 	m.addedLeaves[leaf] = true
 	return nil
 }
+
+// A separately verified same-person addition introduces a device, not a
+// person or leaf. This must follow full current roster and seat checks.
+func (m *candidateRosterMembership) addDevice(id nextwire.DeviceID, leaf uint64) error {
+	if m.hasDevice(id) || !m.hasLeaf(leaf) {
+		return ErrCandidateMembershipTransition
+	}
+	m.addedDevices[id] = true
+	return nil
+}

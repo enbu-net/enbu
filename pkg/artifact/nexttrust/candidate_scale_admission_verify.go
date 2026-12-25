@@ -25,7 +25,7 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 	if old.retiredScaleDevices[join.Device] {
 		return nil, ErrHandoverUnsupported
 	}
-	if s.membership.hasDevice(join.Device) || s.membership.hasLeaf(intent.slot) {
+	if s.membership.hasDevice(join.Device) || intent.existing == nil && s.membership.hasLeaf(intent.slot) {
 		return nil, ErrCandidateMembershipTransition
 	}
 	cut, err := candidateReadExactSuccessor(ctx, reader, s, &loc.Anchor, b)
@@ -60,7 +60,12 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 	// Carry only the verified in-operation initial inventory and additions.
 	// This is not a durable restart proof.
 	next.membership = &candidateRosterMembership{initial: s.membership.initial, addedDevices: maps.Clone(s.membership.addedDevices), addedLeaves: maps.Clone(s.membership.addedLeaves)}
-	if err = next.membership.add(join.Device, intent.slot); err != nil {
+	if intent.existing != nil {
+		err = next.membership.addDevice(join.Device, intent.slot)
+	} else {
+		err = next.membership.add(join.Device, intent.slot)
+	}
+	if err != nil {
 		return nil, err
 	}
 	keep = true
@@ -70,6 +75,9 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 func candidateCheckScaleAdmissionControl(ctx context.Context, reader candidateObjectReader, s, next *candidateAuthenticatedScope, intent *candidateScaleAdmissionIntent, join *nextwire.UnverifiedJoinRequest, b CandidateFixtureBudget) error {
 	if err := candidateCheckEmptyPaths(ctx, reader, next.trust, b); err != nil {
 		return err
+	}
+	if intent.existing != nil {
+		return candidateCheckScaleDeviceAdmissionControl(ctx, reader, s, next, intent, join, b)
 	}
 	role, err := next.roleFor(ctx, reader, join.Device, nil, b)
 	if err != nil {

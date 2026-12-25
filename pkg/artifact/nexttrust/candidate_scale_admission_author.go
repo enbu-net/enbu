@@ -13,6 +13,7 @@ type candidateScaleAdmissionIntent struct {
 	slot     uint64
 	person   nextwire.PersonID
 	commits  []CandidateFixtureLocator
+	existing *candidateDeviceAdmissionSelection
 }
 type candidateScaleAdmissionPlan struct {
 	Cut                                                   CandidateFixtureCut
@@ -38,6 +39,9 @@ func candidateAuthorScaleAdmission(ctx context.Context, reader candidateObjectRe
 	}
 	if old.retiredScaleDevices[join.Device] {
 		return nil, ErrHandoverUnsupported
+	}
+	if intent.existing != nil {
+		return candidateAuthorScaleDeviceAdmission(ctx, reader, old, intent, join, wire, signer, b)
 	}
 	if s.membership.hasDevice(join.Device) || s.membership.hasLeaf(intent.slot) {
 		return nil, ErrCandidateMembershipTransition
@@ -76,11 +80,16 @@ func candidateSealScaleAdmission(ctx context.Context, reader candidateObjectRead
 	}
 	defer clear(key)
 	rosterEdit := &candidateRosterPageEdit{mode: CandidateMembershipReaderAdmission, person: member.ID, device: device, added: member}
+	approval := member.Devices[0].Approval
+	if intent.existing != nil {
+		approval = member.Devices[len(member.Devices)-1].Approval
+		rosterEdit = intent.deviceEdit(device, approval)
+	}
 	roster, err := candidateAuthorRosterPageEdit(ctx, reader, s, rosterEdit, cut, key, b.Fixture)
 	if err != nil {
 		return nil, err
 	}
-	seatEdit := &candidateSeatPageEdit{mode: CandidateMembershipReaderAdmission, device: device, leaf: intent.slot}
+	seatEdit := &candidateSeatPageEdit{mode: rosterEdit.mode, device: device, leaf: intent.slot}
 	seat, err := candidateAuthorSeatPageEdit(ctx, reader, s, seatEdit, cut, b.Fixture)
 	if err != nil {
 		return nil, err
@@ -112,5 +121,5 @@ func candidateSealScaleAdmission(ctx context.Context, reader candidateObjectRead
 	if err != nil {
 		return nil, err
 	}
-	return &candidateScaleAdmissionPlan{Cut: plan.Cut, Bundles: plan.Bundles, Participant: device, Approval: member.Devices[0].Approval, Generation: cut.Keys.Generation, TreeReads: tree.reads, TreeIntroduced: len(tree.introduced), RosterChanged: roster.changedPages, SeatChanged: seat.changedPages}, nil
+	return &candidateScaleAdmissionPlan{Cut: plan.Cut, Bundles: plan.Bundles, Participant: device, Approval: approval, Generation: cut.Keys.Generation, TreeReads: tree.reads, TreeIntroduced: len(tree.introduced), RosterChanged: roster.changedPages, SeatChanged: seat.changedPages}, nil
 }
