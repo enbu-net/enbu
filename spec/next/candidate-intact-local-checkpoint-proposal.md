@@ -289,3 +289,53 @@ process and integrating that exact recovery/cleanup path into the
 candidate CLI/desktop shared service remain separate next steps.
 No protocol CDDL, existing default runtime, installed GUI or live
 provider write.
+
+## Explicit shared candidate signed membership runtime (fourth experiment)
+
+The candidate publication orchestrator now has a small internal store
+boundary; the existing public `New`/`NewMembership` constructors and
+their v1 persistence path retain the original behavior. A separate
+`NewSignedMembership` explicitly selects the signed store only for
+scale admission steps (v3/v4). Other steps are refused before staging
+or publication. The candidate local constructor reads actual signed
+initial Root/Grant/Anchor and immutable authority card under the
+trusted genesis and exact candidate profile, then verifies the signed
+local state belongs to that exact workspace/scope/device/Root/Grant
+identity. It does not infer current authority from a caller-supplied
+raw card or discover newer records.
+
+The existing shared `begin/resume` path revalidates the exact pending
+intent/selection, publishes in the same existing Snapshot, Coverage,
+Anchor order and independently checks actual readback. Only then does
+the signed adapter derive the exact resulting expected-generation pin
+from the actual scale receipt, match the exact pending operation, get
+the existing operation-owned signer, prepare the signed local state
+and atomically complete it with the exact pending cleanup. The signer
+is closed after use. A missing/unavailable signer after successful
+remote publication and independent readback leaves the original
+signed prior and exact pending intact. An exact already-next retry
+requires no new local signature and performs no provider writes;
+it still must independently revalidate the actual receipt.
+
+Actual synthetic loopback source: a real partial v3 upload, followed
+by a fresh explicit constructor and independently reconstructed
+Genesis authority proof, then a deliberately unavailable signer
+after successful independent readback, both retain the exact prior and
+pending. A further fresh constructor and exact retry completes seq1/
+gen2. An idempotent completed retry with signer unavailable neither
+obtains a signer nor writes the provider. The existing shared
+`ScaleStatusSession` then selects the actual prior existing person/
+device and prepares/executes actual v4 same-person admission, advances
+to seq2/gen3 and observes the new exact current status. The incorrect
+authority identity constructor and unrelated first-Cut operation are
+rejected before pending writes or signer acquisition. The fixture
+uses operation-owned synthetic signer wrappers, not measured hardware
+signer latency.
+
+This is explicit **candidate shared service** integration, not default
+CLI/GUI or actual installed native UI, nor a fresh real process
+authority reconstruction after old data was pruned. The pre-GC bounded
+prior witness path and signed exact read-only checkpoint remain
+distinct; the latter must not mint authority issuance proof. No new
+remote owner discovery, current-term activation, normative CDDL or
+live GHCR.

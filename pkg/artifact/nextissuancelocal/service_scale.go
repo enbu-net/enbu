@@ -99,7 +99,7 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, device *nexttrus
 	retained := maps.Clone(in.Retained)
 	proof := in.Prior
 	maxRoutes := in.MaxRoutes
-	return issuanceStep{prior: prior.Sequence, priorValue: &prior, baseRoots: len(s.base),
+	return issuanceStep{scale: true, prior: prior.Sequence, priorValue: &prior, baseRoots: len(s.base),
 		reverify: func(ctx context.Context, r *nexttrust.CandidateFixtureOCIReader, pending *nexttrust.CandidateIssuance) (*nexttrust.VerifiedCandidateIssuance, error) {
 			delta, err := nexttrust.NewCandidateDeltaFixtureReader(r, routes, maxRoutes)
 			if err != nil {

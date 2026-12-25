@@ -14,8 +14,19 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 )
 
+// The original v1 Store continues to implement these exact operations.
+// The explicit signed adapter supplies a separate persistence mode; the
+// shared orchestrator owns actual verification and transport ordering.
+type candidateIssuanceStore interface {
+	Read(ctx context.Context) (*nexttrust.CandidatePinState, error)
+	ReadIssuance(ctx context.Context) (*nexttrust.CandidateIssuance, error)
+	StageIssuance(ctx context.Context, plan *nexttrust.VerifiedCandidateIssuance, expected uint64) (*nexttrust.CandidateIssuance, error)
+	CompleteIssuance(ctx context.Context, receipt *nexttrust.CandidatePinReceipt, expected uint64) (*nexttrust.CandidatePinState, error)
+}
+
 type Service struct {
-	store               *nextpinlocal.Store
+	store               candidateIssuanceStore
+	signed              bool
 	publisher           *nextfixtureoci.LocalFixturePublisher
 	host, control, data string
 	base                []nexttrust.CandidateOCIRootBinding
@@ -26,7 +37,7 @@ type Service struct {
 // bindings for the corresponding verified step. It performs no network write, no initialization of the pin and
 // no creation of the caller-supplied dedicated state directory.
 func New(store *nextpinlocal.Store, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
-	if len(base) != 6 && len(base) != 7 && len(base) != 10 {
+	if store == nil || len(base) != 6 && len(base) != 7 && len(base) != 10 {
 		return nil, artifact.ErrInvalid
 	}
 	return newService(store, host, control, data, base, b)
@@ -36,12 +47,12 @@ func New(store *nextpinlocal.Store, host, control, data string, base []nexttrust
 // The authority proof, not a sequence-specific root count, determines
 // whether the supplied current checkpoint and intent roots suffice.
 func NewMembership(store *nextpinlocal.Store, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
-	if len(base) < 6 {
+	if store == nil || len(base) < 6 {
 		return nil, artifact.ErrInvalid
 	}
 	return newService(store, host, control, data, base, b)
 }
-func newService(store *nextpinlocal.Store, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
+func newService(store candidateIssuanceStore, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
 	if store == nil || b.Roots.MaxRoots < len(base)+3 {
 		return nil, artifact.ErrInvalid
 	}
@@ -94,6 +105,9 @@ func (s *Service) begin(ctx context.Context, plan *nexttrust.VerifiedCandidateIs
 	if s == nil || len(s.base) != step.baseRoots {
 		return nil, artifact.ErrInvalid
 	}
+	if s.signed && !step.scale {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	prior, _, err := plan.Positions()
 	if err != nil {
 		return nil, err
@@ -135,6 +149,9 @@ func (s *Service) readAndResume(ctx context.Context, step issuanceStep, expected
 	if s == nil || len(s.base) != step.baseRoots {
 		return nil, artifact.ErrInvalid
 	}
+	if s.signed && !step.scale {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	pending, err := s.store.ReadIssuance(ctx)
 	if err != nil {
 		return nil, err
@@ -142,6 +159,9 @@ func (s *Service) readAndResume(ctx context.Context, step issuanceStep, expected
 	return s.resume(ctx, pending, step, expected)
 }
 func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuance, step issuanceStep, expected uint64) (*CandidateIssuanceCompletion, error) {
+	if s.signed && !step.scale {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	current, err := s.store.Read(ctx)
 	if err != nil {
 		return nil, err

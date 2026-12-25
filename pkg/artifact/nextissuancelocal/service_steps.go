@@ -7,6 +7,7 @@ import (
 )
 
 type issuanceStep struct {
+	scale      bool
 	prior      uint64
 	priorValue *nexttrust.CandidatePinValue
 	baseRoots  int
