@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getRequestedSettings, updateSettings } from "../../lib/settings";
-import { useSettings } from "../../lib/use-settings";
+import { useSettings, useSettingsStatus } from "../../lib/use-settings";
 import { clampSidebarWidth, maxSidebarWidth } from "./sidebar-width";
 
 function subscribeResize(onChange: () => void): () => void {
@@ -15,10 +15,12 @@ function readViewportWidth(): number {
 /** The sidebar's width: the setting, kept narrow enough to leave the page room. */
 export function useSidebarWidth() {
   const { sidebarWidth } = useSettings();
+  const { available } = useSettingsStatus();
   const viewportWidth = useSyncExternalStore(subscribeResize, readViewportWidth);
   const maxVisibleWidth = maxSidebarWidth(viewportWidth);
-  const resize = (width: number) =>
-    void updateSettings({ sidebarWidth: clampSidebarWidth(width, viewportWidth) });
+  const resize = (width: number) => {
+    if (available) void updateSettings({ sidebarWidth: clampSidebarWidth(width, viewportWidth) });
+  };
   const resizeBy = (delta: number) =>
     resize(
       Math.min(getRequestedSettings().sidebarWidth, maxSidebarWidth(readViewportWidth())) + delta,
@@ -26,6 +28,7 @@ export function useSidebarWidth() {
   return {
     visibleWidth: Math.min(sidebarWidth, maxVisibleWidth),
     maxVisibleWidth,
+    available,
     resize,
     resizeBy,
   };

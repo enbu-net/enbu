@@ -140,6 +140,7 @@ function saveSettings(settings: Settings) {
 export type SettingsPersistence = {
   load: () => Promise<unknown>;
   save: (previous: Settings | null, settings: Settings) => Promise<void>;
+  setBusy?: (busy: boolean) => Promise<void>;
 };
 
 // Keep committed preferences separate from pending UI requests. Coalesce
@@ -151,7 +152,7 @@ export function createSettingsState(
 ) {
   const store = createStore<Settings>(read());
   const requested = createStore<Settings>(store.get());
-  const status = createStore({ saving: false, failed: false });
+  const status = createStore({ saving: false, failed: false, available: true });
   type Pending = {
     patch: Partial<Settings>;
     result: Promise<boolean>;
@@ -177,14 +178,15 @@ export function createSettingsState(
 
   async function initialize(native: SettingsPersistence): Promise<void> {
     persistence = native;
-    status.set({ saving: true });
+    status.set({ saving: true, available: false });
+    initialized = false;
     try {
       const saved = await native.load();
       const next = saved === null ? migrate() : parseSettings(saved);
       if (saved === null) await native.save(null, next);
       apply(next);
       initialized = true;
-      status.set({ failed: false });
+      status.set({ failed: false, available: true });
     } catch (err) {
       console.error("loading desktop preferences failed", err);
       initialized = false;
@@ -194,7 +196,7 @@ export function createSettingsState(
     }
   }
 
-  async function drain(native: SettingsPersistence): Promise<boolean> {
+  async function writeQueued(native: SettingsPersistence): Promise<boolean> {
     let allSaved = true;
     while (queued) {
       const job = queued;
@@ -211,7 +213,10 @@ export function createSettingsState(
         saved = true;
       } catch (err) {
         console.error("saving desktop preferences failed", err);
-        if (err instanceof AppError && err.payload.code === "conflict") initialized = false;
+        if (err instanceof AppError && err.payload.code === "conflict") {
+          initialized = false;
+          status.set({ available: false });
+        }
         status.set({ failed: true });
         allSaved = false;
       } finally {
@@ -220,6 +225,29 @@ export function createSettingsState(
         job.complete(saved);
       }
     }
+    return allSaved;
+  }
+
+  async function drain(native: SettingsPersistence): Promise<boolean> {
+    let allSaved = true;
+    do {
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- acquire the host gate before writes.
+        if (native.setBusy) await native.setBusy(true);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one queue owner.
+        if (!(await writeQueued(native))) allSaved = false;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- release only after this queue drains.
+        if (native.setBusy) await native.setBusy(false);
+      } catch (err) {
+        console.error("native preference save gate failed", err);
+        initialized = false;
+        status.set({ failed: true, available: false });
+        allSaved = false;
+        queued?.complete(false);
+        queued = undefined;
+        updateRequested();
+      }
+    } while (queued);
     drainResult = undefined;
     draining = false;
     status.set({ saving: false });

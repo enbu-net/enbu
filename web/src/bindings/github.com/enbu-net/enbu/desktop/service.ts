@@ -293,6 +293,14 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
 }
 
 /**
+ * SetDisplayPreferencesBusy marks the lifetime of the frontend save queue,
+ * rather than just an individual file write.
+ */
+export function SetDisplayPreferencesBusy(busy: boolean): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetDisplayPreferencesBusy", busy);
+}
+
+/**
  * SetDotenvEditorOpen gates normal native window close while the editor is
  * open. The webview acquires the gate before exposing editable inputs.
  */

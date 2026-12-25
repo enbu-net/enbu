@@ -102,6 +102,30 @@ describe("text size", () => {
   });
 });
 
+it("blocks preference editing and implicit copy until native initialization finishes", async () => {
+  const state = createSettingsState(
+    () => defaultSettings,
+    () => {},
+  );
+  let finish!: (value: Settings) => void;
+  const pending = new Promise<Settings>((resolve) => {
+    finish = resolve;
+  });
+  const save = vi
+    .fn<(previous: Settings | null, next: Settings) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  const initializing = state.initialize({ load: () => pending, save });
+  expect(state.getStatus().available).toBe(false);
+  expect(state.clipboardAvailable()).toBe(false);
+  expect(await state.update({ fontSize: 18 })).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+  finish({ ...defaultSettings, fontSize: 19 });
+  await initializing;
+  expect(state.get().fontSize).toBe(19);
+  expect(state.getStatus().available).toBe(true);
+  expect(state.clipboardAvailable()).toBe(true);
+});
+
 function deferredWrite() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => {
@@ -175,6 +199,7 @@ describe("desktop settings persistence", () => {
     expect(await a).toBe(true);
     await Promise.resolve();
     expect(state.get().fontSize).toBe(15);
+    expect(state.getRequested().fontSize).toBe(16);
     expect(save).toHaveBeenLastCalledWith(
       { ...defaultSettings, fontSize: 15 },
       { ...defaultSettings, fontSize: 16, sidebarWidth: 300 },
@@ -183,7 +208,7 @@ describe("desktop settings persistence", () => {
     expect(await b).toBe(true);
     expect(await c).toBe(true);
     expect(state.get()).toEqual({ ...defaultSettings, fontSize: 16, sidebarWidth: 300 });
-    expect(state.getStatus()).toEqual({ saving: false, failed: false });
+    expect(state.getStatus()).toEqual({ saving: false, failed: false, available: true });
     expect(write).toHaveBeenCalledTimes(2);
   });
 
@@ -280,5 +305,32 @@ describe("desktop settings persistence", () => {
     await closing;
     expect(closed).toHaveBeenCalledExactlyOnceWith(true);
     expect(state.get().sidebarWidth).toBe(268);
+  });
+  it("keeps the native busy gate until queued writes and their acknowledgments are complete", async () => {
+    const state = createSettingsState(
+      () => defaultSettings,
+      () => {},
+    );
+    const first = deferredWrite();
+    const second = deferredWrite();
+    const busy = vi.fn<(value: boolean) => Promise<void>>().mockResolvedValue(undefined);
+    const save = vi
+      .fn<(previous: Settings | null, next: Settings) => Promise<void>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await state.initialize({ load: async () => defaultSettings, save, setBusy: busy });
+    const a = state.update({ sidebarWidth: 258 });
+    await Promise.resolve();
+    await Promise.resolve();
+    const b = state.update({ sidebarWidth: 268 });
+    const closing = state.prepareClose();
+    expect(busy.mock.calls).toEqual([[true]]);
+    first.resolve();
+    expect(await a).toBe(true);
+    expect(busy.mock.calls).toEqual([[true]]);
+    second.resolve();
+    expect(await b).toBe(true);
+    expect(await closing).toBe(true);
+    expect(busy.mock.calls).toEqual([[true], [false]]);
   });
 });

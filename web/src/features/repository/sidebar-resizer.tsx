@@ -11,6 +11,7 @@ export function SidebarResizer({
   maxVisibleWidth,
   resize,
   resizeBy,
+  available,
 }: {
   sidebar: RefObject<HTMLElement | null>;
 } & ReturnType<typeof useSidebarWidth>) {
@@ -23,7 +24,8 @@ export function SidebarResizer({
       aria-valuemin={sidebarWidthRange.min}
       aria-valuemax={maxVisibleWidth}
       aria-valuenow={visibleWidth}
-      tabIndex={0}
+      tabIndex={available ? 0 : -1}
+      aria-disabled={!available}
       position="absolute"
       right="-4px"
       top="0"
@@ -35,7 +37,7 @@ export function SidebarResizer({
       _hover={{ bg: "border.strong" }}
       _focusVisible={{ outline: "2px solid", outlineColor: "accent.default" }}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (!available || event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
@@ -49,6 +51,7 @@ export function SidebarResizer({
       }}
       onDoubleClick={() => resize(defaultSettings.sidebarWidth)}
       onKeyDown={(event) => {
+        if (!available) return;
         switch (event.key) {
           case "ArrowLeft":
             resizeBy(-10);

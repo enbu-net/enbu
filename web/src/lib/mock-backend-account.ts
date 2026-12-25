@@ -115,6 +115,7 @@ export const accountMethods = {
   },
   async SaveDisplayPreferences(): Promise<void> {},
   async EnableDisplayCloseFlush(): Promise<void> {},
+  async SetDisplayPreferencesBusy(): Promise<void> {},
   async CompleteDisplayCloseFlush(): Promise<boolean> {
     return false;
   },

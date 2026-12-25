@@ -1,6 +1,9 @@
 package desktop
 
-import "sync/atomic"
+import (
+	"log/slog"
+	"sync/atomic"
+)
 
 const (
 	displayCloseDisabled uint32 = iota
@@ -15,12 +18,14 @@ const (
 // explicitly complete it after the frontend has drained the queue.
 type displayCloseGate struct {
 	state   atomic.Uint32
+	busy    atomic.Bool
 	request func()
 	close   func()
 }
 
 // EnableDisplayCloseFlush is called after the frontend installed its listener.
 func (s *Service) EnableDisplayCloseFlush() {
+	slog.Debug("enabling native display close flush")
 	g := &s.displayClose
 	if g.request == nil || g.close == nil {
 		return
@@ -29,6 +34,23 @@ func (s *Service) EnableDisplayCloseFlush() {
 		// A language change can reload the WebView during the native request.
 		g.request()
 	}
+}
+
+// SetDisplayPreferencesBusy marks the lifetime of the frontend save queue,
+// rather than just an individual file write.
+func (s *Service) SetDisplayPreferencesBusy(busy bool) {
+	s.displayClose.busy.Store(busy)
+}
+
+// RequestApplicationQuit leaves an idle macOS system termination alone. A
+// window-close request still uses RequestNativeClose to flush edits before
+// their first bridge call can be observed by the host. During an active
+// write, the existing Wails boolean quit contract can only veto.
+func RequestApplicationQuit(s *Service) bool {
+	if DotenvEditorOpen(s) {
+		return false
+	}
+	return !s.displayClose.busy.Load() || RequestNativeClose(s)
 }
 
 // RequestNativeClose allows close before the WebView is interactive, otherwise

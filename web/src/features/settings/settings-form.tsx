@@ -9,6 +9,7 @@ import {
   updateSettings,
   type Settings,
 } from "../../lib/settings";
+import { useSettingsStatus } from "../../lib/use-settings";
 import { m } from "../../paraglide/messages";
 import { AccountList } from "./account-list";
 import { Section } from "./section";
@@ -26,6 +27,7 @@ export function SettingsForm({
   version: string;
   onAddAccount: () => void;
 }) {
+  const { available } = useSettingsStatus();
   return (
     <VStack alignItems="stretch" gap="8">
       <AccountList onAddAccount={onAddAccount} />
@@ -42,6 +44,7 @@ export function SettingsForm({
           <Row label={<Label htmlFor="sidebar-width">{m.settings_sidebarWidth()}</Label>}>
             <NumberSetting
               id="sidebar-width"
+              disabled={!available}
               value={settings.sidebarWidth}
               range={sidebarWidthRange}
               onCommit={(sidebarWidth) => void updateSettings({ sidebarWidth })}
@@ -53,6 +56,7 @@ export function SettingsForm({
           >
             <NumberSetting
               id="font-size"
+              disabled={!available}
               value={settings.fontSize}
               range={fontSizeRange}
               onCommit={(fontSize) => void updateSettings({ fontSize })}
@@ -69,6 +73,7 @@ export function SettingsForm({
           >
             <NumberSetting
               id="clipboard-clear"
+              disabled={!available}
               value={settings.clipboardClearSeconds}
               range={clipboardClearRange}
               onCommit={(clipboardClearSeconds) => void updateSettings({ clipboardClearSeconds })}

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -20,6 +21,7 @@ type DisplayPreferencesState struct {
 // GetDisplayPreferences returns the desktop's durable preferences, or marks
 // them absent on the first launch using this storage.
 func (s *Service) GetDisplayPreferences() (DisplayPreferencesState, error) {
+	slog.Debug("loading native display preferences")
 	p, err := config.LoadDisplayPreferences(s.app.DataDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return DisplayPreferencesState{}, nil
@@ -32,6 +34,7 @@ func (s *Service) GetDisplayPreferences() (DisplayPreferencesState, error) {
 
 // SaveDisplayPreferences persists an edited, complete preference document.
 func (s *Service) SaveDisplayPreferences(previous DisplayPreferencesState, p config.DisplayPreferences) error {
+	slog.Debug("saving native display preferences")
 	if !p.Valid() {
 		return publicError(apperr.New(apperr.CodeInvalidArgument, "invalid display preferences", nil))
 	}

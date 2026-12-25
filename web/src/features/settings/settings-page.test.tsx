@@ -150,7 +150,7 @@ describe("SettingsPage", () => {
 });
 
 describe("pending native preference UI", () => {
-  it("keeps later numeric input when the earlier value is acknowledged", async () => {
+  it("preserves requested numeric input and accepts an independent resize while focused", async () => {
     const commit = vi.fn();
     function show(value: number) {
       act(() =>
@@ -169,10 +169,12 @@ describe("pending native preference UI", () => {
     const input = container.querySelector<HTMLInputElement>("#test-number");
     typeInto(input, "6");
     typeInto(input, "60");
-    show(6);
+    show(60);
     expect(input?.value).toBe("60");
-    typeInto(input, "600");
-    expect(commit.mock.calls).toEqual([[6], [60], [600]]);
+    show(340);
+    expect(input?.value).toBe("340");
+    typeInto(input, "341");
+    expect(commit.mock.calls).toEqual([[6], [60], [341]]);
   });
 
   it("does not expose an editable JSON draft while a save is pending", () => {

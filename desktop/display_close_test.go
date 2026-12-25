@@ -41,3 +41,27 @@ func TestDisplayCloseFlush(t *testing.T) {
 		t.Fatal("duplicate completion closed twice")
 	}
 }
+
+func TestApplicationQuitAllowsIdleSystemTermination(t *testing.T) {
+	t.Parallel()
+	s := NewService(newTestApp(t))
+	requests := 0
+	s.displayClose.request = func() { requests++ }
+	s.displayClose.close = func() {}
+	s.EnableDisplayCloseFlush()
+	if !RequestApplicationQuit(s) || requests != 0 {
+		t.Fatal("idle application quit was intercepted")
+	}
+	s.SetDisplayPreferencesBusy(true)
+	if RequestApplicationQuit(s) || requests != 1 {
+		t.Fatal("active save was not deferred")
+	}
+	s.SetDisplayPreferencesBusy(false)
+	if !s.CompleteDisplayCloseFlush(true) || !RequestApplicationQuit(s) {
+		t.Fatal("saved application quit remained blocked")
+	}
+	s.SetDotenvEditorOpen(true)
+	if RequestApplicationQuit(s) {
+		t.Fatal("dirty editor guard was bypassed")
+	}
+}

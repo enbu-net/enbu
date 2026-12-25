@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 import { host } from "./lib/host";
-import { installExternalLinkHandling, onNativeDisplayClose } from "./lib/platform";
+import { installExternalLinkHandling, onNativeDisplayClose, pageLoaded } from "./lib/platform";
 import {
   initializeSettingsPersistence,
   startTextSize,
@@ -45,23 +45,25 @@ async function completeNativeClose() {
   nativeClosing = false;
 }
 
-async function start() {
+function start() {
   if (host === "desktop" && window.location.pathname !== "/setup") {
-    await initializeSettingsPersistence({
+    onNativeDisplayClose(() => {
+      void completeNativeClose();
+    });
+    void initializeSettingsPersistence({
       load: async () => {
+        await pageLoaded();
+        await backend.EnableDisplayCloseFlush();
         const result = await backend.GetDisplayPreferences();
         return result.found ? result.preferences : null;
       },
+      setBusy: backend.SetDisplayPreferencesBusy,
       save: (previous, next) =>
         backend.SaveDisplayPreferences(
           { found: previous !== null, preferences: previous ?? defaultSettings },
           next,
         ),
     });
-    onNativeDisplayClose(() => {
-      void completeNativeClose();
-    });
-    await backend.EnableDisplayCloseFlush();
   }
   installExternalLinkHandling();
   // Switching the language reloads the page, so the document language is set once:
@@ -84,4 +86,4 @@ async function start() {
     </StrictMode>,
   );
 }
-void start();
+start();

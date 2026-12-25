@@ -379,7 +379,11 @@ func findFontControl(_ ax: AXUIElement, _ pid: pid_t) -> AXUIElement? {
 }
 
 func fontControl(_ ax: AXUIElement, _ pid: pid_t, stage: String = "app-owned Font size control") throws -> AXUIElement {
-    try wait(stage) { findFontControl(ax, pid) }
+    try wait(stage) {
+        guard let field = findFontControl(ax, pid),
+              attr(field, kAXEnabledAttribute) as? Bool == true else { return nil }
+        return field
+    }
 }
 
 func fontValue(_ node: AXUIElement) -> Int? {
@@ -543,6 +547,23 @@ func run(_ bundle: URL) throws {
     try malformed.write(to: descriptor)
     let config = profile.appendingPathComponent("enbu/gui.toml")
     let display = profile.appendingPathComponent("enbu/display.json")
+    var completed = false
+    defer {
+        if !completed {
+            // The disposable profile contains only controlled synthetic smoke data.
+            // Keep the diagnostic bounded before its directory is removed.
+            let logs = root.appendingPathComponent("Library/Logs/enbu")
+            if let entries = try? fm.contentsOfDirectory(atPath: logs.path) {
+                for own in entries.sorted().suffix(3) {
+                    if let contents = try? String(contentsOf: logs.appendingPathComponent(own), encoding: .utf8) {
+                        output("Native startup log \(own) (last 30 lines):")
+                        for line in contents.split(separator: "\n").suffix(30) { output(String(line)) }
+                    }
+                }
+            }
+            output("Native startup: display file exists=\(fm.fileExists(atPath: display.path))")
+        }
+    }
     let enbu = bundle.appendingPathComponent("Contents/MacOS/enbu-desktop")
     guard fm.isExecutableFile(atPath: enbu.path) else { throw Failure("not a built enbu .app") }
 
@@ -766,6 +787,7 @@ func run(_ bundle: URL) throws {
     try checkedNativeFont(display, editedFontSize)
     print("PASS macOS native Settings: real number control change persisted in the desktop preference file and WKWebView after restart")
     if let relaunchFailure { throw relaunchFailure }
+    completed = true
 }
 
 let args = Array(CommandLine.arguments.dropFirst())

@@ -269,7 +269,7 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		Linux: application.LinuxOptions{
 			ApplicationID: desktopID,
 		},
-		ShouldQuit: func() bool { return desktop.RequestNativeClose(core) },
+		ShouldQuit: func() bool { return desktop.RequestApplicationQuit(core) },
 		OnShutdown: func() {
 			cancel()
 			if winbridge.InWSL() {

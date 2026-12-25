@@ -653,7 +653,7 @@ function Check-Welcome-Activation {
 }
 
 function Edit-Settings {
-    Click-WebView (Wait-For 'Settings JSON action' { Button $messages.settings_openJson })
+    Click-WebView (Wait-For 'Settings JSON action' { $button = Button $messages.settings_openJson; if ($null -ne $button -and $button.Current.IsEnabled) { $button } })
     Wait-For 'Settings JSON editor' {
         $window = Window 'enbu'
         if ($null -ne $window) {
@@ -1496,7 +1496,7 @@ try {
     $document.fontSize = 18
     (Settings-Values $editor).SetValue((ConvertTo-Json -Compress -InputObject $document))
     Click-WebView (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
-    Wait-For 'Settings form after applying edit' { Button $messages.settings_openJson } | Out-Null
+    Wait-For 'Settings form after applying edit' { $button = Button $messages.settings_openJson; $null -ne $button -and $button.Current.IsEnabled } | Out-Null
     $storedPreferences = [IO.File]::ReadAllText($display) | ConvertFrom-Json
     if ($storedPreferences.fontSize -ne 18) { throw 'Native preference file did not acknowledge the Settings edit' }
     Pick $messages.sidebar_addRepository $b

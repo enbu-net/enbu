@@ -24,7 +24,7 @@ import {
  */
 export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
   const settings = useRequestedSettings();
-  const { saving } = useSettingsStatus();
+  const { saving, available } = useSettingsStatus();
   const [view, setView] = useState<"form" | "json">("form");
   const [draft, setDraft] = useState("");
   const latestDraft = useRef("");
@@ -84,7 +84,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
               size="sm"
               variant="outline"
               aria-pressed={view === "json"}
-              disabled={saving}
+              disabled={saving || !available}
               onClick={() => void toggleView()}
             >
               {view === "json" ? <ListTree size={15} /> : <Braces size={15} />}
@@ -102,7 +102,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
             value={draft}
             onChange={changeDraft}
             onSave={() => void applyDraft()}
-            saving={saving}
+            saving={saving || !available}
           />
         ) : (
           <SettingsForm settings={settings} version={version} onAddAccount={onAddAccount} />
