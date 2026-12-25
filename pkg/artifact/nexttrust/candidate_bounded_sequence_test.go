@@ -223,5 +223,8 @@ func TestCandidateBoundedSixtyCutLocalOCIReadGrowth(t *testing.T) {
 			t.Fatal(n, m1-m0, b1-b0, other)
 		}
 		t.Logf("fresh retained proof %d actual Cuts: GET manifest=%d blob=%d response bytes=%d", n, m1-m0, b1-b0, m.getBytes()-bytes0)
+		if n > 1 {
+			measureIncrementalBounded(t, f, &in, host, published.Bindings, pb.Roots, m)
+		}
 	}
 }

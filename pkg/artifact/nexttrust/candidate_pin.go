@@ -42,10 +42,11 @@ const (
 // attestation of provider crash durability. A loaded local state or
 // zero-value receipt cannot manufacture verification.
 type CandidatePinReceipt struct {
-	proof candidatePinProof
-	value CandidatePinValue
-	prior CandidatePinValue
-	cut   CandidateFixtureCut
+	proof   candidatePinProof
+	value   CandidatePinValue
+	prior   CandidatePinValue
+	cut     CandidateFixtureCut
+	bounded *candidateBoundedPin
 }
 
 var (
@@ -57,7 +58,7 @@ var (
 )
 
 func (v *CandidatePinValue) valid() bool {
-	return v != nil && v.Root != (nextwire.RecordRef{}) && v.Grant != (nextwire.RecordRef{}) && v.Anchor != (nextwire.RecordRef{}) && v.Workspace == nextwire.WorkspaceID(v.Root.Statement[:16]) && v.Term == 1 && v.Sequence <= 2
+	return v != nil && v.Root != (nextwire.RecordRef{}) && v.Grant != (nextwire.RecordRef{}) && v.Anchor != (nextwire.RecordRef{}) && v.Workspace == nextwire.WorkspaceID(v.Root.Statement[:16]) && v.Term == 1 && v.Sequence <= CandidateBoundedHistoryLimit
 }
 func (s *CandidatePinState) valid() bool {
 	return s != nil && s.Kind == candidatePinKind && s.Version == 1 && s.LocalGeneration >= 1 && s.Value.valid()
@@ -70,7 +71,13 @@ func (r *CandidatePinReceipt) valid() bool {
 	case candidatePinGenesis:
 		return r.value.Sequence == 0 && r.prior == (CandidatePinValue{})
 	case candidatePinSuccessor:
-		return r.value.Sequence > 0 && r.prior.valid() && r.prior.Sequence+1 == r.value.Sequence && sameCandidatePinIdentity(&r.prior, &r.value)
+		if r.value.Sequence == 0 || !r.prior.valid() || r.prior.Sequence+1 != r.value.Sequence || !sameCandidatePinIdentity(&r.prior, &r.value) {
+			return false
+		}
+		if r.bounded == nil {
+			return r.value.Sequence <= 2
+		}
+		return r.bounded.valid(r)
 	default:
 		return false
 	}

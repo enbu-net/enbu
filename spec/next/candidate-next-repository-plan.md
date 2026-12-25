@@ -509,3 +509,63 @@ or selected data read performance, not timing evidence, not the
 The bounded proof currently revalidates explicit retained ancestry;
 a future exact opaque prior receipt can enable incremental verification
 without claiming a freshly loaded untrusted local pin is that proof.
+
+### Live bounded receipt and incremental verification/read
+
+A full actual OCI retained-chain audit can now construct an opaque live
+bounded successor receipt for the single-owner, unchanged-key candidate.
+It contains only exact previously verified Anchor references and opaque
+history-page object IDs/sizes alongside the public pin value and exact
+cut locators. No raw keys, decrypted Snapshot, history metadata, or
+persistent proof cache is included. A decoded local pin state, zero
+value, or older candidate receipt without this verified context cannot
+manufacture it. In particular, after a restart the explicit retained
+chain must be independently audited again; a future durable verified
+state needs a specified local trust/authentication model, not assumption
+that arbitrary disk contents are trusted. These are still candidate
+sequence 0–64 local bounds, not product lifetime limits.
+
+An incremental operation reopens actual initial signed Root/Grant and
+unchanged key/card/roster context, verifies the exact already-pinned
+signed Anchor and current Snapshot against the live receipt, then
+authenticates the new direct Commit, exact skip refs, delta Coverage
+and canonical next Snapshot. No old Commit/Anchor/Snapshot lookup or
+search is needed. The new Snapshot's current history index must append
+exactly one page to the previously verified opaque list; old carried
+ciphertexts are independently fetched and checked for exact ownership
+and identity, but are not decrypted again. The old receipt does not
+imply old blobs are still available or that the newest network head has
+been discovered. A direct opaque update can author against actual
+current material; authoring a Cut copies and checks new update material
+and the carried old page ciphertexts, without re-reading all historical
+materials or treating unavailable historical bytes as erased. It does
+not yet persist or automatically publish this generalized successor.
+
+Ordinary exact pinned-current data read does not read history index
+or pages at all; a missing historical blob does not prevent selected
+current data verification. Incremental **full successor receipt**, by
+contrast, checks every old history ciphertext owned by the new root
+and rejects missing objects. This extra work is not discarded without
+a verified retention contract. Actual minimal-binding local OCI
+measurements on the same 60-Cut inline fixture:
+
+| Context | Manifest GET | Blob GET | Response bytes |
+| --- | ---: | ---: | ---: |
+| Restart full live receipt, seq 7 | 33 | 77 | 182,006 |
+| Restart full live receipt, seq 31 | 129 | 269 | 764,451 |
+| Restart full live receipt, seq 59 | 241 | 493 | 1,697,537 |
+| Ordinary pinned read, seq 7 | 5 | 21 | 59,278 |
+| Ordinary pinned read, seq 31 | 5 | 21 | 66,515 |
+| Ordinary pinned read, seq 59 | 5 | 21 | 74,820 |
+| Incremental full successor, 7→8 | 9 | 36 | 82,247 |
+| Incremental full successor, 31→32 | 9 | 60 | 108,373 |
+| Incremental full successor, 59→60 | 9 | 88 | 138,490 |
+
+Ordinary read requests remain constant; bytes include the growing
+current Snapshot manifest. Incremental full successor manifests remain
+constant, blob reads grow only with the explicitly rechecked carried
+history pages (n+28 in this workload), not replay of history Commit
+roots. Full restart is a distinct linear-request retained audit.
+These are actual local fixture reads, not GHCR or real admission
+latency, not the old 32-request complete lifecycle cap, and not yet
+a general provider retention proof.

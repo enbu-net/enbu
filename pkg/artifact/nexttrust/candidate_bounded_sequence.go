@@ -43,7 +43,7 @@ type CandidateBoundedObservation struct {
 type candidateBoundedState struct {
 	scope         *candidateAuthenticatedScope
 	snapshot      *candidateAuthenticatedSnapshot
-	anchors       []*AnchorProof
+	anchors       []nextwire.RecordRef
 	history       []candidateBoundedHistory
 	latest        CandidateFixtureLocator
 	historyBytes  int
@@ -53,6 +53,7 @@ type candidateBoundedState struct {
 type candidateBoundedHistory struct {
 	id    nextwire.ObjectID
 	wire  []byte
+	size  int
 	entry CandidateVerifiedHistoryEntry
 }
 
@@ -98,6 +99,9 @@ func checkCandidateBoundedBudget(in *CandidateFixtureSequenceInput, materialAt [
 	return nil
 }
 func candidateOpenBounded(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureSequenceInput, materialAt []uint64, b CandidateBoundedBudget) (*candidateBoundedState, error) {
+	return candidateOpenBoundedMode(ctx, reader, in, materialAt, b, false)
+}
+func candidateOpenBoundedMode(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureSequenceInput, materialAt []uint64, b CandidateBoundedBudget, owner bool) (*candidateBoundedState, error) {
 	if err := checkCandidateBoundedBudget(in, materialAt, b); err != nil {
 		return nil, err
 	}
@@ -111,13 +115,21 @@ func candidateOpenBounded(ctx context.Context, reader candidateObjectReader, in 
 			initial.scope.close()
 		}
 	}()
+	if owner {
+		if err := candidateGenesisSingleOwner(ctx, reader, initial.scope.trust, &in.Initial.Root, b.Fixture); err != nil {
+			return nil, err
+		}
+		if err := candidateGenesisMembership(ctx, reader, initial.scope, b.Fixture); err != nil {
+			return nil, err
+		}
+	}
 	if len(initial.snapshot.candidates) != 0 {
 		return nil, ErrHandoverUnsupported
 	}
 	if err := candidateGenesisHistory(ctx, reader, initial.scope, &in.Initial.Snapshot, b.Fixture); err != nil {
 		return nil, err
 	}
-	state := &candidateBoundedState{scope: initial.scope, snapshot: initial.snapshot, anchors: []*AnchorProof{initial.scope.trust.anchor}, material: &candidateMaterialContext{reader: reader, budget: b.Fixture.Material}}
+	state := &candidateBoundedState{scope: initial.scope, snapshot: initial.snapshot, anchors: []nextwire.RecordRef{initial.scope.trust.anchor.ref}, material: &candidateMaterialContext{reader: reader, budget: b.Fixture.Material}}
 	selected := 0
 	for i := range in.Epochs {
 		epoch := &in.Epochs[i]
@@ -189,12 +201,16 @@ func candidateBoundedDirectEdit(s *candidateAuthenticatedSnapshot, e *nextwire.E
 	return e.Artifact == v.Artifact && e.Observed[0] == v
 }
 func (s *candidateBoundedState) expectedSkips(seq uint64) []nextwire.RecordRef {
+	return candidateExpectedSkips(s.anchors, seq)
+}
+func candidateExpectedSkips(anchors []nextwire.RecordRef, seq uint64) []nextwire.RecordRef {
 	out := make([]nextwire.RecordRef, 0, bits.Len64(seq))
 	for d := uint64(1); d <= seq; d <<= 1 {
-		out = append(out, s.anchors[seq-d].ref)
+		out = append(out, anchors[seq-d])
 	}
 	return out
 }
+
 func (s *candidateBoundedState) step(ctx context.Context, reader candidateObjectReader, commit *CandidateFixtureLocator, loc *CandidateFixtureCut, read bool, b CandidateBoundedBudget) error {
 	if len(s.history) >= b.MaxCuts {
 		return nextwire.ErrPayloadBudget
@@ -208,7 +224,7 @@ func (s *candidateBoundedState) step(ctx context.Context, reader candidateObject
 		return err
 	}
 	seq := uint64(len(s.anchors))
-	if cut.body.Seq != seq || cut.body.Horizon == nil || *cut.body.Horizon != s.anchors[0].ref || !slices.Equal(cut.body.Keys.Skips, s.expectedSkips(seq)) {
+	if cut.body.Seq != seq || cut.body.Horizon == nil || *cut.body.Horizon != s.anchors[0] || !slices.Equal(cut.body.Keys.Skips, s.expectedSkips(seq)) {
 		return ErrLink
 	}
 	checked, err := candidateVerifyProjection(ctx, reader, s.scope, core, cut, loc, b.Fixture)
@@ -230,9 +246,9 @@ func (s *candidateBoundedState) step(ctx context.Context, reader candidateObject
 	}
 	s.scope.trust.anchor = cut
 	s.snapshot = checked.snapshot
-	s.anchors = append(s.anchors, cut)
+	s.anchors = append(s.anchors, cut.ref)
 	s.history = append(s.history, *page)
-	s.historyBytes += len(page.wire)
+	s.historyBytes += page.size
 	s.latest = loc.Snapshot
 	return nil
 }

@@ -106,7 +106,7 @@ func (s *candidateBoundedState) authorCut(ctx context.Context, reader candidateO
 	}
 	old := t.anchor
 	seq := uint64(len(s.anchors))
-	initial := s.anchors[0].ref
+	initial := s.anchors[0]
 	keys := old.body.Keys
 	keys.Skips = s.expectedSkips(seq)
 	cut := &nextwire.Anchor{Workspace: old.body.Workspace, Scope: old.body.Scope, Grant: old.grant.ref, Seq: seq, Previous: &old.ref, Horizon: &initial, Keys: keys}

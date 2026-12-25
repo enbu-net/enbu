@@ -69,7 +69,7 @@ func (s *candidateBoundedState) readBoundedHistory(ctx context.Context, reader c
 	if err != nil {
 		return nil, err
 	}
-	return &candidateBoundedHistory{id: id, wire: wire, entry: *entry}, nil
+	return &candidateBoundedHistory{id: id, wire: wire, size: len(wire), entry: *entry}, nil
 }
 func candidateVerifiedBoundedHistory(page *candidateFirstHistoryPage, prev *nextwire.ObjectID, r *replayRecord, cut *AnchorProof) (*CandidateVerifiedHistoryEntry, error) {
 	if page.Under != r.anchor.ref || page.Term != cut.grant.body.Term || page.Seq != cut.body.Seq ||
@@ -97,12 +97,23 @@ func candidateSameHistoryReference(a, b *nextwire.ObjectID) bool {
 func (s *candidateBoundedState) checkFinalHistoryOwnership(ctx context.Context, reader candidateObjectReader, b CandidateFixtureBudget) error {
 	for i := range len(s.history) - 1 {
 		prev := &s.history[i]
-		wire, err := reader.Get(ctx, &s.latest, prev.id, min(b.MaxPackBytes, len(prev.wire)))
+		wire, err := reader.Get(ctx, &s.latest, prev.id, min(b.MaxPackBytes, prev.size))
 		if err != nil {
 			return err
 		}
-		if !bytes.Equal(wire, prev.wire) {
+		if len(wire) != prev.size {
 			return ErrCandidateHistoryMismatch
+		}
+		if prev.wire != nil {
+			if !bytes.Equal(wire, prev.wire) {
+				return ErrCandidateHistoryMismatch
+			}
+		} else {
+			// Already authenticated opaque prior page ID/size; exact
+			// bytes now held by the new root, no repeated decryption.
+			if _, err := checkExactPack(s.scope.trust.anchor, prev.id, nextwire.HistoryPage, wire, prev.size); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
