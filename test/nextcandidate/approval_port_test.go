@@ -33,6 +33,7 @@ type approvalPortFixture struct {
 	stateDir      string
 	fake          *clock.Fake
 	port          *app.NextCandidateApprovalWorkspace
+	freshPort     func() (*app.NextCandidateApprovalWorkspace, error)
 }
 
 func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
@@ -103,11 +104,14 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 		t.Fatal(err)
 	}
 	fake := clock.NewFake()
-	port, err := app.NewNextCandidateApprovalWorkspace(session, func(_ context.Context, id nextwire.StatementID) (*nexttrust.CandidateFixtureLocator, error) {
-		return &join.Join, nil
-	}, func(_ context.Context) (signing.Signer, error) {
-		return signing.NewSoftwareSigner(bytes.Repeat([]byte{1}, signing.SoftwareSeedSize))
-	}, fake, b, 128, 16<<20)
+	freshPort := func() (*app.NextCandidateApprovalWorkspace, error) {
+		return app.NewNextCandidateApprovalWorkspace(session, func(_ context.Context, id nextwire.StatementID) (*nexttrust.CandidateFixtureLocator, error) {
+			return &join.Join, nil
+		}, func(_ context.Context) (signing.Signer, error) {
+			return signing.NewSoftwareSigner(bytes.Repeat([]byte{1}, signing.SoftwareSeedSize))
+		}, fake, b, 128, 16<<20)
+	}
+	port, err := freshPort()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +127,7 @@ func newApprovalPortFixture(t *testing.T) *approvalPortFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &approvalPortFixture{foreignPrior: foreignPrior, f: f, reader: reader, join: join, session: session, wrongIdentity: wrongIdentity, stateDir: stateDir, fake: fake, port: port}
+	return &approvalPortFixture{freshPort: freshPort, foreignPrior: foreignPrior, f: f, reader: reader, join: join, session: session, wrongIdentity: wrongIdentity, stateDir: stateDir, fake: fake, port: port}
 }
 func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
 	t.Parallel()

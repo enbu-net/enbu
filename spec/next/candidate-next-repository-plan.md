@@ -1858,3 +1858,38 @@ An additional fixture re-encodes the local checksum after dropping the signed
 history-index object; the header observation still rejects the staged bytes.
 A real v3 new-person outbox and mismatched prior receipt are also denied by
 the v4 same-person recovery status lane.
+
+### Single-invocation terminal candidate approval
+
+The separate explicitly constructed `enbu-next-candidate-approval` root
+provides read-only `status` and `recovery`, `approve <join-id>` and explicit
+`retry <join-id>`. It is never registered in production subcommands or
+main. The Join ID is a public exact 48-byte hexadecimal statement identity;
+there is no key, locator, token, comparison flag, `--yes`, or unattended
+approval path. Approval requires terminal stdin and stderr via the existing
+CLI terminal check. EOF, empty values, oversized/malformed input, bad device
+number, cancellation, wrong mode/generation, expired reviews and mismatched
+comparison never automatically enter issuance.
+
+The command checks actual recovery state, observes the signed Join, displays
+the label safely quoted and the observed comparison code, and shows the
+authenticated roster page (next/previous navigation, explicit device
+number). It keeps opaque tokens only in the app process and asks the person
+to enter the code shown independently on the new device. It then calls the
+existing typed app approval action with the exact reviewed generation and
+whatever comparison was actually entered. The command cannot attest that
+a human compared two physical screens. Prompt writes/errors and context
+cancellation are checked before mutation. On an interrupted attempt only
+the independently checked local recovery observation can advertise pending;
+unknown outcome is not success. A successful stdout response reflects the
+actual verified new app status.
+
+The upper test uses terminal stand-ins and separate command invocations
+with fresh app ports (no transferable token), an actual signed Join and
+isolated writable OCI registry. It exercises invalid/noninteractive/EOF/
+cancel/expiry modes without writes, actual dropped blob publication,
+fresh explicit retry with original Join/review/selection/comparison, verified
+new pin and stale repeated invocation rejection. This is not an installed
+GUI, real terminal subprocess crash or production provider integration;
+the independent lower process-death and after-pin recovery tests cover
+those local interruption boundaries separately.
