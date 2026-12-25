@@ -210,6 +210,22 @@ func checkCandidateRuntimeReviewedDevice(t *testing.T, afterPin bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	clean := *initial
+	clean.Identity = nil
+	witness := &nextissuancelocal.ScaleBootstrapWitness{Initial: clean, Coverage: x.f.input.InitialCoverage, Steps: []nextissuancelocal.ScaleBootstrapStep{{Cut: first.Cut, Admission: x.input}}, KnownJoins: []nexttrust.CandidateFixtureLocator{second.input.Approval.Join}, MaxRoutes: 8192, MaxRetained: 8192}
+	manualRecovery, err := runtime.ApprovalRecovery(ctx)
+	if err != nil {
+		t.Fatal("manual prior runtime recovery failed", err)
+	}
+	preRebuild := x.r.publicationCounts()
+	runtime, err = svc.ReconstructScaleStatusSession(ctx, witness, x.f.budget.Fixture, identity)
+	if err != nil || x.r.publicationCounts() != preRebuild {
+		t.Fatal("cold pending prior rebuild", err)
+	}
+	coldRecovery, err := runtime.ApprovalRecovery(ctx)
+	if err != nil || *coldRecovery != *manualRecovery || x.r.publicationCounts() != preRebuild {
+		t.Fatal("cold/manual recovery differ", coldRecovery, manualRecovery, err)
+	}
 	bad = *intent
 	bad.Existing.Approval[0] ^= 1
 	before = x.r.publicationCounts()

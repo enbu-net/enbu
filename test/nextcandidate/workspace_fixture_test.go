@@ -36,14 +36,15 @@ type localObject struct {
 	digest digest.Digest
 }
 type taggedRegistry struct {
-	mu           sync.Mutex
-	objects      map[string]localObject
-	writes       int
-	writable     bool
-	pending      map[string]string
-	serial       int
-	dropNextBlob bool
-	accepted     int
+	mu                       sync.Mutex
+	objects                  map[string]localObject
+	writes                   int
+	manifestReads, blobReads int
+	writable                 bool
+	pending                  map[string]string
+	serial                   int
+	dropNextBlob             bool
+	accepted                 int
 }
 
 func (r *taggedRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -57,6 +58,11 @@ func (r *taggedRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		http.Error(w, "read only", http.StatusMethodNotAllowed)
 		return
+	}
+	if strings.Contains(req.URL.Path, "/manifests/") {
+		r.manifestReads++
+	} else if strings.Contains(req.URL.Path, "/blobs/") {
+		r.blobReads++
 	}
 	o, ok := r.objects[req.URL.Path]
 	if !ok {
@@ -263,6 +269,29 @@ func TestCandidateTaggedPortsActualSamePersonState(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkNextCandidateStatusPorts(t, session, stale, status)
+	initialClean := *initial
+	initialClean.Identity = nil
+	witness := &nextissuancelocal.ScaleBootstrapWitness{Initial: initialClean, Coverage: g.Coverage, Steps: []nextissuancelocal.ScaleBootstrapStep{{Cut: first.Cut, Admission: reader}, {Cut: plan.Cut, DeviceAdmission: second}}, MaxRoutes: 256, MaxRetained: 128}
+	checkColdBootstrapWitness(t, f, svc, store, witness, identity, status)
+	// Unaccounted extra root is refused. A separately known request is
+	// re-observed as an unapproved Join, never admitted by bootstrap.
+	known := f.join(g, 4)
+	extraSvc, err := nextissuancelocal.NewMembership(store, f.host, controlRepo, dataRepo, f.bindings, nextfixtureoci.LocalFixturePublicationBudget{Roots: f.oci, MaxBlobBytes: recordLimit, MaxPublishedBytes: 16 << 20, Mode: nextfixtureoci.ReuseUploadedBlobInOperation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, e := extraSvc.ReconstructScaleStatusSession(ctx, witness, f.budget, identity); got != nil || e == nil {
+		t.Fatal("undeclared extra root accepted", e)
+	}
+	witness.KnownJoins = []nexttrust.CandidateFixtureLocator{known.Join}
+	rebuilt, err := extraSvc.ReconstructScaleStatusSession(ctx, witness, f.budget, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if review, e := rebuilt.ReviewJoin(ctx, &known.Join); e != nil || review.Device != known.ExpectedDevice {
+		t.Fatal(e)
+	}
+
 	if f.r.writes != 0 {
 		t.Fatal("tagged app caused writes")
 	}

@@ -1893,3 +1893,72 @@ new pin and stale repeated invocation rejection. This is not an installed
 GUI, real terminal subprocess crash or production provider integration;
 the independent lower process-death and after-pin recovery tests cover
 those local interruption boundaries separately.
+
+### Read-only cold candidate runtime reconstruction
+
+The separately invoked local runtime factory accepts an internal transient
+historical witness: exact initial Root/Grant/Anchor/Snapshot/Coverage
+locations, ordered exact historical cuts, and each original explicit
+admission intent. The witness is not a trusted receipt or a new approval;
+the existing independent actual signed Join, selected device/approval,
+person/slot, authority-approved label, control/data, exact inventory and
+successor verification is reapplied. The raw identity is not a field in
+this supplied witness; the runtime obtains it from the existing identity
+provider for the operation. This factory does not serialize the supplied
+intent/name/nonce or retain a plaintext historical recipe in the session.
+
+The target is the exact persisted local pin, or the original staged prior
+if the local pin and decoded pending issuance match its prior or next.
+The number of witnessed cuts must equal the target sequence (bounded
+candidate history limit, not a product cap). Reconstruct genesis from
+actual signed roots and complete verified initial state; derive each
+successor's retained-owner routes only from the actual SHA256-checked
+manifest descriptor index of its exact new control root and previous
+verified immutable owner manifest/inherited map. No caller retained route
+map, global root enumeration or raw persisted proof is used. Then verify
+the actual transition and complete used inventory before moving to the
+next historical link. The final independently verified authority position
+must equal the exact target; re-open actual pinned status or checked
+pending recovery, then recheck local pin and exact outbox unchanged. This
+factory writes neither remote roots nor local pin/outbox. It is bounded
+full-history revalidation on cold start, not an optimized ordinary pinned
+read or a production durable authenticated owner directory.
+
+Every supplied OCI binding must be accounted for by the witness or a
+separately declared known Join location. A declared known Join is actually
+observed and authenticated against the reconstructed prior, never
+automatically admitted; a pending reconstruction requires at least one
+already known Join location, but its exact original selection digest can
+only be matched by the later explicit review and full retry. Missing/undeclared/mixed roots, wrong actual
+authority, malformed/old/out-of-order historical recipe and altered original
+approval data are errors. The exact historical label matters: authority may
+have approved a different label than the device self-declared, so the
+factory never replaces the original intent with an invented value. Discovery
+and authenticated persistence of the historical witness itself are unresolved;
+reconstructing historical intent solely from signed state is a separate
+design problem. Initial sharding proposals and default CLI/GUI, live GHCR,
+new user identity provisioning and installed GUI remain untouched.
+
+The fixture separately measures full two-cut cold replay and subsequent
+pinned status; after real partial publication and the after-pin-before-
+cleanup fault, the runtime is recreated through this read-only factory
+before fresh explicit review/retry. No historical replay becomes an
+implicit new approval.
+
+Measured on the exact synthetic two-cut ready fixture (one new-person and
+one same-person admission): cold reconstruction performs 32 manifest GETs
+and 134 blob GETs, including independent final status verification; the
+subsequent ordinary pinned status performs 5 manifest GETs and 14 blob
+GETs. Both are read-only. These are local loopback counts for a tiny
+historical replay, not latency or 60-admission/full-scale performance.
+
+**Retention boundary:** this bounded historical recipe replay only works
+with the required pre-GC objects still retained in the fixture. The
+specified retention table in README keeps Join requests only until the
+next deletion plan after the Authority answers, Snapshot roots only current
+and previous, and Coverage only back to the horizon. Therefore this is
+not the production cold path after GC. The specified current-checkpoint
+starting point and same-term skip-to-pin/current-roster catch-up need a
+different proof, with the retained local observed revocation/approval
+baseline and exact current signed roots. No local pin MAC or rollback
+protection beyond the stated trust boundary is implied.

@@ -100,3 +100,31 @@ func DeriveCandidateScaleDevicePendingRoutes(ctx context.Context, base *Candidat
 	}
 	return candidateDeriveScaleDeviceRoutes(ctx, base, prior.proof, ids, limit)
 }
+
+// DeriveCandidateScalePublishedRoutes is the cold readback counterpart.
+// The already declared exact new control manifest supplies introduced IDs;
+// the prior verified owner manifests supply retained hints. These hints
+// are NOT acceptance: VerifyCandidatePublishedScale* must immediately
+// verify the actual linked signed successor and exact used inventory.
+func DeriveCandidateScalePublishedRoutes(ctx context.Context, base *CandidateDeltaFixtureReader, prior *CandidateScaleAuthorityReceipt, cut *CandidateFixtureCut, limit int) (CandidateScaleRetainedRoutes, error) {
+	if base == nil || base.source == nil || !prior.valid() || limit < 0 || limit > 8192 || cut == nil || cut.Anchor.Role != CandidateFixtureAnchorControl || cut.Anchor.Owner == prior.proof.value.Anchor {
+		return nil, artifact.ErrInvalid
+	}
+	loc := cut.Anchor
+	manifest, ok := base.source.bindings[loc]
+	if !ok {
+		return nil, ErrReference
+	}
+	desc, err := candidateFetchOCIManifest(ctx, base.source.transport, &loc, manifest, base.source.budget)
+	if err != nil {
+		return nil, err
+	}
+	if len(desc) > 4096 {
+		return nil, nextwire.ErrPayloadBudget
+	}
+	ids := make(map[nextwire.ObjectID]bool, len(desc))
+	for id := range desc {
+		ids[id] = true
+	}
+	return candidateDeriveScaleDeviceRoutes(ctx, base, prior.proof, ids, limit)
+}

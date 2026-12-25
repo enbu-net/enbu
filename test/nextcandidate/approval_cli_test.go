@@ -140,7 +140,13 @@ func TestCandidateCLIApprovalActualPartialThenFreshRetry(t *testing.T) {
 	}
 	// New app port and new command instance: tokens from the first call
 	// are unavailable. Fresh observations + explicit code must suffice.
-	resumed := fresh()
+	resumed, e := x.coldPort()
+	if e != nil {
+		t.Fatal("cold session rebuild after partial", e)
+	}
+	if writes() != before {
+		t.Fatal("cold reconstruction wrote")
+	}
 	out, prompt, e = run(ctx, resumed, tty("1\n"+code+"\n"), true, "retry", join)
 	if e != nil || !strings.Contains(prompt, "Enter the code") || writes() <= before {
 		t.Fatal("explicit retry failed", e)
