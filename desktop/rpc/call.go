@@ -14,7 +14,7 @@ func (s *Server) reply(id json.RawMessage, result any, rpcErr *Error) {
 	}
 	msg := message{JSONRPC: "2.0", ID: id, Error: rpcErr}
 	if id == nil {
-		msg.ID = json.RawMessage("null")
+		msg.ID = json.RawMessage(jsonNull)
 	}
 	if rpcErr == nil {
 		data, err := json.Marshal(result)

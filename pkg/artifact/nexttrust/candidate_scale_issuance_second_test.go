@@ -2,16 +2,19 @@ package nexttrust_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha512"
 	"errors"
 	"testing"
 
+	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextissuancelocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
+	"github.com/opencontainers/go-digest"
 )
 
 type actualScaleSecondOutboxFixture struct {
@@ -257,4 +260,79 @@ func checkActualScaleOutboxSecond(t *testing.T, samePerson bool) {
 		t.Fatal("second idempotent retry", again, err)
 	}
 	t.Logf("actual second scale admission (same-person %t) after reconstructed signed prior authority, partial publication recovered exact pending, seq%d/local gen%d, retry no remote writes", samePerson, got.Pin.Value.Sequence, got.Pin.LocalGeneration)
+
+	checkCurrentScaleWorkspaceStatus(t, store, second, value, recovered, got.Pin, initial)
+}
+
+func checkCurrentScaleWorkspaceStatus(t *testing.T, store *nextpinlocal.Store, x *actualScaleSecondOutboxFixture, prior, stale *nexttrust.CandidateScaleAuthorityReceipt, pin *nexttrust.CandidatePinState, initial *nexttrust.CandidateFixtureInput) {
+	t.Helper()
+	ctx := t.Context()
+	bindings := append([]nexttrust.CandidateOCIRootBinding{}, x.base...)
+	locs := []nexttrust.CandidateFixtureLocator{x.plan.Cut.Anchor, x.plan.Cut.Snapshot, x.plan.Cut.Coverage}
+	for i := range x.plan.Bundles {
+		encoded, err := nexttrust.EncodeCandidateOCIFixtureRoot(&x.plan.Bundles[i], &locs[i], x.budget.Roots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bindings = append(bindings, encoded.Binding)
+	}
+	budget := *x.budget
+	budget.Roots.MaxRoots = len(bindings) + 3
+	svc, err := nextissuancelocal.NewMembership(store, x.first.host, testControlRepo, testDataRepo, bindings, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := append([]nexttrust.CandidateDeltaControlBinding{}, x.routes...)
+	routes = append(routes, nexttrust.CandidateDeltaControlBinding{Full: x.plan.Cut.Anchor, Owned: x.plan.Cut.Anchor, Retained: x.retained})
+	maxRoutes := 0
+	for _, r := range routes {
+		maxRoutes += len(r.Retained)
+	}
+	access := &nextissuancelocal.ScaleWorkspaceAccess{Initial: initial, Prior: prior, PriorRoutes: routes, MaxRoutes: maxRoutes}
+	before := x.first.r.publicationCounts()
+	status, err := svc.ReadScaleWorkspaceStatus(ctx, access, x.first.f.budget.Fixture)
+	if err != nil || status == nil || status.LocalGeneration != pin.LocalGeneration || status.Verified.Pin != pin.Value || status.Verified.KeyGeneration != 3 || len(status.Verified.Live) != 1 || status.Verified.HistoryPages != 1 || status.Verified.RekeyPending {
+		t.Fatal(status, err)
+	}
+	older := *access
+	older.Prior = stale
+	if v, err := svc.ReadScaleWorkspaceStatus(ctx, &older, x.first.f.budget.Fixture); v != nil || !errors.Is(err, nexttrust.ErrCandidatePinLink) {
+		t.Fatal("stale receipt accepted", v, err)
+	}
+	_, wrongPair := fixtureDeviceSeed(t, 244)
+	wrongInitial := *initial
+	wrongInitial.Identity = wrongPair.Identity
+	wrong := *access
+	wrong.Initial = &wrongInitial
+	if v, err := svc.ReadScaleWorkspaceStatus(ctx, &wrong, x.first.f.budget.Fixture); v != nil || err == nil {
+		t.Fatal("wrong authority identity accepted")
+	}
+	path := "/v2/" + testDataRepo + "/blobs/" + digest.FromBytes(x.plan.Bundles[1].Objects[0]).String()
+	x.first.r.mu.Lock()
+	saved, ok := x.first.r.responses[path]
+	delete(x.first.r.responses, path)
+	x.first.r.mu.Unlock()
+	if !ok {
+		t.Fatal("missing fixture blob")
+	}
+	if v, err := svc.ReadScaleWorkspaceStatus(ctx, access, x.first.f.budget.Fixture); v != nil || err == nil {
+		t.Fatal("receipt alone accepted missing Snapshot")
+	}
+	x.first.r.mu.Lock()
+	x.first.r.responses[path] = saved
+	x.first.r.mu.Unlock()
+	identity := func(context.Context) (*agefile.HybridIdentity, error) { return initial.Identity, nil }
+	session, err := nextissuancelocal.NewScaleStatusSession(svc, access, x.first.f.budget.Fixture, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleSession, err := nextissuancelocal.NewScaleStatusSession(svc, &older, x.first.f.budget.Fixture, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCandidateStatusSession(t, session, staleSession, status)
+	if x.first.r.publicationCounts() != before {
+		t.Fatal("status caused publication")
+	}
+	t.Logf("actual read-only pinned status seq%d/local gen%d/key gen%d, live%d, history pages%d", status.Verified.Pin.Sequence, status.LocalGeneration, status.Verified.KeyGeneration, len(status.Verified.Live), status.Verified.HistoryPages)
 }

@@ -66,6 +66,7 @@ const (
 // defaultMaxMessageSize bounds one message unless Server.MaxMessageSize says
 // otherwise.
 const defaultMaxMessageSize = 16 << 20
+const jsonNull = "null"
 
 type message struct {
 	JSONRPC string          `json:"jsonrpc"`

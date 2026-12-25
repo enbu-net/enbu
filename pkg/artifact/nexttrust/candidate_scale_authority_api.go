@@ -108,11 +108,8 @@ func prepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFix
 	if base == nil || initial == nil || !prior.valid() || input == nil || signer == nil || len(input.commits) > 1 {
 		return nil, artifact.ErrInvalid
 	}
-	if err := candidateValidateScaleRoutes(base, prior.proof, nil); err != nil {
-		return nil, err
-	}
 	return secretmem.Run(func() (*CandidateCutPlan, error) {
-		r, err := base.candidateSeriesOperation(maps.Clone(prior.proof.verified))
+		r, err := base.openScaleOperation(prior.proof, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -218,11 +215,8 @@ func SelectCandidateExistingDevice(ctx context.Context, base *CandidateDeltaFixt
 	if base == nil || initial == nil || !prior.valid() {
 		return nil, artifact.ErrInvalid
 	}
-	if err := candidateValidateScaleRoutes(base, prior.proof, nil); err != nil {
-		return nil, err
-	}
 	return secretmem.Run(func() (*CandidateExistingDeviceSelection, error) {
-		r, err := base.candidateSeriesOperation(maps.Clone(prior.proof.verified))
+		r, err := base.openScaleOperation(prior.proof, nil)
 		if err != nil {
 			return nil, err
 		}

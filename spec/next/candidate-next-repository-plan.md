@@ -1524,3 +1524,53 @@ The synthetic authority fixture identity travels only through
 an ephemeral child stdin pipe, not disk/arguments/environment;
 no real user identity or production key is accessed. This is
 process death, not power-loss or provider-crash durability evidence.
+
+### First explicit experimental app port: actual pinned status
+
+The next trust reader now has a closed verified-operation source
+boundary: validate exact prior physical owner roots before opening
+a fresh selected reader. The current implementation is still the
+actual local delta OCI adapter. Status independently reopens the
+actual current signed Anchor, authenticates/decrypts Snapshot,
+checks current history index and rekey evidence; it is not receipt
+metadata masquerading as an actual read. A scale runtime service
+checks the local pin and generation before and after readback,
+rejects a stale proof, wrong authority identity, missing current
+Snapshot or changed local pin. It returns only typed verified
+version IDs/counts, key generation and history page count (not
+history event count), no raw key, names or material. No newest
+network head or durable receipt proof is implied.
+
+The explicitly constructed immutable status session holds verified
+public-context/receipt access and obtains the current device
+identity from a runtime callback on each operation; it does not
+copy the private identity into the stored session. The runtime
+assembles locators/owner context internally, not a UI request.
+
+Under explicit build tag enbu_next_candidate, the separate app
+port maps exact status to numeric/boolean DTO and typed errors.
+An experimental Cobra root constructor and separate desktop
+JSON-RPC handler share that port; neither is registered in the
+existing CLI main, desktop.Service default methods, or installed
+frontend. This is an actual route through the checked runtime
+service, not a fake UI backend. The core v4 recovery fixture independently verifies runtime status.
+The separate tagged upper-layer test/nextcandidate fixture authors
+actual genesis, Commit, new-person and same-person signed state,
+preseeds exact local OCI objects (no network publication in this
+upper-layer fixture), verifies actual prior/current pin receipts
+and returns identical status through app, CLI JSON and RPC, typed
+conflict for stale pin, and no remote writes. Default RPC methods
+remain unchanged. No higher-layer import from a core test; the
+normal build tests the runtime status, and the tagged top-level
+test explicitly exercises these adapters.
+The existing two JSON null literal sites share one constant with
+the tagged handler, preserving behavior. No default application,
+descriptor selection, provider access or GUI activation changes.
+
+Next: complete the real provider transport/owner/locator contract,
+independently verified current receipt reconstruction and typed
+Join selection/apply/retry binding through this same service
+before exposing an opt-in runnable command. Keep descriptor/state
+in a dedicated candidate namespace. Real installed Windows/macOS
+GUI and VS Code tests come only after the shared interface and
+storage/crypto contracts are reviewed, in existing runner jobs.
