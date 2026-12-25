@@ -77,6 +77,7 @@ pkg/storage/             → immutable content-addressed objects and the Store c
 pkg/artifact/            → pure decisions on register transitions, causal dependencies, checkpoints, recovery and merge views
 pkg/artifact/repository/ → signed Control and Commit records, epoch keys, staged publication, verification, replica and retention over Store
 pkg/artifact/nextwire/   → records of the next protocol (spec/next): deterministic CBOR codecs, IDs and single signatures; not used by the product yet
+pkg/artifact/nexttrust/  → pure checks of the next protocol: Root, Grant and Anchor chains, handover, coverage and replay; not used by the product yet
 pkg/merge/               → line-based three-way merge
 pkg/policy/              → Rego access policy (OPA): fixed actions, roles declared by the policy, deterministic evaluation, the embedded default policy (default.rego)
 pkg/identity/            → device Identity: hardware P-256 (TPM / Secure Enclave) or a software key in the OS keyring, plus the signing key
