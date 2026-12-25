@@ -24,20 +24,58 @@ type ScaleAdmissionContext struct {
 }
 
 func (s *Service) BeginScaleAdmission(ctx context.Context, p *nexttrust.VerifiedCandidateIssuance, in *ScaleAdmissionContext, b nexttrust.CandidateFixtureBudget, expected uint64) (*CandidateIssuanceCompletion, error) {
-	step, err := s.scaleAdmissionStep(in, b)
+	step, err := s.scaleAdmissionStep(in, nil, b)
 	if err != nil {
+		return nil, err
+	}
+	if err := nexttrust.CheckPreparedScaleAdmissionSelection(p, in.Admission, in.Prior); err != nil {
 		return nil, err
 	}
 	return s.begin(ctx, p, step, expected)
 }
 func (s *Service) ResumeScaleAdmission(ctx context.Context, in *ScaleAdmissionContext, b nexttrust.CandidateFixtureBudget, expected uint64) (*CandidateIssuanceCompletion, error) {
-	step, err := s.scaleAdmissionStep(in, b)
+	step, err := s.scaleAdmissionStep(in, nil, b)
 	if err != nil {
 		return nil, err
 	}
 	return s.readAndResume(ctx, step, expected)
 }
-func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, b nexttrust.CandidateFixtureBudget) (issuanceStep, error) {
+
+// ScaleDeviceAdmissionContext selects an existing active person/device
+// explicitly. Base.Admission must be nil to avoid ambiguous operations.
+type ScaleDeviceAdmissionContext struct {
+	Base      ScaleAdmissionContext
+	Admission *nexttrust.CandidateScaleDeviceAdmissionInput
+}
+
+func (s *Service) BeginScaleDeviceAdmission(ctx context.Context, p *nexttrust.VerifiedCandidateIssuance, in *ScaleDeviceAdmissionContext, b nexttrust.CandidateFixtureBudget, expected uint64) (*CandidateIssuanceCompletion, error) {
+	step, err := s.scaleDeviceAdmissionStep(in, b)
+	if err != nil {
+		return nil, err
+	}
+	if err := nexttrust.CheckPreparedScaleDeviceAdmissionSelection(p, in.Admission, in.Base.Prior); err != nil {
+		return nil, err
+	}
+	return s.begin(ctx, p, step, expected)
+}
+func (s *Service) ResumeScaleDeviceAdmission(ctx context.Context, in *ScaleDeviceAdmissionContext, b nexttrust.CandidateFixtureBudget, expected uint64) (*CandidateIssuanceCompletion, error) {
+	step, err := s.scaleDeviceAdmissionStep(in, b)
+	if err != nil {
+		return nil, err
+	}
+	return s.readAndResume(ctx, step, expected)
+}
+func (s *Service) scaleDeviceAdmissionStep(in *ScaleDeviceAdmissionContext, b nexttrust.CandidateFixtureBudget) (issuanceStep, error) {
+	if in == nil || in.Admission == nil || in.Base.Admission != nil {
+		return issuanceStep{}, artifact.ErrInvalid
+	}
+	base := in.Base
+	base.Admission = &in.Admission.Admission
+	device := *in.Admission
+	device.Admission.Commits = slices.Clone(device.Admission.Commits)
+	return s.scaleAdmissionStep(&base, &device, b)
+}
+func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, device *nexttrust.CandidateScaleDeviceAdmissionInput, b nexttrust.CandidateFixtureBudget) (issuanceStep, error) {
 	if s == nil || in == nil || in.Initial == nil || in.Admission == nil || in.Prior == nil || in.MaxRoutes < 0 {
 		return issuanceStep{}, artifact.ErrInvalid
 	}
@@ -67,6 +105,9 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, b nexttrust.Cand
 			if err != nil {
 				return nil, err
 			}
+			if device != nil {
+				return nexttrust.VerifyRecoveredCandidateScaleDeviceAdmissionIssuance(ctx, delta, &initial, proof, device, pending, retained, b)
+			}
 			return nexttrust.VerifyRecoveredCandidateScaleAdmissionIssuance(ctx, delta, &initial, proof, &admission, pending, retained, b)
 		},
 		pin: func(ctx context.Context, r *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut) (*nexttrust.CandidatePinReceipt, error) {
@@ -74,6 +115,10 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, b nexttrust.Cand
 			delta, err := nexttrust.NewCandidateDeltaFixtureReader(r, all, maxRoutes)
 			if err != nil {
 				return nil, err
+			}
+			if device != nil {
+				receipt, _, err := nexttrust.VerifyCandidatePublishedScaleDeviceAdmission(ctx, delta, &initial, proof, device, cut, b)
+				return receipt, err
 			}
 			receipt, _, err := nexttrust.VerifyCandidatePublishedScaleAdmission(ctx, delta, &initial, proof, &admission, cut, b)
 			return receipt, err

@@ -15,18 +15,19 @@ import (
 )
 
 type actualScaleSecondOutboxFixture struct {
-	first    *actualScaleOutboxFixture
-	base     []nexttrust.CandidateOCIRootBinding
-	delta    *nexttrust.CandidateDeltaFixtureReader
-	routes   []nexttrust.CandidateDeltaControlBinding
-	budget   *nextfixtureoci.LocalFixturePublicationBudget
-	input    *nexttrust.CandidateScaleAdmissionInput
-	retained map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator
-	plan     *nexttrust.CandidateCutPlan
-	prepared *nexttrust.VerifiedCandidateIssuance
+	first       *actualScaleOutboxFixture
+	base        []nexttrust.CandidateOCIRootBinding
+	delta       *nexttrust.CandidateDeltaFixtureReader
+	routes      []nexttrust.CandidateDeltaControlBinding
+	budget      *nextfixtureoci.LocalFixturePublicationBudget
+	input       *nexttrust.CandidateScaleAdmissionInput
+	deviceInput *nexttrust.CandidateScaleDeviceAdmissionInput
+	retained    map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator
+	plan        *nexttrust.CandidateCutPlan
+	prepared    *nexttrust.VerifiedCandidateIssuance
 }
 
-func buildActualScaleSecondOutbox(t *testing.T, x *actualScaleOutboxFixture, first *nexttrust.CandidateCutPlan, firstRetained map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator, current *nexttrust.CandidateScaleAuthorityReceipt) *actualScaleSecondOutboxFixture {
+func buildActualScaleSecondOutbox(t *testing.T, x *actualScaleOutboxFixture, first *nexttrust.CandidateCutPlan, firstRetained map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator, current *nexttrust.CandidateScaleAuthorityReceipt, samePerson bool) *actualScaleSecondOutboxFixture {
 	t.Helper()
 	ctx := t.Context()
 	initial := &x.f.input.Initial
@@ -61,7 +62,22 @@ func buildActualScaleSecondOutbox(t *testing.T, x *actualScaleOutboxFixture, fir
 		t.Fatal(err)
 	}
 	input := &nexttrust.CandidateScaleAdmissionInput{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, ExpectedNonce: j.Nonce, Name: "second actual reader"}, Slot: 2, Person: nextwire.PersonID{202}}
-	plan, err := nextrepo.PrepareCandidateScaleAdmission(ctx, delta, initial, current, input, x.f.device.signer, x.f.budget)
+	var deviceInput *nexttrust.CandidateScaleDeviceAdmissionInput
+	var plan *nexttrust.CandidateCutPlan
+	if samePerson {
+		selection, err := nexttrust.SelectCandidateExistingDevice(ctx, delta, initial, current, x.input.Approval.ExpectedDevice, x.f.budget.Fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input.Person, input.Slot = x.input.Person, x.input.Slot
+		deviceInput = &nexttrust.CandidateScaleDeviceAdmissionInput{Admission: *input, Existing: *selection}
+		plan, err = nextrepo.PrepareCandidateScaleDeviceAdmission(ctx, delta, initial, current, deviceInput, x.f.device.signer, x.f.budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		plan, err = nextrepo.PrepareCandidateScaleAdmission(ctx, delta, initial, current, input, x.f.device.signer, x.f.budget)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +91,27 @@ func buildActualScaleSecondOutbox(t *testing.T, x *actualScaleOutboxFixture, fir
 	for _, raw := range plan.Bundles[0].Objects {
 		delete(retained, nextwire.ObjectID(sha512.Sum384(raw)))
 	}
-	prepared, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, initial, current, input, plan, retained, x.f.budget.Fixture, 16<<20)
+	var prepared *nexttrust.VerifiedCandidateIssuance
+	if samePerson {
+		prepared, err = nexttrust.PrepareCandidateScaleDeviceAdmissionIssuance(ctx, delta, initial, current, deviceInput, plan, retained, x.f.budget.Fixture, 16<<20)
+	} else {
+		prepared, err = nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, initial, current, input, plan, retained, x.f.budget.Fixture, 16<<20)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &actualScaleSecondOutboxFixture{first: x, base: base, delta: delta, routes: routes, budget: budget, input: input, retained: retained, plan: plan, prepared: prepared}
+	return &actualScaleSecondOutboxFixture{first: x, base: base, delta: delta, routes: routes, budget: budget, input: input, deviceInput: deviceInput, retained: retained, plan: plan, prepared: prepared}
 }
 func TestCandidateScaleOutboxSecondAdmissionReconstructedPrior(t *testing.T) {
 	t.Parallel()
+	checkActualScaleOutboxSecond(t, false)
+}
+func TestCandidateSamePersonV4OutboxReconstructedPrior(t *testing.T) {
+	t.Parallel()
+	checkActualScaleOutboxSecond(t, true)
+}
+func checkActualScaleOutboxSecond(t *testing.T, samePerson bool) {
+	t.Helper()
 	x := buildActualScaleOutboxFixture(t)
 	ctx := t.Context()
 	first, firstRetained, prepared := x.prepare(t)
@@ -108,8 +137,16 @@ func TestCandidateScaleOutboxSecondAdmissionReconstructedPrior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second := buildActualScaleSecondOutbox(t, x, first, firstRetained, current)
+	second := buildActualScaleSecondOutbox(t, x, first, firstRetained, current, samePerson)
 	secondReq := &nextissuancelocal.ScaleAdmissionContext{Initial: initial, Prior: current, Admission: second.input, PriorRoutes: second.routes, Retained: second.retained, MaxRoutes: len(firstRetained) + len(second.retained)}
+	deviceReq := &nextissuancelocal.ScaleDeviceAdmissionContext{Base: *secondReq, Admission: second.deviceInput}
+	deviceReq.Base.Admission = nil
+	begin := func(expected uint64) (*nextissuancelocal.CandidateIssuanceCompletion, error) {
+		if samePerson {
+			return svc.BeginScaleDeviceAdmission(ctx, second.prepared, deviceReq, x.f.budget.Fixture, expected)
+		}
+		return svc.BeginScaleAdmission(ctx, second.prepared, secondReq, x.f.budget.Fixture, expected)
+	}
 	svc, err = nextissuancelocal.NewMembership(store, x.host, testControlRepo, testDataRepo, second.base, *second.budget)
 	if err != nil {
 		t.Fatal(err)
@@ -118,10 +155,29 @@ func TestCandidateScaleOutboxSecondAdmissionReconstructedPrior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if samePerson {
+		before := x.r.publicationCounts()
+		wrong := *deviceReq.Admission
+		wrong.Existing.Device[0] ^= 1
+		req := *deviceReq
+		req.Admission = &wrong
+		if got, err := svc.BeginScaleDeviceAdmission(ctx, second.prepared, &req, x.f.budget.Fixture, 2); got != nil || !errors.Is(err, nexttrust.ErrCandidateIssuanceConflict) {
+			t.Fatal("wrong pre-stage selection", got, err)
+		}
+		if got, err := svc.BeginScaleAdmission(ctx, second.prepared, secondReq, x.f.budget.Fixture, 2); got != nil || !errors.Is(err, nexttrust.ErrCandidateIssuanceConflict) {
+			t.Fatal("wrong pre-stage kind", got, err)
+		}
+		if _, err := store.ReadIssuance(ctx); !errors.Is(err, nextpinlocal.ErrNoCandidateIssuance) {
+			t.Fatal("wrong selection staged", err)
+		}
+		if x.r.publicationCounts() != before {
+			t.Fatal("wrong selection caused writes")
+		}
+	}
 	x.r.mu.Lock()
 	x.r.dropNextBlob = true
 	x.r.mu.Unlock()
-	if got, err := svc.BeginScaleAdmission(ctx, second.prepared, secondReq, x.f.budget.Fixture, 2); got != nil || err == nil {
+	if got, err := begin(2); got != nil || err == nil {
 		t.Fatal("second interruption accepted", got, err)
 	}
 	if v, err := store.Read(ctx); err != nil || v.Value.Sequence != 1 || v.LocalGeneration != 2 {
@@ -137,6 +193,7 @@ func TestCandidateScaleOutboxSecondAdmissionReconstructedPrior(t *testing.T) {
 	// actual published first Anchor and the original explicit first
 	// admission approval. No serialized receipt is treated as proof.
 	secondReq.Prior = nil
+	deviceReq.Base.Prior = nil
 	x.authority = nil
 	store, err = nextpinlocal.Open(dir)
 	if err != nil {
@@ -152,11 +209,34 @@ func TestCandidateScaleOutboxSecondAdmissionReconstructedPrior(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondReq.Prior = recovered
+	deviceReq.Base.Prior = recovered
 	svc, err = nextissuancelocal.NewMembership(store, x.host, testControlRepo, testDataRepo, second.base, *second.budget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := svc.ResumeScaleAdmission(ctx, secondReq, x.f.budget.Fixture, 2)
+	var got *nextissuancelocal.CandidateIssuanceCompletion
+	if samePerson {
+		if bytes.Contains(exact, []byte(second.input.Approval.Name)) {
+			t.Fatal("pending contains plaintext Join name")
+		}
+		before := x.r.publicationCounts()
+		wrong := *deviceReq.Admission
+		wrong.Existing.Approval[0] ^= 1
+		changed := *deviceReq
+		changed.Admission = &wrong
+		if v, err := svc.ResumeScaleDeviceAdmission(ctx, &changed, x.f.budget.Fixture, 2); v != nil || !errors.Is(err, nexttrust.ErrCandidateIssuanceConflict) {
+			t.Fatal("wrong selection accepted", v, err)
+		}
+		if v, err := svc.ResumeScaleAdmission(ctx, secondReq, x.f.budget.Fixture, 2); v != nil || !errors.Is(err, nexttrust.ErrCandidateIssuanceConflict) {
+			t.Fatal("v4 accepted as v3", v, err)
+		}
+		if x.r.publicationCounts() != before {
+			t.Fatal("wrong selection caused remote writes")
+		}
+		got, err = svc.ResumeScaleDeviceAdmission(ctx, deviceReq, x.f.budget.Fixture, 2)
+	} else {
+		got, err = svc.ResumeScaleAdmission(ctx, secondReq, x.f.budget.Fixture, 2)
+	}
 	if err != nil || got.Pin.Value.Anchor != second.plan.Cut.Anchor.Owner || got.Pin.Value.Sequence != 2 || got.Pin.LocalGeneration != 3 {
 		t.Fatal(got, err)
 	}
@@ -172,9 +252,9 @@ func TestCandidateScaleOutboxSecondAdmissionReconstructedPrior(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := x.r.publicationCounts()
-	again, err := svc.BeginScaleAdmission(ctx, second.prepared, secondReq, x.f.budget.Fixture, 3)
+	again, err := begin(3)
 	if err != nil || again.Pin.Value != got.Pin.Value || again.Pin.LocalGeneration != 3 || x.r.publicationCounts() != before {
 		t.Fatal("second idempotent retry", again, err)
 	}
-	t.Logf("actual second scale admission after reconstructed signed prior authority, partial publication recovered exact pending, seq%d/local gen%d, retry no remote writes", got.Pin.Value.Sequence, got.Pin.LocalGeneration)
+	t.Logf("actual second scale admission (same-person %t) after reconstructed signed prior authority, partial publication recovered exact pending, seq%d/local gen%d, retry no remote writes", samePerson, got.Pin.Value.Sequence, got.Pin.LocalGeneration)
 }

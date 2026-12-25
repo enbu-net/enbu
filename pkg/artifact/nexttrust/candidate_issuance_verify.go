@@ -141,5 +141,5 @@ func verifyCandidatePendingInventory(ctx context.Context, base candidateFixtureS
 // matching statement ID alone cannot clean an outbox.
 func MatchesCandidateIssuance(p *CandidateIssuance, r *CandidatePinReceipt) bool {
 	return p != nil && r.valid() && r.proof == candidatePinSuccessor && r.prior == p.body.Prior &&
-		r.value == p.body.Next && r.cut == p.cut && ((p.body.Kind == candidateMembershipIssuanceKind && p.body.Version == 2 && r.membership != nil) || (p.body.Kind == candidateIssuanceKind && p.body.Version == 1 && r.membership == nil && r.scale == nil) || (p.body.Kind == candidateScaleIssuanceKind && p.body.Version == 3 && r.scale != nil))
+		r.value == p.body.Next && r.cut == p.cut && ((p.body.Kind == candidateMembershipIssuanceKind && p.body.Version == 2 && r.membership != nil) || (p.body.Kind == candidateIssuanceKind && p.body.Version == 1 && r.membership == nil && r.scale == nil) || (p.body.Kind == candidateScaleIssuanceKind && p.body.Version == 3 && r.scale != nil && r.selection == (candidateDeviceSelection{})) || (p.body.Kind == candidateScaleDeviceIssuanceKind && p.body.Version == 4 && r.scale != nil && p.selection == r.selection && p.selection != (candidateDeviceSelection{})))
 }

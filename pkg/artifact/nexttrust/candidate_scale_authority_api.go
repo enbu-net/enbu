@@ -33,6 +33,23 @@ type CandidateScaleAdmissionInput struct {
 	Commits  []CandidateFixtureLocator
 }
 
+// CandidateExistingDeviceSelection identifies the explicitly selected
+// active device and its current approval within the exact prior person.
+type CandidateExistingDeviceSelection struct {
+	Device   nextwire.DeviceID
+	Approval nextwire.ApprovalID
+}
+type CandidateScaleDeviceAdmissionInput struct {
+	Admission CandidateScaleAdmissionInput
+	Existing  CandidateExistingDeviceSelection
+}
+
+func (in *CandidateScaleDeviceAdmissionInput) intent() *candidateScaleAdmissionIntent {
+	out := in.Admission.intent()
+	out.existing = &candidateDeviceAdmissionSelection{device: in.Existing.Device, approval: in.Existing.Approval}
+	return out
+}
+
 func (in *CandidateScaleAdmissionInput) intent() *candidateScaleAdmissionIntent {
 	return &candidateScaleAdmissionIntent{approval: in.Approval, slot: in.Slot, person: in.Person, commits: slices.Clone(in.Commits)}
 }
@@ -76,7 +93,19 @@ func VerifyCandidateScaleGenesisAuthority(ctx context.Context, base *CandidateFi
 // admission with the actual reopened prior authority; does not publish,
 // change a durable pin, or turn a transport hint into authority evidence.
 func PrepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleAdmissionInput, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateCutPlan, error) {
-	if base == nil || initial == nil || !prior.valid() || input == nil || signer == nil || len(input.Commits) > 1 {
+	if input == nil {
+		return nil, artifact.ErrInvalid
+	}
+	return prepareCandidateScaleAdmission(ctx, base, initial, prior, input.intent(), signer, b)
+}
+func PrepareCandidateScaleDeviceAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateCutPlan, error) {
+	if input == nil {
+		return nil, artifact.ErrInvalid
+	}
+	return prepareCandidateScaleAdmission(ctx, base, initial, prior, input.intent(), signer, b)
+}
+func prepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateCutPlan, error) {
+	if base == nil || initial == nil || !prior.valid() || input == nil || signer == nil || len(input.commits) > 1 {
 		return nil, artifact.ErrInvalid
 	}
 	if err := candidateValidateScaleRoutes(base, prior.proof, nil); err != nil {
@@ -92,7 +121,7 @@ func PrepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFix
 			return nil, err
 		}
 		defer old.scope.close()
-		plan, err := candidateAuthorScaleAdmission(ctx, r, old, initial, input.intent(), signer, b)
+		plan, err := candidateAuthorScaleAdmission(ctx, r, old, initial, input, signer, b)
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +134,19 @@ func PrepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFix
 // receipt plus a scale-specific local pin successor. A pending in-memory
 // overlay cannot invoke this path as a substitute for publication.
 func VerifyCandidatePublishedScaleAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleAdmissionInput, cut *CandidateFixtureCut, b CandidateFixtureBudget) (*CandidatePinReceipt, *CandidateScaleAuthorityReceipt, error) {
-	if base == nil || initial == nil || !prior.valid() || input == nil || cut == nil || len(input.Commits) > 1 {
+	if input == nil {
+		return nil, nil, artifact.ErrInvalid
+	}
+	return verifyCandidatePublishedScaleAdmission(ctx, base, initial, prior, input.intent(), cut, b)
+}
+func VerifyCandidatePublishedScaleDeviceAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, cut *CandidateFixtureCut, b CandidateFixtureBudget) (*CandidatePinReceipt, *CandidateScaleAuthorityReceipt, error) {
+	if input == nil {
+		return nil, nil, artifact.ErrInvalid
+	}
+	return verifyCandidatePublishedScaleAdmission(ctx, base, initial, prior, input.intent(), cut, b)
+}
+func verifyCandidatePublishedScaleAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, cut *CandidateFixtureCut, b CandidateFixtureBudget) (*CandidatePinReceipt, *CandidateScaleAuthorityReceipt, error) {
+	if base == nil || initial == nil || !prior.valid() || input == nil || cut == nil || len(input.commits) > 1 {
 		return nil, nil, artifact.ErrInvalid
 	}
 	if err := candidateValidateScaleRoutes(base, prior.proof, &cut.Anchor); err != nil {
@@ -131,7 +172,7 @@ func VerifyCandidatePublishedScaleAdmission(ctx context.Context, base *Candidate
 			return nil, artifact.ErrInvalid
 		}
 		audit := &candidateScalePublishedAuditReader{base: delta, cut: *cut, seen: make(map[CandidateFixtureLocator]map[nextwire.ObjectID]bool)}
-		next, err := candidateCheckScaleAdmission(ctx, audit, old, initial, input.intent(), cut, b)
+		next, err := candidateCheckScaleAdmission(ctx, audit, old, initial, input, cut, b)
 		if err != nil {
 			return nil, err
 		}
@@ -144,7 +185,11 @@ func VerifyCandidatePublishedScaleAdmission(ctx context.Context, base *Candidate
 		if err != nil {
 			return nil, err
 		}
-		pin := &CandidatePinReceipt{proof: candidatePinSuccessor, value: proof.value, prior: prior.proof.value, cut: *cut, scale: proof}
+		selection, err := candidateDeviceSelectionDigest(input, &prior.proof.value)
+		if err != nil {
+			return nil, err
+		}
+		pin := &CandidatePinReceipt{selection: selection, proof: candidatePinSuccessor, value: proof.value, prior: prior.proof.value, cut: *cut, scale: proof}
 		if !pin.valid() {
 			return nil, artifact.ErrInvalid
 		}
@@ -164,4 +209,37 @@ func (r *CandidatePinReceipt) ScaleAuthority() (*CandidateScaleAuthorityReceipt,
 		return nil, artifact.ErrInvalid
 	}
 	return &CandidateScaleAuthorityReceipt{proof: r.scale}, nil
+}
+
+// SelectCandidateExistingDevice reads only the explicitly requested
+// existing active person's current approval from actual verified prior
+// authority scope. This is a UI selection helper, not an admission proof.
+func SelectCandidateExistingDevice(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, device nextwire.DeviceID, b CandidateFixtureBudget) (*CandidateExistingDeviceSelection, error) {
+	if base == nil || initial == nil || !prior.valid() {
+		return nil, artifact.ErrInvalid
+	}
+	if err := candidateValidateScaleRoutes(base, prior.proof, nil); err != nil {
+		return nil, err
+	}
+	return secretmem.Run(func() (*CandidateExistingDeviceSelection, error) {
+		r, err := base.candidateSeriesOperation(maps.Clone(prior.proof.verified))
+		if err != nil {
+			return nil, err
+		}
+		old, err := candidateReopenScaleAuthorityReceipt(ctx, r, initial, prior.proof, b)
+		if err != nil {
+			return nil, err
+		}
+		defer old.scope.close()
+		role, err := old.scope.roleFor(ctx, r, device, nil, b)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range role.person.Devices {
+			if d.Device == device && d.State == nextwire.ActiveDevice {
+				return &CandidateExistingDeviceSelection{Device: d.Device, Approval: d.Approval}, nil
+			}
+		}
+		return nil, artifact.ErrAuthority
+	})
 }

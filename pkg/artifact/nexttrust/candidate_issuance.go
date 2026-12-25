@@ -12,6 +12,7 @@ import (
 
 const candidateIssuanceKind = "enbu.next.issuance.candidate"
 const candidateMembershipIssuanceKind = "enbu.next.membership-issuance.candidate"
+const candidateScaleDeviceIssuanceKind = "enbu.next.scale-device-issuance.candidate"
 const candidateScaleIssuanceKind = "enbu.next.scale-issuance.candidate"
 const MaxCandidateIssuanceBytes = 64 << 20
 
@@ -36,10 +37,11 @@ type candidateIssuanceBody struct {
 // Decode cannot authorize publication. Recovery must independently verify
 // signatures, ciphertexts, complete exact inventory and the prior receipt.
 type CandidateIssuance struct {
-	body   candidateIssuanceBody
-	wire   []byte
-	cut    CandidateFixtureCut
-	reader *CandidateFixtureReader
+	body      candidateIssuanceBody
+	wire      []byte
+	selection candidateDeviceSelection
+	cut       CandidateFixtureCut
+	reader    *CandidateFixtureReader
 }
 
 // VerifiedCandidateIssuance is usable only after complete readback against
@@ -136,6 +138,9 @@ func encodeCandidateIssuanceKind(plan *CandidateCutPlan, prior *CandidatePinRece
 	return encodeCandidateIssuanceValue(plan, &prior.value, limit, kind, version)
 }
 func encodeCandidateIssuanceValue(plan *CandidateCutPlan, prior *CandidatePinValue, limit int, kind string, version uint64) (*CandidateIssuance, error) {
+	return encodeCandidateIssuanceWithSelection(plan, prior, limit, kind, version, candidateDeviceSelection{})
+}
+func encodeCandidateIssuanceWithSelection(plan *CandidateCutPlan, prior *CandidatePinValue, limit int, kind string, version uint64, selection candidateDeviceSelection) (*CandidateIssuance, error) {
 	if err := checkIssuanceLimit(limit); err != nil {
 		return nil, err
 	}
@@ -164,7 +169,13 @@ func encodeCandidateIssuanceValue(plan *CandidateCutPlan, prior *CandidatePinVal
 		}
 		body.Roots[i] = candidateIssuanceRoot{Role: r.Role, Owner: r.Owner, Objects: r.Objects}
 	}
-	raw, err := artifact.EncodeBounded(&body, limit-sha512.Size384)
+	var raw []byte
+	var err error
+	if kind == candidateScaleDeviceIssuanceKind && version == 4 {
+		raw, err = artifact.EncodeBounded(&candidateDeviceIssuanceBody{Body: body, Selection: selection}, limit-sha512.Size384)
+	} else {
+		raw, err = artifact.EncodeBounded(&body, limit-sha512.Size384)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -195,13 +206,22 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 		return nil, artifact.ErrInvalid
 	}
 	var body candidateIssuanceBody
+	var selection candidateDeviceSelection
 	if err := artifact.DecodeBounded(raw, &body, limit-sha512.Size384); err != nil {
-		return nil, err
+		var device candidateDeviceIssuanceBody
+		if err := artifact.DecodeBounded(raw, &device, limit-sha512.Size384); err != nil {
+			return nil, err
+		}
+		body, selection = device.Body, device.Selection
+		if body.Kind != candidateScaleDeviceIssuanceKind || body.Version != 4 || selection == (candidateDeviceSelection{}) {
+			return nil, artifact.ErrInvalid
+		}
 	}
 	ordinary := body.Kind == candidateIssuanceKind && body.Version == 1
 	membership := body.Kind == candidateMembershipIssuanceKind && body.Version == 2
 	scale := body.Kind == candidateScaleIssuanceKind && body.Version == 3
-	if !ordinary && !membership && !scale || !body.Prior.valid() || !body.Next.valid() ||
+	device := body.Kind == candidateScaleDeviceIssuanceKind && body.Version == 4 && selection != (candidateDeviceSelection{})
+	if !ordinary && !membership && !scale && !device || !body.Prior.valid() || !body.Next.valid() ||
 		body.Prior.Sequence+1 != body.Next.Sequence || !sameCandidatePinIdentity(&body.Prior, &body.Next) ||
 		body.Prior.Anchor == body.Next.Anchor || len(body.Roots) != 3 {
 		return nil, artifact.ErrInvalid
@@ -220,5 +240,5 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 	if err != nil {
 		return nil, err
 	}
-	return &CandidateIssuance{body: body, wire: bytes.Clone(wire), cut: CandidateFixtureCut{Anchor: locs[0], Snapshot: locs[1], Coverage: locs[2]}, reader: reader}, nil
+	return &CandidateIssuance{body: body, selection: selection, wire: bytes.Clone(wire), cut: CandidateFixtureCut{Anchor: locs[0], Snapshot: locs[1], Coverage: locs[2]}, reader: reader}, nil
 }

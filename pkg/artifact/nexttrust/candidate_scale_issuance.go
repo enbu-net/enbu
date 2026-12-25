@@ -25,8 +25,17 @@ func PrepareCandidateScaleAdmissionIssuance(ctx context.Context, base *Candidate
 	return VerifyRecoveredCandidateScaleAdmissionIssuance(ctx, base, initial, prior, input, pending, retained, b)
 }
 func VerifyRecoveredCandidateScaleAdmissionIssuance(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleAdmissionInput, pending *CandidateIssuance, retained map[nextwire.ObjectID]CandidateFixtureLocator, b CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
-	if base == nil || initial == nil || !prior.valid() || input == nil || len(input.Commits) > 1 || pending == nil || pending.reader == nil || pending.body.Kind != candidateScaleIssuanceKind || pending.body.Version != 3 || pending.body.Prior != prior.proof.value {
+	if input == nil {
 		return nil, artifact.ErrInvalid
+	}
+	return verifyRecoveredCandidateScaleIssuance(ctx, base, initial, prior, input.intent(), pending, retained, b)
+}
+func verifyRecoveredCandidateScaleIssuance(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, pending *CandidateIssuance, retained map[nextwire.ObjectID]CandidateFixtureLocator, b CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
+	if base == nil || initial == nil || !prior.valid() || input == nil || len(input.commits) > 1 || pending == nil || pending.reader == nil || pending.body.Prior != prior.proof.value {
+		return nil, artifact.ErrInvalid
+	}
+	if err := candidateCheckPendingSelection(input, &prior.proof.value, pending); err != nil {
+		return nil, err
 	}
 	if len(retained) > 8192 {
 		return nil, nextwire.ErrPayloadBudget
@@ -58,7 +67,7 @@ func VerifyRecoveredCandidateScaleAdmissionIssuance(ctx context.Context, base *C
 			return nil, artifact.ErrInvalid
 		}
 		audit := &candidateScalePendingAuditReader{base: delta, pending: pending.reader, anchor: pending.cut.Anchor, retained: retained, prior: old.scope.trust.anchor, priorOwners: owners, seen: make(map[CandidateFixtureLocator]map[nextwire.ObjectID]bool)}
-		next, err := candidateCheckScaleAdmission(ctx, audit, old, initial, input.intent(), &pending.cut, b)
+		next, err := candidateCheckScaleAdmission(ctx, audit, old, initial, input, &pending.cut, b)
 		if err != nil {
 			return nil, err
 		}

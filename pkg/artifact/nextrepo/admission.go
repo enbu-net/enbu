@@ -44,3 +44,8 @@ func PrepareCandidateMembershipCreation(ctx context.Context, source *nexttrust.C
 func PrepareCandidateScaleAdmission(ctx context.Context, source *nexttrust.CandidateDeltaFixtureReader, initial *nexttrust.CandidateFixtureInput, prior *nexttrust.CandidateScaleAuthorityReceipt, input *nexttrust.CandidateScaleAdmissionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateCutPlan, error) {
 	return nexttrust.PrepareCandidateScaleAdmission(ctx, source, initial, prior, input, signer, b)
 }
+
+// PrepareCandidateScaleDeviceAdmission is the explicit same-person lane.
+func PrepareCandidateScaleDeviceAdmission(ctx context.Context, source *nexttrust.CandidateDeltaFixtureReader, initial *nexttrust.CandidateFixtureInput, prior *nexttrust.CandidateScaleAuthorityReceipt, input *nexttrust.CandidateScaleDeviceAdmissionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateCutPlan, error) {
+	return nexttrust.PrepareCandidateScaleDeviceAdmission(ctx, source, initial, prior, input, signer, b)
+}

@@ -49,6 +49,7 @@ type CandidatePinReceipt struct {
 	bounded    *candidateBoundedPin
 	membership *candidateMembershipPin
 	scale      *candidateScaleAuthorityReceipt
+	selection  candidateDeviceSelection
 }
 
 var (

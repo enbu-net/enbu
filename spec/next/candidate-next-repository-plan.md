@@ -1428,3 +1428,84 @@ recipient reads). Exact one live value and history event. These
 counts do not satisfy or replace the old production 32-request
 admission gate. The experiment uses actual private keys only in
 individual local recipient tests, not in authority authoring.
+
+### Local-only v4 same-person pending selection
+
+The explicit same-person candidate API and local issuance service are
+separate from new-person v3. The existing-person selector obtains the
+active device and current approval from the independently reopened
+prior authority and selected signed roster/seat path; the final
+author/verifier rechecks the exact selected person, slot, device and
+approval. No access to the selected member's private key is required.
+
+v4 has a separate local CBOR envelope of the existing five-field
+body (distinct kind and version 4) and a 48-byte SHA-384 digest of
+the ordered canonical selection transcript:
+domain "enbu.next.same-person.selection.v1", exact prior pin,
+person, slot, existing device, existing approval, Join locator,
+new device, compared nonce, explicit Commit locators (empty array
+canonicalized). The existing five-field v1–3 wire and old decoder
+contracts are retained. The approved display name is not an
+authorization field of a same-person admission: the prior person's
+signed name remains unchanged, and the Join's decrypted display
+name is independently checked but not logged or stored. Neither raw
+selection metadata, plaintext display name nor keys are added to
+the local pending envelope. The exact choice of any other existing
+device—even under the same person—is a different selection digest.
+
+The digest and existing pending checksum are not a disk
+authentication MAC or an authenticated durable prior receipt. The
+caller must re-supply the original explicit selection, and prior
+signed proofs and every signed/encrypted exact pending object are
+independently reverified on each resume. The selection digest also
+binds the independently readback opaque pin receipt to the exact
+pending version; mismatched selection, API kind or prior cannot
+stage or clean this outbox. No raw key or plaintext state is
+persisted. This is candidate-only; production metadata protection
+and durable approval/recovery policy still need review.
+
+Actual local signed seq1 new-person then seq2 same-person second
+device: interrupt publication by dropping a blob; prior pin stays
+seq1 and exact pending wire survives close/reopen. Reconstruct the
+actual seq1 signed authority proof from genesis+published seq1 and
+original approval; re-supplying the original v4 selection resumes
+without signer memory, reaches seq2/local generation3, clears only
+the verified exact outbox, and idempotent repeated Begin performs
+no remote writes. Wrong prior existing device, approval and kind
+are refused before staging or publication. The v3 second-person
+fixture runs unchanged in the same suite.
+
+### Remaining initial root and application integration proposal
+
+The measured 4,416-object initial flat control root is a separate
+bootstrap/retention issue, not a reason to relax the old 4,096-object
+fixture budget. Test a stable *initial* semantic split: small signed
+Anchor/control root, immutable device-card prefix shards, separate
+tree/page groups. Compare a signed typed directory of exact stable
+root/descriptor identities (provider-independent dual-content ref
+proposal) with a standard OCI index whose selected manifest descriptor
+is bound explicitly. Require exact SHA-384 semantic identity and
+SHA-256 descriptor+size, no global list/search, verify selected
+membership and missing/wrong shard failures, distinguish initial
+full emergency proof from routine selected lookup. Retained old
+root ownership and fresh-client survivor readback must be checked
+before retirement; no GHCR retention guarantee, deletion, or
+provider-write inference. Earlier per-cut nested index overhead was
+negative; do not assume this bootstrap-specific grouping wins,
+measure actual initial bytes/rounds and ordinary selected paths.
+
+Production migration must begin with isolated transport interfaces
+and candidate repository entry points (canonical records, trust,
+policy/keys, replay, durable pin/outbox) independent of fixture-only
+routing. Implement actual OCI/S3 contracts and resolve normative
+locator/AEAD/recovery policy with spec owner before switching
+defaults. Add explicit local CLI fresh-init/share/add/edit/withdraw/
+rekey/history commands with no incompatible old-state interpretation,
+test subprocess crash/restart and real shared storage reuse. Then
+bind GUI and VS Code to the same checked service, test actual
+installed macOS/Windows flows (open folder, initialize, join, edit,
+error recovery, restart and user-visible reflected state) in existing
+runner jobs. Retain compatibility only where required; the user
+allows a documented fresh beta format, not weakened protocol or
+integrity checks. No current production app activation or live
+GHCR write is part of this candidate.
