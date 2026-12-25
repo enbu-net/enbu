@@ -915,3 +915,47 @@ durability, 1,000-device, old 32-request lifecycle or production
 performance claim. The local proof reconstructs intent/receipt
 from retained chain; no newest-head or trusted persisted pin
 claim.
+
+### Bounded authenticated direct reader-tree path editor (candidate)
+
+The tree-layer editor now reads only the exact affected branch and
+the public keys of its siblings from the signed current root.
+It creates fresh private node seeds and standard HPKE parent seals
+along the changed path and a fresh root secret; unchanged subtrees
+are emitted as exact retained child IDs, not rewritten ciphertext.
+Removal prunes an empty branch structurally (no blob deletion).
+When a new reader exceeds current capacity, the former sink root
+is promoted by re-sealing its existing at-most-four child public
+keys under a new internal node seed, not by reinterpreting the
+old root secret as a reusable internal key. Additional nodes
+are created only along the sparse new path. Bounds, exact target
+leaf identity, canonical new leaf shape and occupied slot refusal
+are retained.
+
+Actual synthetic signed tree-layer readback preserved the original
+indexed 1,000-device replay test and added direct tree mutations:
+dense 1,000→1,001 (slot1000) consumed 13 prior tree-object reads,
+introduced 6 objects and retained 10 exact direct child IDs; four
+actual checked recipients each opened five levels. Dense removal
+1,000→999 (old slot420) consumed 20 prior tree-object reads,
+introduced 5 objects and retained 15 direct child IDs; three actual
+remaining recipients each opened five levels, while the removed
+identity's authenticated former leaf/internal/root path keys did
+not open any newly introduced parent seal and the new synthetic
+signed seat denied it. Growth 4→5 consumed4 prior objects,
+introduced4, and all5 recipients actually opened depth2; 16→17
+consumed4 prior objects, introduced5, and all17 opened depth3.
+Sparse growth from four leaves to slot999 and pruning an empty
+deep branch also passed; the local depth budget and occupied target
+reject.
+
+These counts are the actual direct tree editor alone, excluding
+initial authority-path opening, synthetic seat construction,
+roster/path-index changes, complete membership authorization,
+local flat readback assembly, provider upload/readback,
+retention/GC or admission. The test's new signed Anchor is a
+tree-layer readback, not proof of whole membership acceptance.
+The test explicitly supplies current seats and old exact immutable
+objects for independent actual recipient path opens; it does not
+infer provider retention or claim optimized root ownership.
+No user key or live GHCR operation is involved.

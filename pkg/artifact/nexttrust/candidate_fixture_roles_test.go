@@ -67,7 +67,7 @@ func multiMembers(t *testing.T, opt multiFixtureOptions) []fixtureMember {
 
 func multiTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, members []fixtureMember, secret []byte, opt multiFixtureOptions) ([][]byte, nextwire.ObjectID, nextwire.ObjectID) {
 	t.Helper()
-	if opt.count > 3 {
+	if opt.count > 3 && opt.depth > 1 {
 		return completeFixtureTree(t, r, scope, members, secret, opt)
 	}
 	if opt.depth > 1 {
@@ -201,7 +201,10 @@ func multiRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, m
 
 func buildMultiFixture(t *testing.T, opt multiFixtureOptions) candidateBuilt {
 	t.Helper()
-	members := multiMembers(t, opt)
+	return buildMultiFixtureWithMembers(t, opt, multiMembers(t, opt))
+}
+func buildMultiFixtureWithMembers(t *testing.T, opt multiFixtureOptions, members []fixtureMember) candidateBuilt {
+	t.Helper()
 	authority, readerDevice, writer := members[0].device, members[1].device, members[2].device
 	rootRaw, rootRef := signed(t, nextwire.RootStatement, rootBody(t, nil, 1, rootSigner(authority, false)), authority)
 	r, err := nexttrust.CheckGenesis(rootRef, rootRaw, limit)

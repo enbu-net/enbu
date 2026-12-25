@@ -243,8 +243,20 @@ func candidateReadNode(ctx context.Context, reader candidateObjectReader, t *can
 	return &node, nil
 }
 func candidateReadLeaf(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, path []candidateTreeStep, index uint64, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
+	leaf, err := candidateReadLeafObject(ctx, reader, t, path[len(path)-1].seal.Child, index, b)
+	if err != nil {
+		return nil, err
+	}
+	for i := range leaf.Wraps {
+		if leaf.Wraps[i].Device == device {
+			return &candidateLocatedLeaf{leaf: leaf, path: path, wrap: leaf.Wraps[i].Wrap}, nil
+		}
+	}
+	return nil, artifact.ErrAuthority
+}
+func candidateReadLeafObject(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, id nextwire.ObjectID, index uint64, b CandidateFixtureBudget) (*candidateTreeLeaf, error) {
 	a := t.anchor
-	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, path[len(path)-1].seal.Child, nextwire.TreeLeaf, b.MaxPackBytes)
+	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, id, nextwire.TreeLeaf, b.MaxPackBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -256,19 +268,12 @@ func candidateReadLeaf(ctx context.Context, reader candidateObjectReader, t *can
 		return nil, ErrLink
 	}
 	seen := make(map[nextwire.DeviceID]bool, len(leaf.Wraps))
-	var wrap []byte
 	for i := range leaf.Wraps {
 		w := &leaf.Wraps[i]
 		if seen[w.Device] || len(w.Wrap) == 0 {
 			return nil, artifact.ErrInvalid
 		}
 		seen[w.Device] = true
-		if w.Device == device {
-			wrap = w.Wrap
-		}
 	}
-	if wrap == nil {
-		return nil, artifact.ErrAuthority
-	}
-	return &candidateLocatedLeaf{leaf: &leaf, path: path, wrap: wrap}, nil
+	return &leaf, nil
 }

@@ -136,7 +136,7 @@ func candidateAuthorAdmissionTree(ctx context.Context, reader candidateObjectRea
 	return [][]byte{oldLeaf, newLeaf, tree, paths}, nil
 }
 func candidateAuthorNewLeaf(cut *nextwire.Anchor, member *nextwire.RosterPerson, card *nextwire.DeviceCard, authority, device nextwire.DeviceID, b CandidateFixtureBudget) ([]byte, nextwire.ObjectID, hpke.PublicKey, error) {
-	if member == nil || member.Leaf == nil || *member.Leaf > 3 {
+	if member == nil || member.Leaf == nil {
 		return nil, nextwire.ObjectID{}, nil, artifact.ErrInvalid
 	}
 	seed := make([]byte, 32)

@@ -109,11 +109,14 @@ func TestCandidateIndexedFull128PersonFixture(t *testing.T) {
 
 func TestCandidateIndexedActual1000DeviceFixture(t *testing.T) {
 	t.Parallel()
-	f := buildMultiFixture(t, multiFixtureOptions{depth: 5, indexed: true, count: 1000})
+	opt := multiFixtureOptions{depth: 5, indexed: true, count: 1000}
+	members := multiMembers(t, opt)
+	f := buildMultiFixtureWithMembers(t, opt, members)
 	budget := candidateBudget
 	budget.Payload.MaxBytes = 1 << 20
 	out, err := nexttrust.RunCandidateFixtureReplay(t.Context(), f.reader, &f.in, budget)
 	if err != nil || out == nil || len(out.Applied) != 2 || len(out.Live) != 1 || out.BootstrapRosterPages != 16 || out.RoleRosterPages != 2 || out.ReaderHPKEOpens != 5 || out.RoleTreeObjects != 10 || out.IndexedPathLoads != 1 || out.IndexedPathPageLoads != 2 {
 		t.Fatal(out, err)
 	}
+	checkDenseTreeEditor(t, f, members, budget)
 }
