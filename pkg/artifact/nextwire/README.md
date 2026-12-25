@@ -44,7 +44,9 @@ storage, signer, authorization or application path.
 Individual cryptographic signatures and local shape checks are not Root
 threshold verification, authority authorization, Grant succession, Anchor
 chain/skip/digest verification, roster membership, key wrapping or encrypted
-pack payload verification. No function advances an application pin or
+pack payload verification. The separate
+[nexttrust proof package](../nexttrust/README.md) performs isolated
+threshold and exact link proofs, without activation or pin movement. No function advances an application pin or
 activates any current product path. In particular, a structurally decodable
 Commit envelope does not establish a valid signature until that signature
 has been checked using its card, and even a signature is not authorization.

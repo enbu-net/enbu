@@ -6,6 +6,10 @@ is the decision record and the specification draft. The initial
 DeviceCard, Commit envelope, Pack header and unsigned Root/Grant/Anchor
 body encoding/decoding and individual signature checks; it does not
 implement threshold/authority/chain acceptance or change product paths.
+The isolated [trust proof package](../../pkg/artifact/nexttrust/README.md)
+checks old/new Root signature thresholds and links, historical Grant
+signatures and same-term Anchor link proofs; activation, review, roster,
+full trust acceptance and durable pin updates remain unimplemented.
 The current protocol is [../artifact.md](../artifact.md).
 Compatibility with it is out of scope.
 

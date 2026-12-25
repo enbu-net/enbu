@@ -24,8 +24,18 @@ type taggedStatement struct {
 	Body []byte
 }
 
-func signatureBody(kind StatementKind, body []byte, id DeviceID, limit int) ([]byte, error) {
+// SignatureVerifier holds a canonical, structurally checked transcript.
+// It verifies signatures independently of authorization; preparing it once
+// avoids re-decoding a full Root for each included signer.
+type SignatureVerifier struct {
+	tagged []byte
+	author *DeviceID
+	limit  int
+}
+
+func PrepareSignatureVerifier(kind StatementKind, body []byte, limit int) (*SignatureVerifier, error) {
 	var err error
+	var author *DeviceID
 	switch kind {
 	case RootStatement:
 		_, _, err = DecodeRootBody(body, limit)
@@ -36,8 +46,8 @@ func signatureBody(kind StatementKind, body []byte, id DeviceID, limit int) ([]b
 	case CommitStatement:
 		var c *Commit
 		c, err = decodeCommitBody(body, limit)
-		if err == nil && c.Author != id {
-			return nil, artifact.ErrAuthority
+		if err == nil {
+			author = &c.Author
 		}
 	default:
 		return nil, artifact.ErrInvalid
@@ -45,7 +55,26 @@ func signatureBody(kind StatementKind, body []byte, id DeviceID, limit int) ([]b
 	if err != nil {
 		return nil, err
 	}
-	return artifact.EncodeBounded(&taggedStatement{Kind: kind, Body: body}, limit)
+	tagged, err := artifact.EncodeBounded(&taggedStatement{Kind: kind, Body: body}, limit)
+	if err != nil {
+		return nil, err
+	}
+	return &SignatureVerifier{tagged: tagged, author: author, limit: limit}, nil
+}
+
+func (v *SignatureVerifier) allowsAuthor(id DeviceID) bool {
+	return v.author == nil || *v.author == id
+}
+
+func signatureBody(kind StatementKind, body []byte, id DeviceID, limit int) ([]byte, error) {
+	v, err := PrepareSignatureVerifier(kind, body, limit)
+	if err != nil {
+		return nil, err
+	}
+	if !v.allowsAuthor(id) {
+		return nil, artifact.ErrAuthority
+	}
+	return v.tagged, nil
 }
 
 // SignStatement creates one cryptographic signature for a structurally
@@ -75,20 +104,29 @@ func SignStatement(kind StatementKind, body []byte, card *DeviceCard, signer sig
 	return Signature{Signer: id, Value: value}, nil
 }
 
+// Verify checks one signature and its claimed device card, without a role,
+// threshold or trust-chain decision.
+func (v *SignatureVerifier) Verify(sig Signature, card *DeviceCard) error {
+	if v == nil || len(v.tagged) == 0 {
+		return artifact.ErrInvalid
+	}
+	_, id, err := cardWire(card, v.limit)
+	if err != nil {
+		return err
+	}
+	if sig.Signer != id || !v.allowsAuthor(id) {
+		return artifact.ErrAuthority
+	}
+	return signing.Verify(card.Key, signatureDomain, v.tagged, sig.Value)
+}
+
 // VerifyStatementSignature checks one signature and its claimed device
 // card. It does not validate Root thresholds, Grants, Anchor links, roster
 // rights, or permit a pin update.
 func VerifyStatementSignature(kind StatementKind, body []byte, sig Signature, card *DeviceCard, limit int) error {
-	_, id, err := cardWire(card, limit)
+	v, err := PrepareSignatureVerifier(kind, body, limit)
 	if err != nil {
 		return err
 	}
-	if sig.Signer != id {
-		return artifact.ErrAuthority
-	}
-	tagged, err := signatureBody(kind, body, id, limit)
-	if err != nil {
-		return err
-	}
-	return signing.Verify(card.Key, signatureDomain, tagged, sig.Value)
+	return v.Verify(sig, card)
 }
