@@ -18,6 +18,7 @@ const (
 	CandidateMembershipReaderAdmission CandidateMembershipMode = iota + 1
 	CandidateMembershipWriterPromotion
 	CandidateMembershipReaderRemoval
+	CandidateMembershipMaterialRekey
 )
 
 type CandidateMembershipChange struct {
@@ -26,13 +27,14 @@ type CandidateMembershipChange struct {
 	ExpectedApproval nextwire.ApprovalID
 	Join             *CandidateReaderApproval
 	Commits          []CandidateFixtureLocator
+	RekeyVersions    []nextwire.VersionID
 }
 type candidateMembershipPin struct {
-	anchors      []nextwire.RecordRef
-	generation   uint64
-	leaves       map[nextwire.DeviceID]nextwire.ObjectID
-	rekeyPending bool
-	history      []candidateMembershipHistoryPage
+	anchors    []nextwire.RecordRef
+	generation uint64
+	leaves     map[nextwire.DeviceID]nextwire.ObjectID
+	rekey      *candidateMembershipRekeyState
+	history    []candidateMembershipHistoryPage
 }
 type candidateMembershipHistoryPage struct {
 	id         nextwire.ObjectID
@@ -43,7 +45,7 @@ type candidateMembershipHistoryPage struct {
 func (p *candidateMembershipPin) valid(r *CandidatePinReceipt) bool {
 	if p == nil || p.generation < 1 || uint64(len(p.anchors)) != r.value.Sequence+1 ||
 		p.anchors[len(p.anchors)-1] != r.value.Anchor || p.anchors[len(p.anchors)-2] != r.prior.Anchor || r.cut.Anchor.Owner != r.value.Anchor ||
-		len(p.history) > CandidateBoundedHistoryLimit || len(p.leaves) == 0 || len(p.leaves) > 4 {
+		len(p.history) > CandidateBoundedHistoryLimit || len(p.leaves) == 0 || len(p.leaves) > 4 || !p.rekey.valid() {
 		return false
 	}
 	remaining := candidateBoundedHistoryMaxBytes
@@ -72,7 +74,18 @@ func (r *CandidatePinReceipt) MembershipRekeyPending() (bool, error) {
 	if !r.valid() || r.membership == nil {
 		return false, artifact.ErrInvalid
 	}
-	return r.membership.rekeyPending, nil
+	return r.membership.rekey.pending(), nil
+}
+
+func (r *CandidatePinReceipt) MembershipRekeyProgress() (CandidateMembershipRekeyProgress, error) {
+	if !r.valid() || r.membership == nil {
+		return CandidateMembershipRekeyProgress{}, artifact.ErrInvalid
+	}
+	p := r.membership.rekey
+	if p == nil {
+		return CandidateMembershipRekeyProgress{}, nil
+	}
+	return CandidateMembershipRekeyProgress{Total: p.total, Remaining: len(p.remaining)}, nil
 }
 
 // VerifyCandidateMembershipPin requires a real live prior pin receipt.
@@ -109,7 +122,7 @@ type candidateMembershipContext struct {
 	anchors      []nextwire.RecordRef
 	history      []candidateMembershipHistoryPage
 	layout       *candidateMembershipLayoutResult
-	rekeyPending bool
+	rekey        *candidateMembershipRekeyState
 }
 
 func candidateMakeMembershipReceipt(prior *CandidatePinReceipt, old, next *candidateMembershipContext, cut *CandidateFixtureCut) (*CandidatePinReceipt, error) {
@@ -120,7 +133,7 @@ func candidateMakeMembershipReceipt(prior *CandidatePinReceipt, old, next *candi
 	v := prior.value
 	v.Anchor = a.ref
 	v.Sequence = a.body.Seq
-	state := &candidateMembershipPin{anchors: append(slices.Clone(old.anchors), a.ref), generation: a.body.Keys.Generation, history: slices.Clone(next.history), leaves: maps.Clone(next.layout.leaves), rekeyPending: next.rekeyPending}
+	state := &candidateMembershipPin{anchors: append(slices.Clone(old.anchors), a.ref), generation: a.body.Keys.Generation, history: slices.Clone(next.history), leaves: maps.Clone(next.layout.leaves), rekey: next.rekey.clone()}
 	r := &CandidatePinReceipt{proof: candidatePinSuccessor, value: v, prior: prior.value, cut: *cut, membership: state}
 	if !r.valid() {
 		return nil, artifact.ErrInvalid

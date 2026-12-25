@@ -861,3 +861,57 @@ membership mutation from a pending-removal receipt until the
 generalized selective rekey progress path is available; it does
 not silently clear the pending state or forbid independent current
 recipient reads. Previously acquired data remains accessible.
+
+### Generic selective rekey progress and restart (candidate)
+
+The removal receipt now derives exact pending live blob version IDs
+and ciphertext chunk identities from its authenticated Snapshot.
+Private live proof also holds one-way SHA384 commitments to the
+high-entropy old DEKs of those live values and used ciphertext IDs.
+It contains no raw DEKs, plaintext/content hashes or persisted key
+commitments. Each independently verified rekey Cut replaces only
+explicit selected pending version representations, with their
+original semantic version/author/metadata/plaintext digest, fresh
+DEKs and chunks distinct from the whole remembered old/current used
+set. Each actual new blob is opened and full SHA384 verified, and
+its prior corresponding DEK cannot open the exact new ciphertext.
+Reusing a different old live value's DEK or ciphertext is refused.
+The evidence covers the live known set at that removal, not an
+unbounded history of all prior issued keys or erased old data.
+
+The same generic local authority author may create a distinct new
+inline value under the post-removal generation; an accepted rekey
+Cut can cover that actual new direct creation without claiming old
+versions edited. Scope generation/control/membership remain exact;
+the previous horizon is retained. Pending IDs disappear only after
+verified selected re-encryption, exact coverage/history/canonical
+Snapshot and current material audit. Other live values remain
+readable. A pending receipt blocks another membership mutation in
+this first bounded candidate; following removals sharing remaining
+work, concurrent edits of pending versions/merge bases, deeper
+tree and real product scheduler integration remain open.
+
+The actual local service test created two independent old blob
+versions, removed one reader (gen4), and re-encrypted one version
+per following signed Cut (both gen4). Progress was 2→1→0, with a
+new inline post-removal Commit accepted in the first Cut. The first
+publication was intentionally interrupted after an actual accepted
+Anchor; restart reconstructed the prior live proof from retained
+exact signed history and resumed the exact staged operation. A
+fresh restart independently reconstructed remaining1, then done0
+after the second Cut; reselecting an already rekeyed version failed.
+Subsequent valid writer promotion succeeded only after progress
+completed. Independent actual remaining member readback confirmed
+both selected versions and the new inline value, and removed
+reader's old retained access and current seat refusal.
+
+The interrupted seq4 local service path (including repeated
+verification, publication/reconstruction and recovery) measured
+HEAD44 POST7 manifestPUT6 GET manifest54/blob325. The normal seq5
+following rekey measured HEAD22 POST4 manifestPUT3 GET
+manifest13/blob83. This is deliberately realistic local candidate
+recovery evidence for two selected versions, not a provider
+durability, 1,000-device, old 32-request lifecycle or production
+performance claim. The local proof reconstructs intent/receipt
+from retained chain; no newest-head or trusted persisted pin
+claim.

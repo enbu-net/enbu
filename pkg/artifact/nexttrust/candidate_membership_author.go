@@ -58,7 +58,10 @@ func PrepareCandidateMembershipTransition(ctx context.Context, source *Candidate
 func candidateAuthorMembershipTransition(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, initial *CandidateFixtureInput, change *CandidateMembershipChange, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateMembershipAuthorPlan, error) {
 	s := old.scope
 	prev := s.trust.anchor
-	if old.rekeyPending || change.Participant == s.trust.device || prev.body.Seq >= CandidateBoundedHistoryLimit || len(change.Commits) > 1 {
+	if change.Mode == CandidateMembershipMaterialRekey {
+		return candidateAuthorMembershipRekeyStep(ctx, reader, old, change, signer, b)
+	}
+	if old.rekey.pending() || change.Participant == s.trust.device || prev.body.Seq >= CandidateBoundedHistoryLimit || len(change.Commits) > 1 {
 		return nil, ErrHandoverUnsupported
 	}
 	mode, err := candidateMembershipMode(change)

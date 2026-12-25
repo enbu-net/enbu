@@ -2,6 +2,8 @@ package nexttrust_test
 
 import (
 	"crypto/sha512"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	agefile "filippo.io/age"
@@ -26,6 +28,10 @@ type genericMembershipFixture struct {
 	bundles    map[nexttrust.CandidateFixtureLocator]nexttrust.CandidateFixtureBundle
 	bindings   map[nexttrust.CandidateFixtureLocator]nexttrust.CandidateOCIRootBinding
 	generation uint64
+	dir        string
+	fault      *issuanceFaultRegistry
+	steps      []genericMembershipIssuedStep
+	interrupt  bool
 }
 type genericMember struct {
 	device   testDevice
@@ -38,8 +44,15 @@ func newGenericMembershipFixture(t *testing.T) *genericMembershipFixture {
 	t.Helper()
 	f := buildActualCutAuthor(t, true)
 	r := newPublishingRegistry()
-	pub, host := useFixturePublisher(t, r)
-	x := &genericMembershipFixture{f: f, registry: r, pub: pub, host: host, pb: publicationBudget(32, nextfixtureoci.ReuseUploadedBlobInOperation), bundles: make(map[nexttrust.CandidateFixtureLocator]nexttrust.CandidateFixtureBundle), bindings: make(map[nexttrust.CandidateFixtureLocator]nexttrust.CandidateOCIRootBinding), generation: 1}
+	fault := &issuanceFaultRegistry{r: r}
+	srv := httptest.NewServer(fault)
+	t.Cleanup(srv.Close)
+	host := strings.TrimPrefix(srv.URL, "http://")
+	pub, err := nextfixtureoci.NewLocalFixturePublisher(host, testControlRepo, testDataRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &genericMembershipFixture{f: f, registry: r, pub: pub, host: host, pb: publicationBudget(32, nextfixtureoci.ReuseUploadedBlobInOperation), bundles: make(map[nexttrust.CandidateFixtureLocator]nexttrust.CandidateFixtureBundle), bindings: make(map[nexttrust.CandidateFixtureLocator]nexttrust.CandidateOCIRootBinding), generation: 1, dir: t.TempDir(), fault: fault}
 	_, locs, err := nexttrust.BuildCandidateFixtureReader(f.bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 6, MaxObjects: 64, MaxBytes: 32 << 20})
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +63,7 @@ func newGenericMembershipFixture(t *testing.T) *genericMembershipFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin, err := nextpinlocal.Open(t.TempDir())
+	pin, err := nextpinlocal.Open(x.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,10 +184,7 @@ func (x *genericMembershipFixture) apply(t *testing.T, change *nexttrust.Candida
 	}
 	c0 := x.registry.publicationCounts()
 	m0, n0, _ := x.registry.counts()
-	done, err := svc.BeginMembership(ctx, prepared, i, coverage, x.prior, change, b.Fixture, x.generation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	done := x.beginMembership(t, svc, prepared, base, change, cut)
 	if done.Pin.LocalGeneration != x.generation+1 || done.Pin.Value.Anchor != plan.Cut.Anchor.Owner {
 		t.Fatal(done.Pin)
 	}
@@ -185,6 +195,7 @@ func (x *genericMembershipFixture) apply(t *testing.T, change *nexttrust.Candida
 	x.prior = done.Receipt
 	x.generation = done.Pin.LocalGeneration
 	x.current = &plan.Cut
+	x.steps = append(x.steps, genericMembershipIssuedStep{change: *change, cut: plan.Cut})
 	locs := []nexttrust.CandidateFixtureLocator{plan.Cut.Anchor, plan.Cut.Snapshot, plan.Cut.Coverage}
 	for j, l := range locs {
 		e, err := nexttrust.EncodeCandidateOCIFixtureRoot(&plan.Bundles[j], &l, x.pb.Roots)

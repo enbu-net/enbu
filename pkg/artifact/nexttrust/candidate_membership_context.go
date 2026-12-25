@@ -111,9 +111,12 @@ func candidateOpenMembershipCheckpoint(ctx context.Context, reader candidateObje
 	if !maps.Equal(layout.leaves, prior.membership.leaves) {
 		return nil, ErrCandidateMembershipTransition
 	}
+	if err = prior.membership.rekey.checkSnapshot(snap); err != nil {
+		return nil, err
+	}
 	if err = candidateCheckMembershipHistoryIndex(ctx, reader, s, &prior.cut.Snapshot, prior.membership.history, b); err != nil {
 		return nil, err
 	}
 	keep = true
-	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: prior.cut.Snapshot, anchors: slices.Clone(prior.membership.anchors), history: slices.Clone(prior.membership.history), layout: layout, rekeyPending: prior.membership.rekeyPending}, nil
+	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: prior.cut.Snapshot, anchors: slices.Clone(prior.membership.anchors), history: slices.Clone(prior.membership.history), layout: layout, rekey: prior.membership.rekey.clone()}, nil
 }

@@ -12,7 +12,10 @@ import (
 func candidateCheckMembershipStep(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, initial *CandidateFixtureInput, change *CandidateMembershipChange, loc *CandidateFixtureCut, b CandidateFixtureBudget) (*candidateMembershipContext, error) {
 	s := old.scope
 	prev := s.trust.anchor
-	if old.rekeyPending || change.Participant == s.trust.device || prev.body.Seq >= CandidateBoundedHistoryLimit || len(change.Commits) > 1 {
+	if change.Mode == CandidateMembershipMaterialRekey {
+		return candidateCheckMembershipRekeyStep(ctx, reader, old, initial, change, loc, b)
+	}
+	if old.rekey.pending() || change.Participant == s.trust.device || prev.body.Seq >= CandidateBoundedHistoryLimit || len(change.Commits) > 1 {
 		return nil, ErrHandoverUnsupported
 	}
 	mode, err := candidateMembershipMode(change)
@@ -56,8 +59,15 @@ func candidateCheckMembershipStep(ctx context.Context, reader candidateObjectRea
 		return nil, err
 	}
 
+	rekey := old.rekey.clone()
+	if change.Mode == CandidateMembershipReaderRemoval {
+		rekey, err = candidateInitialMembershipRekey(proof.snapshot)
+		if err != nil {
+			return nil, err
+		}
+	}
 	keep = true
-	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, layout: layout, history: history, rekeyPending: old.rekeyPending || change.Mode == CandidateMembershipReaderRemoval && candidateHasMembershipBlob(proof.snapshot)}, nil
+	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, layout: layout, history: history, rekey: rekey}, nil
 }
 func candidateMembershipData(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, next *candidateAuthenticatedScope, change *CandidateMembershipChange, loc *CandidateFixtureCut, keyChanged bool, b CandidateFixtureBudget) (*candidateVerifiedCut, []candidateMembershipHistoryPage, error) {
 	s := old.scope
@@ -105,6 +115,9 @@ func candidateMembershipData(ctx context.Context, reader candidateObjectReader, 
 }
 
 func candidateMembershipMode(change *CandidateMembershipChange) (CandidateFixtureMembershipMode, error) {
+	if len(change.RekeyVersions) != 0 {
+		return 0, artifact.ErrInvalid
+	}
 	switch change.Mode {
 	case CandidateMembershipReaderAdmission:
 		if change.Join == nil || change.Join.ExpectedDevice != change.Participant || change.ExpectedApproval != (nextwire.ApprovalID{}) {
@@ -177,13 +190,4 @@ func candidateCheckMembershipMaterial(ctx context.Context, reader candidateObjec
 		}
 	}
 	return nil
-}
-
-func candidateHasMembershipBlob(s *candidateAuthenticatedSnapshot) bool {
-	for i := range s.candidates {
-		if v := s.candidates[i].Value; v != nil && v.Material.Blob != nil {
-			return true
-		}
-	}
-	return false
 }
