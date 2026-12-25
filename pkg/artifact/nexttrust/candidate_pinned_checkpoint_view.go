@@ -81,29 +81,33 @@ func ReadCandidatePinnedCheckpoint(ctx context.Context, source *CandidateDeltaFi
 		if err != nil {
 			return nil, err
 		}
-		if trust.anchor.ref != w.pin.Anchor || trust.grant.ref != w.pin.Grant || trust.grant.body.Term != w.pin.Term || trust.grant.body.Authority != w.pin.Device || trust.anchor.body.Workspace != w.pin.Workspace || trust.anchor.body.Scope != w.pin.Scope {
-			return nil, ErrCandidatePinIdentity
-		}
-		scope, err := candidateOpenTransitionScope(ctx, reader, trust, access.Identity, b)
-		if err != nil {
-			return nil, err
-		}
-		defer scope.close()
-		role := scope.roles[w.pin.Device]
-		if role == nil || role.person.Leaf == nil || !slices.Contains(role.person.Rights, nextwire.ReadRight) {
-			return nil, artifact.ErrAuthority
-		}
-		snapshot, err := candidateSnapshot(ctx, reader, scope, trust.anchor, &w.snapshot, b)
-		if err != nil {
-			return nil, err
-		}
-		pages, _, err := candidateMembershipHistoryIndex(ctx, reader, scope, &w.snapshot, b)
-		if err != nil {
-			return nil, err
-		}
-		out := &CandidatePinnedCheckpointObservation{Pin: w.pin, KeyGeneration: trust.anchor.body.Keys.Generation, CanRead: true, CanWrite: slices.Contains(role.person.Rights, nextwire.WriteRight), Live: make([]nextwire.VersionID, 0, len(snapshot.candidates)), IndexedHistoryPages: len(pages)}
-		return candidatePinnedCheckpointData(ctx, reader, snapshot, &w.snapshot, selected, out, b.Material)
+		return candidateReadExactPinnedData(ctx, reader, trust, access.Identity, &w.pin, &w.snapshot, selected, b)
 	})
+}
+
+func candidateReadExactPinnedData(ctx context.Context, reader candidateObjectReader, trust *candidateInitialTrust, identity *agefile.HybridIdentity, pin *CandidatePinValue, snapshotLoc *CandidateFixtureLocator, selected *nextwire.VersionID, b CandidateFixtureBudget) (*CandidatePinnedCheckpointObservation, error) {
+	if trust.anchor.ref != pin.Anchor || trust.grant.ref != pin.Grant || trust.grant.body.Term != pin.Term || trust.grant.body.Authority != pin.Device || trust.anchor.body.Workspace != pin.Workspace || trust.anchor.body.Scope != pin.Scope {
+		return nil, ErrCandidatePinIdentity
+	}
+	scope, err := candidateOpenTransitionScope(ctx, reader, trust, identity, b)
+	if err != nil {
+		return nil, err
+	}
+	defer scope.close()
+	role := scope.roles[pin.Device]
+	if role == nil || role.person.Leaf == nil || !slices.Contains(role.person.Rights, nextwire.ReadRight) {
+		return nil, artifact.ErrAuthority
+	}
+	snapshot, err := candidateSnapshot(ctx, reader, scope, trust.anchor, snapshotLoc, b)
+	if err != nil {
+		return nil, err
+	}
+	pages, _, err := candidateMembershipHistoryIndex(ctx, reader, scope, snapshotLoc, b)
+	if err != nil {
+		return nil, err
+	}
+	out := &CandidatePinnedCheckpointObservation{Pin: *pin, KeyGeneration: trust.anchor.body.Keys.Generation, CanRead: true, CanWrite: slices.Contains(role.person.Rights, nextwire.WriteRight), Live: make([]nextwire.VersionID, 0, len(snapshot.candidates)), IndexedHistoryPages: len(pages)}
+	return candidatePinnedCheckpointData(ctx, reader, snapshot, snapshotLoc, selected, out, b.Material)
 }
 
 func candidatePinnedCheckpointData(ctx context.Context, reader candidateObjectReader, snapshot *candidateAuthenticatedSnapshot, loc *CandidateFixtureLocator, selected *nextwire.VersionID, out *CandidatePinnedCheckpointObservation, b CandidateFixtureMaterialBudget) (*CandidatePinnedCheckpointObservation, error) {

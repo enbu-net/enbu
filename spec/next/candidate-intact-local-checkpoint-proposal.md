@@ -117,3 +117,65 @@ handover and durable provider owner-directory discovery are separate
 unresolved contracts. Exact current read only from intact own pin is
 the first safe scope. No normative CDDL, production default, live GHCR
 write or real native GUI claim.
+
+## First signed local-state witness experiment (implemented)
+
+Independent from the existing app and protocol wire. Local deterministic
+CBOR envelope: `[body: bstr, signature: bstr]`. Body is the canonical
+array `[version=1, pinState, ownObserved=1, anchorLocator,
+snapshotLocator, owners]`; `pinState` is the existing exact candidate
+v1 pin including local generation; a locator is
+`[placement, role, recordRef, syntheticRoot, syntheticManifestID]`,
+using the existing typed exact record ref. Each owner entry is
+`[sequence, anchorControlLocator]`, sorted and unique from seq0
+through exact pinned seq (bounded 65 entries / 64 fixture cuts).
+OwnObserved=1 is only the prior authority's actual known active-device
+inventory evidence, not serialized rights/approval or revocation
+history. The local envelope is max 64 KiB; strict bounded deterministic
+CBOR rejects noncanonical, malformed, unknown and mismatched fields.
+There is no new remote wire format.
+
+The existing device `signing.Signer.Sign("enbu.next.local-checkpoint.v1",
+body)` signs the exact canonical body; the existing composite Signer
+domain API delimits it with NUL (same primitive as current signing
+API, a distinct local domain from protocol signatures). The actual
+pinned authority card independently verifies the signature. Preparation
+requires exact matching actual pin/authority receipts and checked local
+generation (seq+1 within this isolated one-operation-per-cut fixture).
+No raw/foreign keys, material, member list, asserted rights or issuance
+receipt is exported. A signed envelope may be malformed and fail
+structural checks; a verified local envelope is not current authority
+or a new pin proof.
+
+Actual fresh read uses only the separately supplied local envelope
+and expected intact local pin, already known exact resolver/bindings,
+own retained identity and actual pinned Root/Grant/Anchor; no live
+prior authority receipt or historical recipe. It validates the signed
+envelope against the actual pinned card, then re-verifies a selected
+retained control owner's actual signed Anchor once on demand under the
+exact Grant, using its previously observed exact ref/sequence/locator.
+There is no global historical fetch, owner list scan from storage,
+or discovery. The selected current seat/tree/roster, Snapshot keyed
+commitment, encrypted history index and optional chosen material are
+actually verified again. The fixture's locator is not the actual
+physical OCI manifest digest; the separate verified candidate
+resolver remains required on restart and still needs a normative
+product discovery contract.
+
+Actual loopback case: one authenticated admission and the original
+two-chunk binary. Four obsolete roots (answered Join, covered Commit,
+old Snapshot and Coverage) absent. The fresh read from the signed
+envelope (5,875 bytes in this observed run) required 5 manifest GETs
+and 16 blob GETs: one extra actual old owner record versus the earlier
+in-process witness 5/15, no remote writes. Removal of the currently
+needed old administrative owner record fails rather than using the
+local signature as a replacement. Wrong signer/card/receipt, corrupt
+signature, v1-without-baseline, wrong pins/generations/device, wrong
+recipient, and malformed envelopes fail closed. The local signature
+does not prove the contents of all prior history or rekey semantics.
+
+This first experiment only reconstructs from signed bytes; the single
+atomic signed checkpoint store, process-death behavior and pending
+outbox integration are separate next slices. No installed application,
+new-device/cross-term acceptance or hardware Signer latency measurement.
+Whole valid local-state rollback remains explicitly outside guarantees.
