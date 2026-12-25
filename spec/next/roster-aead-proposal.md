@@ -1,7 +1,8 @@
 # Proposed symmetric Pack/roster AEAD contract (not yet normative)
 
-Status: separate design proposal, not an implementation or a CDDL/model
-change. The existing draft derives a symmetric scope data key but labels
+Status: alternative design proposal, not an implementation or a CDDL/model
+change. [Comparison and preferred XChaCha alternative](roster-aead-comparison.md)
+are separate; neither is currently normative. The existing draft derives a symmetric scope data key but labels
 several encrypted packs `age`. The existing `pkg/age` supports hybrid
 asymmetric recipients and identities; raw HKDF output is not an age
 identity. `protocol.cddl` specifies AES-256-GCM for page keys/pages but
