@@ -30,6 +30,8 @@ type CandidateFixtureAdmissionSeriesObservation struct {
 	FinalGeneration                     uint64
 	InitialObjectReads                  int
 	AdmissionObjectReads                []int
+	InitialManifestReads                int
+	AdmissionManifestReads              []int
 }
 
 // RunCandidateFixtureAdmissionSeries repeats only the narrow monotonic
@@ -63,20 +65,41 @@ func runCandidateFixtureAdmissionSeries(ctx context.Context, source candidateFix
 	if err != nil {
 		return nil, err
 	}
-	defer func() { old.close() }()
 	snap, err := candidateSnapshot(ctx, initialReader, old, trust.anchor, &in.Initial.Snapshot, b.Fixture)
 	if err != nil {
+		old.close()
 		return nil, err
 	}
 	out := &CandidateFixtureAdmissionSeriesObservation{Admissions: make([]CandidateFixtureAdmissionObservation, 0, len(in.Admissions)), InitialBootstrapPages: old.bootstrapPages, FinalGeneration: trust.anchor.body.Keys.Generation, InitialObjectReads: initialReader.reads, AdmissionObjectReads: make([]int, 0, len(in.Admissions))}
+	out.InitialManifestReads = candidateSeriesManifestReads(reader)
+	out.AdmissionManifestReads = make([]int, 0, len(in.Admissions))
+	return runCandidateSeriesSteps(ctx, source, in, b, old, snap, out)
+}
+
+func runCandidateSeriesSteps(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureAdmissionSeriesInput, b *CandidateFixtureAdmissionSeriesBudget, old *candidateAuthenticatedScope, snap *candidateAuthenticatedSnapshot, out *CandidateFixtureAdmissionSeriesObservation) (*CandidateFixtureAdmissionSeriesObservation, error) {
+	defer func() { old.close() }()
+	trust := old.trust
 	previous := []*AnchorProof{trust.anchor}
+	// Only the explicit delta candidate needs prior verified ownership
+	// context; normal fixture readers retain their existing behavior.
+	delta, carriesOwners := source.(*CandidateDeltaFixtureReader)
+	verifiedOwners := make(map[nextwire.RecordRef]*AnchorProof)
+	if carriesOwners {
+		verifiedOwners[trust.anchor.ref] = trust.anchor
+	}
 	loc := &in.Initial.Snapshot
 	for i := range in.Admissions {
 		entry := &in.Admissions[i]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		op, err := source.candidateOperation()
+		var op candidateObjectReader
+		var err error
+		if carriesOwners {
+			op, err = delta.candidateSeriesOperation(verifiedOwners)
+		} else {
+			op, err = source.candidateOperation()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -86,6 +109,9 @@ func runCandidateFixtureAdmissionSeries(ctx context.Context, source candidateFix
 			return nil, err
 		}
 		cut := checked.scope.trust.anchor
+		if carriesOwners {
+			verifiedOwners[cut.ref] = cut
+		}
 
 		old.close()
 		old = checked.scope
@@ -99,6 +125,7 @@ func runCandidateFixtureAdmissionSeries(ctx context.Context, source candidateFix
 		}
 		out.Admissions = append(out.Admissions, *checked.observation)
 		out.AdmissionObjectReads = append(out.AdmissionObjectReads, counted.reads)
+		out.AdmissionManifestReads = append(out.AdmissionManifestReads, candidateSeriesManifestReads(op))
 		out.AddedDevices++
 		out.FinalGeneration = cut.body.Keys.Generation
 	}
@@ -142,4 +169,18 @@ type candidateCountingReader struct {
 func (r *candidateCountingReader) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, maxBytes int) ([]byte, error) {
 	r.reads++
 	return r.reader.Get(ctx, loc, id, maxBytes)
+}
+
+// Only completed successful exact local OCI manifest loads are counted.
+// This is not a provider-independent transport request count (retries,
+// redirects, and errors are not included).
+func candidateSeriesManifestReads(r candidateObjectReader) int {
+	switch source := r.(type) {
+	case *candidateOCIReadSession:
+		return len(source.manifests)
+	case *candidateDeltaSession:
+		return candidateSeriesManifestReads(source.reader)
+	default:
+		return 0
+	}
 }
