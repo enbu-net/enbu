@@ -17,3 +17,7 @@ func PrepareCandidateReaderAdmission(ctx context.Context, source *nexttrust.Cand
 func PrepareCandidateWriterPromotion(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateWriterPromotionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateWriterPromotionPlan, error) {
 	return nexttrust.PrepareCandidateWriterPromotion(ctx, source, in, signer, b)
 }
+
+func PrepareCandidateReaderRemoval(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateReaderRemovalInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateReaderRemovalPlan, error) {
+	return nexttrust.PrepareCandidateReaderRemoval(ctx, source, in, signer, b)
+}

@@ -13,18 +13,25 @@ import (
 )
 
 func candidateVerifyRemovedPerson(ctx context.Context, reader candidateObjectReader, old *candidateRemovalInitial, newScope *candidateAuthenticatedScope, in *CandidateFixtureRemovalInput, b CandidateFixtureBudget) error {
-	observed := old.removed.roles[in.Removed]
-	if observed == nil || len(observed.person.Devices) != 1 || observed.person.Devices[0].Device != in.Removed || !slices.Contains(observed.person.Rights, nextwire.ReadRight) {
+	return candidateVerifyRemovedRole(ctx, reader, old.continuing, newScope, old.removed.roles[in.Removed], in.Removed, b)
+}
+func candidateVerifyRemovedRole(ctx context.Context, reader candidateObjectReader, old, newScope *candidateAuthenticatedScope, observed *candidateRole, removed nextwire.DeviceID, b CandidateFixtureBudget) error {
+	if observed == nil || len(observed.person.Devices) != 1 || observed.person.Devices[0].Device != removed || !slices.Contains(observed.person.Rights, nextwire.ReadRight) {
 		return ErrCandidateMembershipTransition
 	}
-	page, err := candidateChangedPage(old.continuing, newScope)
+	page, err := candidateChangedPage(old, newScope)
 	if err != nil {
 		return err
 	}
-	if err := candidateCheckPageKeys(old.continuing, newScope, page); err != nil {
+	if err := candidateCheckPageKeys(old, newScope, page); err != nil {
 		return err
 	}
-	before, err := candidatePagePeople(ctx, reader, old.continuing, page, b)
+	if page > 0 && old.roster[page].First != newScope.roster[page].First {
+		if _, err := candidatePagePeople(ctx, reader, newScope, page-1, b); err != nil {
+			return err
+		}
+	}
+	before, err := candidatePagePeople(ctx, reader, old, page, b)
 	if err != nil {
 		return err
 	}
@@ -53,7 +60,7 @@ func candidateVerifyRemovedPerson(ctx context.Context, reader candidateObjectRea
 	}
 	// Signed seat index and selected exact page must deny the removed
 	// device (not merely a network failure or unavailable card).
-	_, err = candidateSeat(ctx, reader, newScope.trust, in.Removed, b)
+	_, err = candidateSeat(ctx, reader, newScope.trust, removed, b)
 	if !errors.Is(err, artifact.ErrAuthority) {
 		if err != nil {
 			return err

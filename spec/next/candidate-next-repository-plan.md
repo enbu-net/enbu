@@ -700,3 +700,30 @@ manifestPUT13 and GET manifest13/blob84 for 4,194,321B material
 preservation (subsequent actual participant update verification
 measured separately). No user/app activation, participant key
 disclosure or live GHCR operation.
+
+### Authored immediate removal (candidate)
+
+An authority independently opens the actual signed prior admission and
+writer promotion, validates the exact current approval, role and roster
+boundary, and removes that person without their private identity. This
+immediate cut rotates the scope/root secret from generation 2 to 3,
+issues a fresh encrypted roster page and owner-only seat/tree, keeps the
+remaining leaf identity, and binds the exact signed predecessor/horizon.
+The data and history index are encrypted under the new key. The old
+material DEK and all chunk ciphertext are preserved; rekey is explicitly
+pending. Old-audience history remains unchanged and is not re-encrypted.
+
+Independent memory and local HTTP verification uses the **removed**
+private identity solely to test that the old writer could still read
+4,194,321 previously known material bytes, cannot open new leaf/scope,
+and is excluded from the new authenticated roster/seat. The continuing
+authority can read the exact same retained bytes. The old scope key is
+denied for new Snapshot, Coverage and history index; old history page
+remains exact and is not opened by the new key. Stale approval, wrong
+device and non-authority signer are refused. The cumulative local
+bootstrap/admission/promotion/removal HTTP path measured HEAD76,
+POST45, blobPUT45, manifestPUT16, GET manifest16/blob110.
+This is a bounded two-person authoring fixture, not full membership
+scale or provider retention evidence. It does not claim erasure;
+subsequent lazy re-encryption is a distinct Cut, not a prerequisite
+for immediately revoking access to new scope data.

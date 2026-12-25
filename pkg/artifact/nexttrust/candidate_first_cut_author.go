@@ -65,18 +65,20 @@ func candidateAuthorCutPacks(base *candidateFirstCutBase, cut *nextwire.Anchor, 
 	return [][]byte{snap, history, page}, cov, nil
 }
 func candidateAuthorProjectionPacks(scope *candidateAuthenticatedScope, core *replayCoreResult, cut *nextwire.Anchor, b CandidateFixtureBudget) ([]byte, []byte, error) {
-	s := scope
+	return candidateAuthorProjectionWithKey(core, cut, scope.key, b)
+}
+func candidateAuthorProjectionWithKey(core *replayCoreResult, cut *nextwire.Anchor, key []byte, b CandidateFixtureBudget) ([]byte, []byte, error) {
 	plain, err := nextwire.EncodeSnapshot(core.live, b.Payload)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer clear(plain)
-	snap, id, err := nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.Snapshot, s.key, plain, b.Payload.MaxBytes, b.MaxPackBytes)
+	snap, id, err := nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.Snapshot, key, plain, b.Payload.MaxBytes, b.MaxPackBytes)
 	if err != nil {
 		return nil, nil, err
 	}
 	cut.Snapshot = id
-	cut.SnapshotDigest, err = nextwire.SuppliedSnapshotDigest(core.live, cut.Scope, s.key, b.Payload)
+	cut.SnapshotDigest, err = nextwire.SuppliedSnapshotDigest(core.live, cut.Scope, key, b.Payload)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,7 +86,7 @@ func candidateAuthorProjectionPacks(scope *candidateAuthenticatedScope, core *re
 	if err != nil {
 		return nil, nil, err
 	}
-	cov, covID, err := nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.Coverage, s.key, covPlain, b.Payload.MaxBytes, b.MaxPackBytes)
+	cov, covID, err := nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.Coverage, key, covPlain, b.Payload.MaxBytes, b.MaxPackBytes)
 	if err != nil {
 		return nil, nil, err
 	}

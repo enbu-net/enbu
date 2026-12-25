@@ -13,32 +13,12 @@ func candidateAuthorAdmissionData(ctx context.Context, reader candidateObjectRea
 	if err != nil {
 		return nil, nil, err
 	}
-	// Signed replay projection is unchanged, but new scope key and
-	// randomized encryption protect the successor Snapshot/Coverage.
-	plain, err := nextwire.EncodeSnapshot(base.core.live, b.Fixture.Payload)
+	// Signed projection is unchanged, but fresh scope key protects
+	// the successor Snapshot and Coverage.
+	snap, cov, err := candidateAuthorProjectionWithKey(base.core, cut, key, b.Fixture)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer clear(plain)
-	snap, id, err := nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.Snapshot, key, plain, b.Fixture.Payload.MaxBytes, b.Fixture.MaxPackBytes)
-	if err != nil {
-		return nil, nil, err
-	}
-	cut.Snapshot = id
-	cut.SnapshotDigest, err = nextwire.SuppliedSnapshotDigest(base.core.live, cut.Scope, key, b.Fixture.Payload)
-	if err != nil {
-		return nil, nil, err
-	}
-	covPlain, err := nextwire.EncodeCoverageDelta(&nextwire.CoverageDelta{Covered: base.core.applied, Handles: []nextwire.StatementID{}}, b.Fixture.Payload)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer clear(covPlain)
-	cov, ref, err := nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.Coverage, key, covPlain, b.Fixture.Payload.MaxBytes, b.Fixture.MaxPackBytes)
-	if err != nil {
-		return nil, nil, err
-	}
-	cut.Coverage = ref
 	index, page, err := candidateAuthorAdmissionHistory(base, cut, key, b.Fixture)
 	if err != nil {
 		return nil, nil, err
