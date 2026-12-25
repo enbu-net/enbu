@@ -100,24 +100,8 @@ func (s *SignedCheckpointStore) commitLocked(ctx context.Context, lock *fsutil.L
 	return s.writeLocked(ctx, lock, raw, card, next, hooks)
 }
 func (s *SignedCheckpointStore) writeLocked(ctx context.Context, lock *fsutil.Lock, raw, card []byte, next *nexttrust.CandidatePinState, hooks *signedCheckpointHooks) (*nexttrust.CandidateSignedLocalCheckpoint, error) {
-	opts := fsutil.AtomicOptions{BeforeRename: func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if hooks != nil && hooks.beforeReplace != nil {
-			if err := hooks.beforeReplace(); err != nil {
-				return err
-			}
-		}
-		return s.store.checkLock(lock)
-	}}
-	if err := fsutil.WriteFileAtomicRootWith(s.store.root, pinName, raw, 0o600, opts); err != nil {
+	if err := s.store.writeCheckpointEnvelopeLocked(ctx, lock, raw, hooks); err != nil {
 		return nil, err
-	}
-	if hooks != nil && hooks.afterReplace != nil {
-		if err := hooks.afterReplace(); err != nil {
-			return nil, err
-		}
 	}
 	readback, err := s.readLocked(card, next)
 	if err != nil {
@@ -131,4 +115,30 @@ func (s *SignedCheckpointStore) writeLocked(ctx context.Context, lock *fsutil.Lo
 		return nil, ErrReadbackMismatch
 	}
 	return readback, nil
+}
+
+// writeCheckpointEnvelopeLocked is the shared candidate-only atomic
+// replacement boundary for the two explicit signed local formats.
+// The caller verifies and reads back its own distinct typed envelope.
+func (s *Store) writeCheckpointEnvelopeLocked(ctx context.Context, lock *fsutil.Lock, raw []byte, hooks *signedCheckpointHooks) error {
+	opts := fsutil.AtomicOptions{BeforeRename: func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if hooks != nil && hooks.beforeReplace != nil {
+			if err := hooks.beforeReplace(); err != nil {
+				return err
+			}
+		}
+		return s.checkLock(lock)
+	}}
+	if err := fsutil.WriteFileAtomicRootWith(s.root, pinName, raw, 0o600, opts); err != nil {
+		return err
+	}
+	if hooks != nil && hooks.afterReplace != nil {
+		if err := hooks.afterReplace(); err != nil {
+			return err
+		}
+	}
+	return nil
 }

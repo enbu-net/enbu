@@ -434,3 +434,81 @@ signed/encrypted bytes plus real revalidation, not yet an atomic
 administrator checkpoint store or an integrated default CLI/GUI path.
 No normative CDDL, existing v1, ordinary signed-own-read path, live
 GHCR or production activation is changed.
+
+## Routed encrypted authority store experiment
+
+Version 2 of the candidate administrator checkpoint is a distinct
+local format using the existing signer under
+`enbu.next.local-authority-checkpoint.v2`, the same canonical public
+pin/Anchor/Snapshot/Coverage/owners body, and actual pinned recipient
+age encryption. Its private body is [version, v1 private baseline,
+route witness]. The route witness stores actual SHA-256 OCI manifest
+IDs bound to exact logical locator (placement, role, signed owner,
+root, SHA-256 canonical descriptor index), in the fixed order
+Root/Grant/all permanent Anchor owners/current Snapshot/Coverage.
+Only current Anchor retained routes are stored as sorted SHA-384
+object ID and strictly earlier permanent-owner ordinal. The exact
+permanent owner roots remain, but older hint maps are not required:
+a read of a retained object directly selects its actual owner root
+without recursively traversing older maps. All retained hints are
+checked against actual owner descriptor indexes, and cannot shadow
+current introduced data. Every fetched blob still verifies both
+descriptor SHA-256/size and SHA-384 protocol ID. No tag, list, global
+search, fallback or remote discovery occurs.
+
+The candidate captures only the known roots from a previously
+independently verified actual authority receipt and validates actual
+manifests. Old Join/covered Commit/previous Snapshot and Coverage
+routes are omitted. Fresh restore takes an independent intact local
+pin, actual known device/card/root/Grant/access identity and a new
+untrusted read-only transport without any historical route map.
+It verifies signature before private decryption, rechecks actual
+Root/Grant/Anchor/card and chain independently, binds each actual
+descriptor and owner, and uses existing complete roster, rekey and
+historical page checks. It does not authorize from the decoded
+local observation alone. No root-discovery authority is delegated to
+the resolver.
+
+The distinct explicit store uses the same single candidate pin
+filename/OS lock, not a mirror; rejects v1, own-read, raw v1 admin
+experiment, corruption and partial state without rewriting. Only an
+opaque freshly prepared checkpoint for an exact independent receipt
+can update the store using the existing generation/link/fork CAS
+and rooted atomic replacement/readback. Pending issuance is refused
+by ordinary commit; integrating the outbox and recovery is a
+separate next slice. This is not a new default state path.
+Whole valid local rollback, power loss guarantees, production
+owner-directory discovery, or general user enrollment are not
+claimed. Local candidate bounds are 2 MiB envelope, up to 64 cuts
+and 8,192 retained hints in the current map, not product caps;
+large-scale bounded restart design remains separate.
+
+The locally signed prior baseline is a trust assumption: current
+history IDs/order and retained object bytes/sizes, current roster and
+rekey consistency are independently observed, but a deleted historical
+event cannot be re-derived from current data if it is absent from the
+trusted prior checkpoint. The locally recorded history-generation
+assignments and complete retired set come from the previously verified
+authority transition, not a remote enumeration after GC. This candidate
+does not defend against a malicious holder of the actual authority's
+local signing key rewriting the entire accepted prior local state.
+
+
+Actual fresh two-admission post-GC loopback measurement: storing all
+historical/current maps took 11,078 bytes; current-map-only took 10,711
+bytes (-367 bytes, 3.31%) with the same exact restore GET 9 manifests /
+18 blobs, seq2/keygen3, one live version, one retained history page
+and verified same-person next authoring. The discarded old map had 7
+hints; the current map has 15. A one-admission fixture changed
+9,884 -> 9,882 bytes and kept GET 8/17 (capture GET 6/0). Capture
+currently checks every permanent required root manifest, so ordinary
+write capture is still linear; reducing redundant immutable evidence
+rechecks needs a separate measured exact-prior contract. Neither
+figure is a GC/scale or remote discovery guarantee. In the compact
+two-admission fixture, a fresh explicit synthetic Join root was
+attached only for testing by the checked resolver, then actual third
+same-person publication and independent readback completed seq3/
+keygen4, same live version and history. Old data remained unavailable.
+Both CAS boundaries were tested by actual child process interruption
+before/after replacement, not power loss. Existing state formats and
+ordinary stored pending safeguards remain separate.

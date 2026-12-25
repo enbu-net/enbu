@@ -124,10 +124,14 @@ func RestoreCandidateEncryptedAuthorityCheckpoint(ctx context.Context, source *C
 	})
 }
 func verifyCandidateLocalAuthorityCard(ctx context.Context, reader candidateObjectReader, trust *candidateInitialTrust, access *CandidatePinnedCheckpointAccess, pin *CandidatePinValue, frame *candidateLocalAuthorityFrame, b CandidateFixtureBudget) error {
+	return verifyCandidateLocalAuthorityCardDomain(ctx, reader, trust, access, pin, frame, b, candidateLocalAuthorityDomain)
+}
+func verifyCandidateLocalAuthorityCardDomain(ctx context.Context, reader candidateObjectReader, trust *candidateInitialTrust, access *CandidatePinnedCheckpointAccess, pin *CandidatePinValue, frame *candidateLocalAuthorityFrame, b CandidateFixtureBudget, domain string) error {
+
 	if trust.anchor.ref != pin.Anchor || trust.grant.ref != pin.Grant || trust.grant.body.Term != pin.Term || trust.grant.body.Authority != pin.Device || trust.anchor.body.Workspace != pin.Workspace || trust.anchor.body.Scope != pin.Scope {
 		return ErrCandidatePinIdentity
 	}
-	if err := signing.Verify(trust.card.Key, candidateLocalAuthorityDomain, frame.Body, frame.Signature); err != nil {
+	if err := signing.Verify(trust.card.Key, domain, frame.Body, frame.Signature); err != nil {
 		return err
 	}
 	return candidateCheckIdentity(ctx, reader, trust, access.Identity, b)
@@ -142,7 +146,10 @@ func openCandidateLocalAuthorityState(public *candidateLocalAuthorityPublic, acc
 	if err = artifact.DecodeBounded(plain, &payload, CandidateLocalAuthorityMaxBytes); err != nil {
 		return nil, false, err
 	}
-	rekey, err := validateCandidateAuthorityPrivate(&payload, &public.Pin.Value, trust.anchor.body.Keys.Generation)
+	return candidateLocalAuthorityStateFromPrivate(public, &payload, trust)
+}
+func candidateLocalAuthorityStateFromPrivate(public *candidateLocalAuthorityPublic, payload *candidateLocalAuthorityPrivate, trust *candidateInitialTrust) (*candidateScaleAuthorityReceipt, bool, error) {
+	rekey, err := validateCandidateAuthorityPrivate(payload, &public.Pin.Value, trust.anchor.body.Keys.Generation)
 	if err != nil {
 		return nil, false, err
 	}

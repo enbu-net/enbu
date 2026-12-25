@@ -64,6 +64,16 @@ func localRepo(host, name string, client *http.Client) (*remote.Repository, erro
 // disables proxies, redirects, ambient Docker credentials and write
 // methods. nexttrust independently checks all untrusted returned bytes.
 func NewLocalReader(host, control, data string, bindings []nexttrust.CandidateOCIRootBinding, budget nexttrust.CandidateOCIBudget) (*nexttrust.CandidateFixtureOCIReader, error) {
+	source, err := NewLocalReadTransport(host, control, data)
+	if err != nil {
+		return nil, err
+	}
+	return nexttrust.NewCandidateFixtureOCIReader(source, bindings, budget)
+}
+
+// NewLocalReadTransport creates only the existing loopback GET/HEAD
+// boundary, without a route map, for checked local checkpoint reopen.
+func NewLocalReadTransport(host, control, data string) (nexttrust.CandidateOCITransport, error) {
 	if !loopbackHost(host) || control == data {
 		return nil, artifact.ErrInvalid
 	}
@@ -86,7 +96,7 @@ func NewLocalReader(host, control, data string, bindings []nexttrust.CandidateOC
 		return nil, err
 	}
 	source := &localTransport{repos: map[nexttrust.CandidateFixturePlacement]*remote.Repository{nexttrust.CandidateFixtureControl: c, nexttrust.CandidateFixtureData: d}}
-	return nexttrust.NewCandidateFixtureOCIReader(source, bindings, budget)
+	return source, nil
 }
 func (s *localTransport) ReadManifest(ctx context.Context, placement nexttrust.CandidateFixturePlacement, id nexttrust.CandidateOCIManifestID, maxBytes int) (ocispec.Descriptor, []byte, error) {
 	repo := s.repos[placement]
