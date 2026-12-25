@@ -50,6 +50,7 @@ it("waits for document navigation without blocking synchronous UI work", async (
   const readiness = vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
   const called = vi.fn();
   const ready = pageLoaded().then(called);
+  await Promise.resolve();
   expect(called).not.toHaveBeenCalled();
   window.dispatchEvent(new Event("load"));
   await ready;
