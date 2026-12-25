@@ -79,6 +79,12 @@ func checkCandidateInitialTrust(ctx context.Context, reader candidateObjectReade
 // Public initial signed records can be verified without a private
 // Authority recipient, for a distinct recipient-side observation.
 func checkCandidatePublicInitialTrust(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*candidateInitialTrust, error) {
+	return checkCandidatePublicTrustAtSequence(ctx, reader, in, 0, b)
+}
+
+// Only a separate accepted checkpoint witness may supply a nonzero
+// sequence. All existing genesis callers continue to require zero.
+func checkCandidatePublicTrustAtSequence(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureInput, expectedSequence uint64, b CandidateFixtureBudget) (*candidateInitialTrust, error) {
 	if in == nil || in.Root.Owner != in.Genesis {
 		return nil, artifact.ErrInvalid
 	}
@@ -131,7 +137,7 @@ func checkCandidatePublicInitialTrust(ctx context.Context, reader candidateObjec
 	if err != nil {
 		return nil, err
 	}
-	if anchor.body.Seq != 0 || anchor.body.Keys.Root != root.ref || len(anchor.body.Keys.Recovery) != 0 {
+	if anchor.body.Seq != expectedSequence || anchor.body.Keys.Root != root.ref || len(anchor.body.Keys.Recovery) != 0 {
 		return nil, ErrHandoverUnsupported
 	}
 	trust := &candidateInitialTrust{grant: grant, anchor: anchor, device: in.Device, card: card, cardWire: cardWire, anchorRoot: in.Anchor, pathMode: in.PathMode, verifiedCards: make(map[nextwire.DeviceID]*nextwire.DeviceCard)}

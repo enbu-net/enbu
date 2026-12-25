@@ -9,6 +9,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
 // ScaleWorkspaceAccess is assembled only by the experimental application
@@ -134,4 +135,35 @@ func (s *ScaleStatusSession) Status(ctx context.Context) (*ScaleWorkspaceStatus,
 		return nil, err
 	}
 	return s.service.ReadScaleWorkspaceStatus(ctx, access, s.budget)
+}
+
+// PinnedCheckpoint reads an independently re-opened exact accepted current
+// checkpoint through a separate read-only witness. Old data may be GC'd;
+// no caller can turn this observation into a publication receipt.
+func (s *ScaleStatusSession) PinnedCheckpoint(ctx context.Context, selected *nextwire.VersionID) (*nexttrust.CandidatePinnedCheckpointObservation, error) {
+	access, delta, err := s.scaleOperation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	local, err := s.requireCurrentPin(access, ctx)
+	if err != nil {
+		return nil, err
+	}
+	w, err := nexttrust.NewCandidatePinnedCheckpointWitness(access.Prior)
+	if err != nil {
+		return nil, err
+	}
+	in := &nexttrust.CandidatePinnedCheckpointAccess{Genesis: access.Initial.Genesis, Root: access.Initial.Root, Grant: access.Initial.Grant, Device: access.Initial.Device, Identity: access.Initial.Identity}
+	out, err := nexttrust.ReadCandidatePinnedCheckpoint(ctx, delta, in, &local.Value, w, selected, s.budget)
+	if err != nil {
+		return nil, err
+	}
+	exact, err := s.requireCurrentPin(access, ctx)
+	if err != nil {
+		return nil, err
+	}
+	if *exact != *local {
+		return nil, nexttrust.ErrCandidatePinGeneration
+	}
+	return out, nil
 }

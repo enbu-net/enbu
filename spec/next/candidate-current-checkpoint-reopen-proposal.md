@@ -1,0 +1,291 @@
+# Candidate current-checkpoint reopen after GC (design proposal)
+
+This is a non-normative implementation plan, not a new wire format, current
+acceptance proof, or production activation. The existing bounded cold
+historical-witness experiment remains useful for auditing a fully retained
+fixture, but cannot be the post-GC restart algorithm.
+
+## 1. Existing specification and implementation gap
+
+The retention table in `README.md` (Discovery and cache / Retention) keeps
+Root, Grant, Anchor records and administrative roster/seat/tree/path packs
+and device cards. It does **not** retain answered Join requests, all old
+Snapshot roots, all Coverage roots, every Commit, or every old data key.
+Join requests survive until the Authority answers and the next deletion
+plan; Snapshot roots are current/previous only; Coverage is bounded by
+the horizon. Therefore an algorithm that replays every old admitted Join,
+old Snapshot and Coverage to reconstruct a current authority receipt
+cannot remain correct after the specified GC. Making those objects
+permanent would contradict the stated storage objective.
+
+The specified starting point for a new device is the newest Anchor under
+a verified Root chain and current Grant; for a previously pinned device,
+catch-up is the current Anchor and its authenticated skip path to that
+pin, plus the **current** roster/selected seat and key path. See
+`README.md` Trust plane, Snapshot audit, History list across cuts, and
+Discovery and cache; `keys.md` Catching up; `next_catchup.qnt` and
+`next_keys.qnt`. Old data keys and intermediate rosters are not required
+by that path. A new or skipped device that did not hold the previous
+Snapshot cannot perform that cut's audit; it reads and checks the actual
+current Snapshot's keyed audit digest. Coverage before the horizon is
+unknown, not evidence of absence or rejection.
+
+The candidate implementation presently has a different proof shape:
+`candidateScaleAuthorityReceipt` requires a complete in-memory array of
+all Anchor references/verified statements/owner locations through its
+sequence, a genesis-derived membership inventory plus additions, history
+and retired-device state. It is an excellent fixture verification result,
+not a persistable trusted pin or proof of the above compact starting
+point. `ReconstructScaleStatusSession` replays a bounded exact supplied
+historical witness and honestly fails if needed historical roots are
+gone. Never manufacture a `CandidateScaleAuthorityReceipt` from a local
+CBOR pin or a signed current Anchor.
+
+## 2. Keep trusted local state, signed records and remote discovery distinct
+
+The existing local `CandidatePinState` carries exact workspace/scope/device,
+Root/Grant/Anchor references, term/sequence and local generation. Its
+decoder validates shape. It is not a MAC, a proof of possession, a proof
+that an observed revocation baseline is complete, or an anti-rollback
+counter.
+
+The specification's trust model uses the device's own pin and observed
+revocation state. The storage adversary cannot rewrite *trusted local*
+observations; that is a precondition, not achieved by checking a local
+CBOR checksum. Re-fetching a valid old signed Anchor cannot by itself tell
+whether the device previously moved past it.
+
+For the first implementation slice, take an opaque already accepted,
+in-process trusted pin witness (e.g. the live prior independent proof)
+and independently reopen current signed checkpoint under it. This tests
+the post-GC **read** algorithm without inventing disk trust. Keep its
+proof type distinct from the full historical authority receipt and
+publication input. A zero-value pin or merely deserialized pin is not an
+accepted witness.
+
+For actual restart, the persisted trusted-state contract still needs
+explicit review:
+- bind the exact current Root/Grant/Anchor and local generation, accepted
+  recovery-review decisions, current/observed revocation baseline and
+  rules version to the local device/state; store atomically with the pin;
+- retain for each device/right the revocation evidence and approval
+  baseline that the device really observed, including suspension and
+  previous active approval; preserve unknown rather than fabricate an
+  empty complete baseline;
+- a device-key signature or authenticated local envelope can detect
+  corrupt/untrusted edits if its verification key and context are
+  trusted; it does **not** prevent replay of an older valid envelope.
+  Do not claim local rollback resistance without a separate trusted
+  monotonic/external anchor or an explicitly accepted local-storage
+  threat assumption. A hardware-backed signing key alone is not a
+  monotonic counter. Existing atomic pin/outbox semantics are not proof
+  against malicious disk replacement.
+- no raw member private keys or past scope keys persisted for this
+  purpose; local hardware/identity provider remains owner of its own
+  key. Recovery cannot use another member's private key.
+
+If the trusted local state is absent/corrupt/ambiguous, fail closed for
+administration and pin advancement. A separate explicit new-device/
+recovery workflow may be offered after user review, never silently clear
+the revoked baseline or claim a previous pin was audited.
+
+## 3. Candidate checkpoint proof classes
+
+### A. Exact pinned current checkpoint (first implementable subset)
+
+Start from an already accepted current pin. For the initial isolated
+slice restrict to the existing same-term/direct-path/single-root authority
+profile; reject unresolved normal/recovery cross-term cases, don't infer
+that they are invalid in the general protocol.
+
+1. Obtain exact declared Root, Grant, and pinned Anchor control records
+   via verified locators. Check workspace/scope/device and exact linked
+   object/statement identities, Root thresholds and active Grant; verify
+   the actual Anchor signature of the appointed Authority. A historical
+   but inactive Grant cannot authorize new administration.
+2. Check actual current identity/card, seat index and own seat page.
+   Suspended or absent seats cannot unwrap a current leaf: halt read/
+   write and offer the explicit Join/reapproval flow. No unrelated
+   member keys. Read the verified selected tree/path and scope key,
+   current roster index and selected roster page; check read/write
+   rights/approval against the applicable accepted baseline. An observer
+   who is not Authority never obtains authority proof.
+3. For material/state display, fetch only current Snapshot and verify
+   keyed audit digest under the actual current scope key. Authenticate
+   current history index/pages needed for display; do not claim that
+   the bounded window is a complete audit trail. If the device held no
+   previous Snapshot/coverage, report cut audit unavailable; don't
+   pretend it replayed missing Commits. Missing current required object
+   fails, missing retired Join/Snapshot/old Coverage is irrelevant.
+4. Return a separate verified checkpoint observation containing exact
+   position, identity/role and current state; no automatic pin write,
+   new admission, storage deletion or durable authority issuance.
+   Never attach an old-history receipt through a cast or caller flag.
+
+Authority-side current member lists are a separate operation. The
+selected-role read need not enumerate every roster page. An authority
+that actually edits membership needs the complete authenticated current
+roster/inventory or a verified paged equivalent, with checked fences,
+duplicates, device/leaf/rights/approval invariants; this is a distinct
+O(current roster) or paged operation, not part of the claimed O(log k)
+signed Anchor catch-up count.
+
+### B. New device with no previously accepted pin
+
+Obtain the genesis reference from the explicit trusted workspace invite/
+Recovery Kit; verify every Root update and current active Grant per
+spec. A recovery-only Root/Grant encountered in that trusted path requires
+the relevant review; do not turn a display-only acknowledgement into a
+membership approval. Determine the newest available authenticated Anchor
+using the protocol's discovery/name and fork policy (not implemented by
+this candidate). No pre-existing per-device revocation observation exists,
+so do not fabricate one. The new device must actually be listed active,
+hold its current key and pass current role checks; otherwise it remains
+waiting for approval. It can verify the current Snapshot digest as above
+but cannot audit old cuts, infer previously revoked rights, or classify
+pre-horizon Commits. It must not silently adopt an existing local pin
+identity or replace one belonging to a different device.
+
+### C. Existing device catching up to a later Anchor
+
+Start from the exact trusted earlier pin and its observed baselines,
+then independently verify the active current Root/Grant and candidate
+current Anchor.
+
+Within a term, the greedy skip path takes the greatest skip that does
+not land below the pinned sequence. Verify every fetched record's
+signature, Grant/term/sequence and exact linked statement. The normative
+`keys.md` bound is at most ceil(log2(k)) + 1 signed records for k missed
+Anchors, excluding discovery, Root/Grant chain, actual data reads and
+retry after malicious/missing transport evidence. For k=0 require exact
+same-position signed body; no advancement. A different statement at
+the same position is a fork. Alternate valid signature envelopes over
+the same body are not a fork; preserve exact referenced object checks
+without misclassifying envelope variation. No full historical roster or
+old Snapshot replay. Test actual fetched signed records/counts for
+k=1,2,3,63,64,65,1000 separately from current-state object/byte counts.
+
+Across terms, verify every crossed Grant (O(t) for t crossed Grants)
+and required signed continuation/skip links. A Recovery-only Grant
+requires its own review even if a later Grant is device-signed.
+Normal handover base descending from the pin preserves the observed
+approval baseline; a skipped base needs explicit review and first
+Anchor baseline, never auto-returned rights. Emergency first Anchor
+membership must match the Root-approved digest. Recovery review decides
+administrative trust, not re-admission.
+
+Read only the current selected seat/path/roster for ordinary access.
+For each previously observed revoked device/right, compare the actual
+current active approval to the retained baseline according to verified
+path/review/Root-emergency rules. Losing write preserves read; losing
+read removes write. Same baseline is not reinstatement. Baseline absent
+or ambiguous means unknown/review required, not approved. No claim
+about revocation events the device never observed. If current own seat
+is suspended/no leaf, halt before decrypting anything else. Test same
+approval refusal, explicit changed approval on verified path, distinct
+read/write revocation, skipped-base/recovery review, suspended seat and
+missing baseline, no silent acceptance on incomplete evidence.
+
+Verify current Snapshot/HMAC and retained display history; only a device
+that actually has required previous state and Coverage can audit that
+cut. Coverage outside its retained horizon and missing old Commit
+classification remain unknown. Do not treat old Snapshot disappearance
+as a fork, nor silently drop evidence from a retained exact root.
+
+## 4. Storage and implementation boundaries
+
+The candidate flat OCI profile currently receives exact internal
+descriptor bindings; SHA384 semantic identity and SHA256 transport
+descriptor are checked separately. Administrative roots retained by
+the spec provide possible provenance for current retained packs, but
+finding their exact owner without a historical supplied map requires
+the unresolved durable authenticated directory/dual-content locator/
+provider retention contract. A signed object digest is not proof that
+a particular OCI root still owns it. Do not use a global registry
+search or assume GHCR retention/deletion behavior beyond public
+documentation. First fixture can use exact supplied known bindings;
+fail missing required descriptor/object. Neither the prior bounded
+historical recipe nor the pending local checksum is a new discovery
+protocol for the product.
+
+The existing full-history candidate issuance structure also builds
+expected skips from the full array of old Anchors and its membership
+inventory from original verified additions. Authority authoring needs a
+new, reviewed current-checkpoint authority witness: exact active Grant,
+verified current full/paged roster and applicable revocation/review
+baseline; authenticated sparse skip/owner lookup; current Snapshot/
+Coverage/history context; real signer identity; explicit retained
+window and history constraints. It is not safe to convert the above
+read-only checkpoint observation directly into a publication receipt.
+Implement and test issuance migration separately from read lane. Preserve
+the existing checks during transition.
+
+## 5. Proposed sequencing and deterministic acceptance evidence
+
+1. Exact pinned read-only checkpoint reopen from an accepted live pin
+   witness, same term only. Real synthetic signed Root/Grant/current
+   Anchor and actual correct identity, current scope selected role and
+   Snapshot/HMAC. Delete old Join + old Snapshot/Coverage from the local
+   OCI fixture while retaining required administrative/current objects.
+   Compare exact current displayed state before/after; measure read
+   requests separately from full historical replay. Missing or corrupt
+   required current root, wrong identity/Grant/position and forged
+   local pin fail. No publication API accepts the new read proof.
+2. Separate authenticated sparse same-term skip proof and request-count
+   tests, including same-position fork vs same statement/envelope
+   differences, stale or incomplete link, and no intermediate data
+   reads. Cross-term and fork-review decisions remain separately
+   bounded.
+3. Explicit local trusted-state design, revocation/recovery baseline
+   retention and atomic restart boundary; obtain spec owner decision
+   regarding local tamper/rollback threat. Test corrupted/rolled-back
+   local state, actual process loss and recovery-required cases.
+4. New-device and cross-term paths with exact current activation,
+   recovery/handback review and rights-by-baseline rules; separate from
+   authority mutation.
+5. Authenticated current authority inventory/skip and owner provenance
+   migration, author new admission/cut from that evidence, actual
+   provider-independent local write/readback and crash recovery. Only
+   then consider default CLI/GUI integration and real native GUI tests.
+
+No live GHCR mutation, no existing application activation, no extra CI
+runner, no unreviewed CDDL/signature changes, and no production performance
+claim result from this design. The existing candidate full historical
+fixture remains valuable proof/audit when its exact retained objects
+are available; it is explicitly not the operation above.
+
+## 6. First isolated A read fixture (implemented evidence, not restart)
+
+The separate opaque `CandidatePinnedCheckpointWitness` projects an
+already independently verified live authority receipt to exact pinned
+position, accepted own-device membership baseline and verified
+administrative owner references/proofs. It does not retain historical
+intent, old Snapshot/Coverage/Join content, full authority membership
+inventory or a receipt usable by issuance. The first profile is the
+existing same-term genesis-Root/direct-path authority identity only.
+The local runtime checks its actual accepted pin before/after the
+operation. The core selected-role reader verifies Root/Grant/current
+Anchor at the witness's exact sequence, current identity/seat/tree/
+roster and Snapshot keyed digest, authenticated history **index**, and
+an optional selected full material's actual plaintext digest/bytes.
+It does not read or audit earlier cuts, classify pre-horizon commits,
+assert complete historical display, perform membership changes, or
+prove newest-head discovery. The witness retains verified administrative
+owner proof references from the accepted process; there is no cold
+persistence/owner-directory claim.
+
+The actual local OCI fixture creates and publishes a signed genesis,
+two-chunk blob and one authenticated reader admission, independently
+verifies current readback and commits its local pin. After making
+four historical roots (answered Join, covered Commit, previous
+Snapshot and old Coverage manifests) unavailable, the selected
+material still authenticates and decrypts the exact original two
+chunks with matching SHA384 and byte count. Measured post-GC read:
+5 manifest GETs and 15 blob GETs, including full material, no
+publication or local pin update. Wrong identity/Grant, an exact
+different signed same-position Anchor reference, stale expected pin,
+zero witness, synthetic unknown/revoked own baseline, unknown
+material, missing required current chunk/Snapshot/Anchor all fail
+closed. The same-position negative checks mismatch against an
+already accepted exact pin; it is not global fork discovery or
+a verdict about alternate valid signatures of one statement.

@@ -31,7 +31,11 @@ type actualScaleOutboxFixture struct {
 
 func buildActualScaleOutboxFixture(t *testing.T) *actualScaleOutboxFixture {
 	t.Helper()
-	f := buildActualCutAuthor(t, false)
+	return buildActualScaleOutboxMaterialFixture(t, false)
+}
+func buildActualScaleOutboxMaterialFixture(t *testing.T, blob bool) *actualScaleOutboxFixture {
+	t.Helper()
+	f := buildActualCutAuthor(t, blob)
 	initial := &f.input.Initial
 	d, pair := fixtureDeviceSeed(t, 201)
 	j, err := nextrepo.PrepareCandidateJoinRequest(t.Context(), &nexttrust.CandidateJoinAuthority{Genesis: initial.Genesis, Grant: initial.Grant.Owner, RootWire: f.bundles[0].Objects[0], GrantWire: f.bundles[1].Objects[0], AuthorityCard: f.bundles[1].Objects[1]}, d.signer, pair.PublicKey, "actual outbox reader", f.budget.Fixture)
