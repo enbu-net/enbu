@@ -362,22 +362,24 @@ func choose(_ ax: AXUIElement, _ pid: pid_t, _ labels: [String], _ path: URL?, s
 }
 
 
-func fontControl(_ ax: AXUIElement, _ pid: pid_t, stage: String = "app-owned Font size control") throws -> AXUIElement {
-    try wait(stage) {
-        find(ax) { node in
-            guard ownerPID(node) == pid,
-                  text(node, [kAXRoleAttribute]).contains(where: {
-                      [kAXTextFieldRole, kAXIncrementorRole, "AXSpinButton"].contains($0)
-                  }) else { return false }
-            if text(node, [kAXTitleAttribute, kAXDescriptionAttribute]).contains("Font size") {
-                return true
-            }
-            guard let label = elementAttribute(node, kAXTitleUIElementAttribute),
-                  ownerPID(label) == pid else { return false }
-            return text(label, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute])
-                .contains("Font size")
+func findFontControl(_ ax: AXUIElement, _ pid: pid_t) -> AXUIElement? {
+    find(ax) { node in
+        guard ownerPID(node) == pid,
+              text(node, [kAXRoleAttribute]).contains(where: {
+                  [kAXTextFieldRole, kAXIncrementorRole, "AXSpinButton"].contains($0)
+              }) else { return false }
+        if text(node, [kAXTitleAttribute, kAXDescriptionAttribute]).contains("Font size") {
+            return true
         }
+        guard let label = elementAttribute(node, kAXTitleUIElementAttribute),
+              ownerPID(label) == pid else { return false }
+        return text(label, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute])
+            .contains("Font size")
     }
+}
+
+func fontControl(_ ax: AXUIElement, _ pid: pid_t, stage: String = "app-owned Font size control") throws -> AXUIElement {
+    try wait(stage) { findFontControl(ax, pid) }
 }
 
 func fontValue(_ node: AXUIElement) -> Int? {
@@ -437,17 +439,24 @@ func changeNativeFontSize(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
               ownerPID(next) == pid, !CFEqual(next, live) else { return nil }
         return true
     }
-    let committed = try fontControl(ax, pid)
-    let observed = fontValue(committed)
-    guard observed == new else {
-        throw Failure("font size edit not retained after blur: expected \(new), observed \(String(describing: observed))")
+    _ = try wait("font size committed after blur") { () -> Bool? in
+        guard let committed = findFontControl(ax, pid), fontValue(committed) == new else { return nil }
+        return true
     }
     output("Native Settings: Font size after blur = \(new)")
     return new
 }
 
+struct SettingsFont: Decodable { let fontSize: Int }
+
+func checkedNativeFont(_ path: URL, _ expected: Int) throws {
+    let stored = try JSONDecoder().decode(SettingsFont.self, from: Data(contentsOf: path))
+    guard stored.fontSize == expected else {
+        throw Failure("native display preferences Font size: expected \(expected), observed \(stored.fontSize)")
+    }
+}
+
 func fontSizeFromSettingsDocument(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
-    struct SettingsFont: Decodable { let fontSize: Int }
     let openJSON = try wait("owned Open as JSON control") {
         find(ax) { node in
             ownerPID(node) == pid && matches(node, [kAXButtonRole, kAXCheckBoxRole, "AXToggleButton"], ["Open as JSON"])
@@ -533,6 +542,7 @@ func run(_ bundle: URL) throws {
     let malformed = Data("not valid JSON\n".utf8)
     try malformed.write(to: descriptor)
     let config = profile.appendingPathComponent("enbu/gui.toml")
+    let display = profile.appendingPathComponent("enbu/display.json")
     let enbu = bundle.appendingPathComponent("Contents/MacOS/enbu-desktop")
     guard fm.isExecutableFile(atPath: enbu.path) else { throw Failure("not a built enbu .app") }
 
@@ -708,11 +718,12 @@ func run(_ bundle: URL) throws {
         throw Failure("font size edit did not reach Settings before restart: expected \(editedFontSize), saw \(committedFontSize)")
     }
     output("Native Settings: Settings document confirmed Font size \(committedFontSize) before restart")
+    try checkedNativeFont(display, editedFontSize)
+    output("Native Settings: atomic desktop preference file confirmed Font size \(editedFontSize) before close")
 
-    // WebKit persists the settings through localStorage. A forced SIGTERM
-    // immediately after the keyboard edit is not the user's normal close
-    // path and may interrupt a storage flush. Close this owned native window
-    // and require a graceful process exit before testing the fresh launch.
+    // The native write has been acknowledged. Exercise the user's normal
+    // close path, not the forced-stop cleanup used for a failing scenario.
+    // Require a graceful process exit before testing the fresh launch.
     let closingWindow = try mainWindow(ax)
     guard let close = elementAttribute(closingWindow, kAXCloseButtonAttribute),
           ownerPID(close) == app.processIdentifier else {
@@ -752,7 +763,8 @@ func run(_ bundle: URL) throws {
     guard reopenedValue == editedFontSize else {
         throw Failure("font size did not persist after normal macOS app close: expected \(editedFontSize), observed \(String(describing: reopenedValue))")
     }
-    print("PASS macOS native Settings: real number control change persisted in WKWebView after restart")
+    try checkedNativeFont(display, editedFontSize)
+    print("PASS macOS native Settings: real number control change persisted in the desktop preference file and WKWebView after restart")
     if let relaunchFailure { throw relaunchFailure }
 }
 

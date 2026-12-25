@@ -11,10 +11,12 @@ export function SettingsJsonEditor({
   value,
   onChange,
   onSave,
+  saving,
 }: {
   value: string;
   onChange: (value: string) => void;
   onSave: () => void;
+  saving: boolean;
 }) {
   return (
     <styled.form
@@ -25,7 +27,7 @@ export function SettingsJsonEditor({
       bg="editor.bg"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave();
+        if (!saving) onSave();
       }}
     >
       <Flex
@@ -65,7 +67,7 @@ export function SettingsJsonEditor({
         onKeyDown={(event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === "s") {
             event.preventDefault();
-            onSave();
+            if (!saving) onSave();
           }
         }}
       />
@@ -82,7 +84,7 @@ export function SettingsJsonEditor({
         <Text color="editor.muted" fontSize="2xs">
           Ctrl/Cmd + S
         </Text>
-        <Button type="submit" size="xs" colorPalette="accent">
+        <Button type="submit" size="xs" colorPalette="accent" disabled={saving}>
           {m.config_save()}
         </Button>
       </Box>

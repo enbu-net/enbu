@@ -4,8 +4,8 @@ import { isOneOf, isRecord } from "./guards";
 /**
  * The person's display and clipboard settings, one JSON object like VS Code's
  * settings.json. The settings screen edits it as a form or as JSON; both
- * write the same object. It lives in localStorage, so each host (the desktop
- * app, VS Code, the browser preview) keeps its own. The language is not here:
+ * write the same object. Desktop uses durable native storage; VS Code and
+ * the browser preview keep their own localStorage. The language is not here:
  * Paraglide keeps it, and the settings screen shows it beside these.
  */
 
@@ -107,16 +107,24 @@ export function parseSettings(value: unknown, allowed: readonly string[] = []): 
   });
 }
 
-/** The saved settings; a value that is missing or invalid takes its default. */
-export function readSettings(): Settings {
+function decodeLocalSettings(raw: string | null): Settings {
   let saved: unknown;
   try {
-    saved = JSON.parse(localStorage.getItem(settingsStorageKey) ?? "{}");
+    saved = JSON.parse(raw ?? "{}");
   } catch {
     return { ...defaultSettings };
   }
   if (!isRecord(saved)) return { ...defaultSettings };
   return fromRecord(saved, () => {});
+}
+
+/** The saved settings; a value that is missing or invalid takes its default. */
+export function readSettings(): Settings {
+  try {
+    return decodeLocalSettings(localStorage.getItem(settingsStorageKey));
+  } catch {
+    return { ...defaultSettings };
+  }
 }
 
 function saveSettings(settings: Settings) {
@@ -127,24 +135,139 @@ function saveSettings(settings: Settings) {
   }
 }
 
-const store = createStore<Settings>(readSettings());
+/** The desktop writes a complete preference document through its native host. */
+export type SettingsPersistence = {
+  load: () => Promise<unknown>;
+  save: (settings: Settings) => Promise<void>;
+};
 
-export const getSettings = store.get;
+// The form can send many edits in a row (e.g. resizing the sidebar). Only one
+// native write is outstanding; queued changes coalesce into the latest
+// document. A setting becomes committed in the app only after the write
+// succeeds, and a failed write must not replace the previously saved value.
+export function createSettingsState(
+  read: () => Settings,
+  write: (settings: Settings) => void,
+  migrate: () => Settings = read,
+) {
+  const store = createStore<Settings>(read());
+  const status = createStore({ saving: false, failed: false });
+  type Pending = {
+    settings: Settings;
+    result: Promise<boolean>;
+    complete: (saved: boolean) => void;
+  };
+  let persistence: SettingsPersistence | undefined;
+  let queued: Pending | undefined;
+  let writing: Pending | undefined;
+  let draining = false;
 
-export const subscribeSettings = store.subscribe;
+  function apply(next: Settings) {
+    write(next);
+    store.set(next);
+  }
 
-/** Reads the saved settings again, as on startup. */
-export function loadSettings(): Settings {
-  store.set(readSettings());
-  return store.get();
+  async function initialize(native: SettingsPersistence): Promise<void> {
+    persistence = native;
+    status.set({ saving: true });
+    try {
+      const saved = await native.load();
+      // Only a missing native file may import the old WebView preference
+      // object. Never replace an existing file with stale localStorage.
+      // Unlike the normal fallback read, migration must fail if the old
+      // storage cannot be accessed. Do not cement defaults over a user's
+      // temporarily inaccessible preferences.
+      const next = saved === null ? migrate() : parseSettings(saved);
+      if (saved === null) await native.save(next);
+      apply(next);
+      status.set({ failed: false });
+    } catch (err) {
+      console.error("loading desktop preferences failed", err);
+      status.set({ failed: true });
+    } finally {
+      status.set({ saving: false });
+    }
+  }
+
+  async function drain(native: SettingsPersistence) {
+    while (queued) {
+      const job = queued;
+      queued = undefined;
+      writing = job;
+      let saved = false;
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- native writes must commit in order.
+        await native.save(job.settings);
+        apply(job.settings);
+        status.set({ failed: false });
+        saved = true;
+      } catch (err) {
+        console.error("saving desktop preferences failed", err);
+        status.set({ failed: true });
+      } finally {
+        writing = undefined;
+        job.complete(saved);
+      }
+    }
+    draining = false;
+    status.set({ saving: false });
+  }
+
+  function update(change: Partial<Settings>): Promise<boolean> {
+    const next = parseSettings({
+      ...(queued?.settings ?? writing?.settings ?? store.get()),
+      ...change,
+    });
+    const native = persistence;
+    if (!native) {
+      // Keep localStorage behavior synchronous for the browser and editor.
+      apply(next);
+      return Promise.resolve(true);
+    }
+    if (queued) {
+      queued.settings = next;
+      return queued.result;
+    }
+    let complete!: (saved: boolean) => void;
+    const result = new Promise<boolean>((resolve) => {
+      complete = resolve;
+    });
+    queued = { settings: next, result, complete };
+    if (!draining) {
+      draining = true;
+      status.set({ saving: true });
+      void drain(native);
+    }
+    return result;
+  }
+
+  return {
+    get: store.get,
+    subscribe: store.subscribe,
+    load: () => {
+      store.set(read());
+      return store.get();
+    },
+    initialize,
+    update,
+    getStatus: status.get,
+    subscribeStatus: status.subscribe,
+  };
 }
 
-/** Saves and applies settings at once. Throws SettingsError for an invalid value. */
-export function updateSettings(change: Partial<Settings>) {
-  const next = parseSettings({ ...store.get(), ...change });
-  saveSettings(next);
-  store.set(next);
-}
+const settings = createSettingsState(readSettings, saveSettings, () =>
+  decodeLocalSettings(localStorage.getItem(settingsStorageKey)),
+);
+
+export const getSettings = settings.get;
+export const subscribeSettings = settings.subscribe;
+/** Reads the local settings again when running without native storage. */
+export const loadSettings = settings.load;
+export const initializeSettingsPersistence = settings.initialize;
+/** Validates immediately, then applies only after persistence succeeds. */
+export const updateSettings = settings.update;
+export const getSettingsStatus = settings.getStatus;
+export const subscribeSettingsStatus = settings.subscribeStatus;
 
 const textScaleVariable = "--enbu-text-scale";
 

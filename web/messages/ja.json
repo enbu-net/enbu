@@ -14,6 +14,8 @@
   "settings_envToken": "GITHUB_TOKEN を使用中",
   "settings_display": "表示",
   "settings_fontSize": "文字サイズ",
+  "settings_persistenceFailed": "端末の設定を読み込みまたは保存できませんでした。enbu データフォルダーへのアクセス権を確認して、再度お試しください。",
+  "settings_saving": "設定を保存中…",
   "settings_fontSizeHint": "px、{min}〜{max}",
   "settings_about": "情報",
   "settings_version": "バージョン",

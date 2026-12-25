@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   applyFontSize,
   defaultSettings,
+  createSettingsState,
   getSettings,
   loadSettings,
   parseSettings,
@@ -10,6 +11,7 @@ import {
   SettingsError,
   startTextSize,
   updateSettings,
+  type Settings,
 } from "./settings";
 
 beforeEach(() => {
@@ -40,7 +42,7 @@ describe("parseSettings", () => {
 
 describe("sidebar width", () => {
   it("persists a valid width and rejects out-of-range values", () => {
-    updateSettings({ sidebarWidth: 320 });
+    void updateSettings({ sidebarWidth: 320 });
     expect(readSettings().sidebarWidth).toBe(320);
     expect(() => updateSettings({ sidebarWidth: 100 })).toThrow(SettingsError);
     expect(() => updateSettings({ sidebarWidth: 500 })).toThrow(SettingsError);
@@ -74,7 +76,7 @@ describe("readSettings", () => {
 
 describe("updateSettings", () => {
   it("saves the whole object and refuses an invalid change", () => {
-    updateSettings({ fontSize: 18 });
+    void updateSettings({ fontSize: 18 });
     expect(getSettings().fontSize).toBe(18);
     expect(JSON.parse(localStorage.getItem(settingsStorageKey) ?? "")).toEqual({
       ...defaultSettings,
@@ -92,10 +94,109 @@ describe("text size", () => {
 
     const stop = startTextSize();
     expect(document.documentElement.style.getPropertyValue("--enbu-text-scale")).toBe("1");
-    updateSettings({ fontSize: 24 });
+    void updateSettings({ fontSize: 24 });
     expect(document.documentElement.style.getPropertyValue("--enbu-text-scale")).toBe(
       String(24 / 14),
     );
     stop();
+  });
+});
+
+function deferredWrite() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("desktop settings persistence", () => {
+  it("imports old WebView settings only if native preferences are absent", async () => {
+    const local = { ...defaultSettings, fontSize: 17 };
+    const native = { ...defaultSettings, fontSize: 20, theme: "dark" } satisfies Settings;
+    const write = vi.fn<(value: Settings) => void>();
+    const save = vi.fn<(value: Settings) => Promise<void>>().mockResolvedValue(undefined);
+    const first = createSettingsState(() => local, write);
+    await first.initialize({ load: async () => null, save });
+    expect(save).toHaveBeenCalledExactlyOnceWith(local);
+    expect(first.get()).toEqual(local);
+
+    save.mockClear();
+    const restarted = createSettingsState(() => local, write);
+    await restarted.initialize({ load: async () => native, save });
+    expect(save).not.toHaveBeenCalled();
+    expect(restarted.get()).toEqual(native);
+  });
+
+  it("does not cement defaults when the legacy storage is inaccessible", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const save = vi.fn<(value: Settings) => Promise<void>>().mockResolvedValue(undefined);
+    const state = createSettingsState(
+      () => defaultSettings,
+      () => {},
+      () => {
+        throw new Error("legacy storage denied");
+      },
+    );
+    await state.initialize({ load: async () => null, save });
+    expect(save).not.toHaveBeenCalled();
+    expect(state.getStatus().failed).toBe(true);
+    log.mockRestore();
+  });
+
+  it("acknowledges only persisted values and coalesces queued changes in order", async () => {
+    const write = vi.fn<(value: Settings) => void>();
+    const state = createSettingsState(() => defaultSettings, write);
+    const first = deferredWrite();
+    const second = deferredWrite();
+    const save = vi
+      .fn<(value: Settings) => Promise<void>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await state.initialize({ load: async () => defaultSettings, save });
+    write.mockClear();
+
+    const a = state.update({ fontSize: 15 });
+    const b = state.update({ sidebarWidth: 300 });
+    const c = state.update({ fontSize: 16 });
+    expect(b).toBe(c);
+    expect(state.get()).toEqual(defaultSettings);
+    expect(save).toHaveBeenCalledExactlyOnceWith({ ...defaultSettings, fontSize: 15 });
+    expect(state.getStatus().saving).toBe(true);
+    first.resolve();
+    expect(await a).toBe(true);
+    expect(state.get().fontSize).toBe(15);
+    expect(save).toHaveBeenLastCalledWith({ ...defaultSettings, fontSize: 16, sidebarWidth: 300 });
+    second.resolve();
+    expect(await b).toBe(true);
+    expect(await c).toBe(true);
+    expect(state.get()).toEqual({ ...defaultSettings, fontSize: 16, sidebarWidth: 300 });
+    expect(state.getStatus()).toEqual({ saving: false, failed: false });
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves an existing file untouched when load fails and keeps the last saved value on write failure", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const write = vi.fn<(value: Settings) => void>();
+    const state = createSettingsState(() => defaultSettings, write);
+    const save = vi
+      .fn<(value: Settings) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("no space"))
+      .mockResolvedValueOnce(undefined);
+    await state.initialize({
+      load: async () => {
+        throw new Error("read error");
+      },
+      save,
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(state.getStatus().failed).toBe(true);
+    expect(await state.update({ fontSize: 16 })).toBe(false);
+    expect(state.get().fontSize).toBe(14);
+    expect(write).not.toHaveBeenCalled();
+    expect(await state.update({ fontSize: 18 })).toBe(true);
+    expect(state.get().fontSize).toBe(18);
+    expect(state.getStatus().failed).toBe(false);
+    log.mockRestore();
   });
 });

@@ -14,8 +14,9 @@ failure diagnostics, not assertions.
   `powershell -NoProfile -File desktop/smoke/windows.ps1 -Probe`, then
   `powershell -NoProfile -File desktop/smoke/windows.ps1 -App C:\path\enbu-desktop.exe -Diagnostics C:\new\smoke`.
   The driver tests the real folder dialog and the WebView2 frontend, including
-  a Settings edit that persists through restart. It requires the WebView2
-  runtime and a disposable GitHub-hosted session. WebView buttons receive a
+  a Settings edit that persists in the desktop preference file and the WebView
+  through restart. It requires the WebView2 runtime and a disposable
+  GitHub-hosted session. WebView buttons receive a
   pointer click only after the foreground window, UIA hit, and native hit
   agree on the staged enbu control. The owned native dialog's focused
   Folder field must be labelled, writable, and report the exact fixture path
@@ -38,7 +39,9 @@ failure diagnostics, not assertions.
   live value, the value after moving focus away, and the same setting in the
   read-only check of the Settings JSON view. It closes the owned window,
   requires a normal process exit, then reopens Settings after restart to
-  check persistence. This does not assert durability after forced termination.
+  check persistence. Both drivers also verify the real acknowledged preference
+  value in the disposable native data directory before and after the restart.
+  This does not assert durability after forced termination.
   CI uses the runner's `hdiutil` to create a
   fresh UDZO DMG with the release layout (app and Applications link), mounts
   it read-only, copies just the signed bundle, detaches it, and runs the copy.

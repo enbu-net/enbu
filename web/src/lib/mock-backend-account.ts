@@ -107,6 +107,13 @@ export const accountMethods = {
       keyring_locked: false,
     };
   },
+  async GetDisplayPreferences() {
+    return {
+      found: false,
+      preferences: { theme: "", sidebarWidth: 0, fontSize: 0, clipboardClearSeconds: 0 },
+    };
+  },
+  async SaveDisplayPreferences(): Promise<void> {},
   async GetAppVersion(): Promise<string> {
     return "";
   },

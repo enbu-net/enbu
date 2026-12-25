@@ -4,7 +4,8 @@ import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/rea
 import { routeTree } from "./routeTree.gen";
 import { host } from "./lib/host";
 import { installExternalLinkHandling } from "./lib/platform";
-import { startTextSize } from "./lib/settings";
+import { initializeSettingsPersistence, startTextSize } from "./lib/settings";
+import { backend } from "./lib/backend";
 import { startTheme } from "./lib/theme";
 import { getLocale } from "./paraglide/runtime";
 import "./app.css";
@@ -17,29 +18,41 @@ const router = createRouter(
     : { routeTree, basepath: import.meta.env.BASE_URL },
 );
 
-installExternalLinkHandling();
-// Switching the language reloads the page, so the document language is set once:
-// screen readers pronounce by it and browsers pick CJK glyphs by it.
-document.documentElement.lang = getLocale();
-// Before the first render, so the page never shows the other theme first.
-startTheme();
-startTextSize();
-// The Windows setup program's window draws the Mica backdrop behind the page
-// (desktop/wails/setup.go), so the page lets it show through (app.css).
-if (host === "desktop" && window.location.pathname === "/setup") {
-  document.documentElement.dataset.window = "setup";
-}
-
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
 }
 
-const rootElement = document.getElementById("root");
-if (!rootElement) throw new Error("index.html has no #root");
-createRoot(rootElement).render(
-  <StrictMode>
-    <RouterProvider router={router} />
-  </StrictMode>,
-);
+async function start() {
+  if (host === "desktop" && window.location.pathname !== "/setup") {
+    await initializeSettingsPersistence({
+      load: async () => {
+        const result = await backend.GetDisplayPreferences();
+        return result.found ? result.preferences : null;
+      },
+      save: backend.SaveDisplayPreferences,
+    });
+  }
+  installExternalLinkHandling();
+  // Switching the language reloads the page, so the document language is set once:
+  // screen readers pronounce by it and browsers pick CJK glyphs by it.
+  document.documentElement.lang = getLocale();
+  // Before the first render, so the page never shows the other theme first.
+  startTheme();
+  startTextSize();
+  // The Windows setup program's window draws the Mica backdrop behind the page
+  // (desktop/wails/setup.go), so the page lets it show through (app.css).
+  if (host === "desktop" && window.location.pathname === "/setup") {
+    document.documentElement.dataset.window = "setup";
+  }
+
+  const rootElement = document.getElementById("root");
+  if (!rootElement) throw new Error("index.html has no #root");
+  createRoot(rootElement).render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  );
+}
+void start();

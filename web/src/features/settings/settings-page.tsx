@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Braces, ListTree } from "lucide-react";
-import { Box } from "styled-system/jsx";
-import { Button } from "../../components/ui";
+import { Box, Flex } from "styled-system/jsx";
+import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { SectionHeader } from "../../components/layout";
 import { displayError, type DisplayError } from "../../lib/app-error";
 import { getSettings, updateSettings } from "../../lib/settings";
-import { useSettings } from "../../lib/use-settings";
+import { useSettings, useSettingsStatus } from "../../lib/use-settings";
 import { m } from "../../paraglide/messages";
 import { getLocale, setLocale } from "../../paraglide/runtime";
 import { SettingsForm } from "./settings-form";
@@ -24,13 +24,14 @@ import {
  */
 export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
   const settings = useSettings();
+  const { saving } = useSettingsStatus();
   const [view, setView] = useState<"form" | "json">("form");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<DisplayError | null>(null);
   const version = useAppVersion();
 
   /** Applies the JSON view; returns whether it was valid. */
-  function applyDraft(): boolean {
+  async function applyDraft(): Promise<boolean> {
     let next: SettingsDocument;
     try {
       next = parseSettingsDocument(draft, getLocale());
@@ -42,10 +43,20 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
     }
     setError(null);
     const { language, ...rest } = next;
-    updateSettings(rest);
+    if (!(await updateSettings(rest))) return false;
     // Switching the language reloads the page, so it goes last.
     if (language !== getLocale()) void setLocale(language);
     return true;
+  }
+
+  async function toggleView() {
+    if (view === "json") {
+      if (await applyDraft()) setView("form");
+    } else {
+      setDraft(settingsDocument(getSettings(), getLocale()));
+      setError(null);
+      setView("json");
+    }
   }
 
   return (
@@ -57,23 +68,23 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
     >
       <Box maxW="760px" mx="auto">
         <SectionHeader title={m.settings_title()}>
-          <Button
-            size="sm"
-            variant="outline"
-            aria-pressed={view === "json"}
-            onClick={() => {
-              if (view === "json") {
-                if (applyDraft()) setView("form");
-              } else {
-                setDraft(settingsDocument(getSettings(), getLocale()));
-                setError(null);
-                setView("json");
-              }
-            }}
-          >
-            {view === "json" ? <ListTree size={15} /> : <Braces size={15} />}
-            {view === "json" ? m.settings_openForm() : m.settings_openJson()}
-          </Button>
+          <Flex gap="2" align="center">
+            {saving && (
+              <Text role="status" fontSize="sm" color="fg.muted">
+                {m.settings_saving()}
+              </Text>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={view === "json"}
+              disabled={saving}
+              onClick={() => void toggleView()}
+            >
+              {view === "json" ? <ListTree size={15} /> : <Braces size={15} />}
+              {view === "json" ? m.settings_openForm() : m.settings_openJson()}
+            </Button>
+          </Flex>
         </SectionHeader>
         {error && (
           <Box mb="4">
@@ -81,7 +92,12 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
           </Box>
         )}
         {view === "json" ? (
-          <SettingsJsonEditor value={draft} onChange={setDraft} onSave={() => void applyDraft()} />
+          <SettingsJsonEditor
+            value={draft}
+            onChange={setDraft}
+            onSave={() => void applyDraft()}
+            saving={saving}
+          />
         ) : (
           <SettingsForm settings={settings} version={version} onAddAccount={onAddAccount} />
         )}

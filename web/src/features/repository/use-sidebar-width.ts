@@ -18,6 +18,6 @@ export function useSidebarWidth() {
   const viewportWidth = useSyncExternalStore(subscribeResize, readViewportWidth);
   const maxVisibleWidth = maxSidebarWidth(viewportWidth);
   const resize = (width: number) =>
-    updateSettings({ sidebarWidth: clampSidebarWidth(width, viewportWidth) });
+    void updateSettings({ sidebarWidth: clampSidebarWidth(width, viewportWidth) });
   return { visibleWidth: Math.min(sidebarWidth, maxVisibleWidth), maxVisibleWidth, resize };
 }

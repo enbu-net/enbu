@@ -44,7 +44,7 @@ export function SettingsForm({
               id="sidebar-width"
               value={settings.sidebarWidth}
               range={sidebarWidthRange}
-              onCommit={(sidebarWidth) => updateSettings({ sidebarWidth })}
+              onCommit={(sidebarWidth) => void updateSettings({ sidebarWidth })}
             />
           </Row>
           <Row
@@ -55,7 +55,7 @@ export function SettingsForm({
               id="font-size"
               value={settings.fontSize}
               range={fontSizeRange}
-              onCommit={(fontSize) => updateSettings({ fontSize })}
+              onCommit={(fontSize) => void updateSettings({ fontSize })}
             />
           </Row>
         </Card>
@@ -71,7 +71,7 @@ export function SettingsForm({
               id="clipboard-clear"
               value={settings.clipboardClearSeconds}
               range={clipboardClearRange}
-              onCommit={(clipboardClearSeconds) => updateSettings({ clipboardClearSeconds })}
+              onCommit={(clipboardClearSeconds) => void updateSettings({ clipboardClearSeconds })}
             />
           </Row>
         </Card>

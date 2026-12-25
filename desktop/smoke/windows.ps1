@@ -554,6 +554,7 @@ $env:XDG_DATA_HOME = Join-Path $root profile
 $env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $root roaming)).FullName
 $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $root local)).FullName
 $settings = Join-Path $env:XDG_DATA_HOME 'enbu\gui.toml'
+$display = Join-Path $env:XDG_DATA_HOME 'enbu\display.json'
 if (-not $UnsavedCloseFixture -and -not $Install) {
     $downloads = [EnbuDesktopSmoke]::DownloadsDirectory()
     if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
@@ -1496,6 +1497,8 @@ try {
     (Settings-Values $editor).SetValue((ConvertTo-Json -Compress -InputObject $document))
     Click-WebView (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
     Wait-For 'Settings form after applying edit' { Button $messages.settings_openJson } | Out-Null
+    $storedPreferences = [IO.File]::ReadAllText($display) | ConvertFrom-Json
+    if ($storedPreferences.fontSize -ne 18) { throw 'Native preference file did not acknowledge the Settings edit' }
     Pick $messages.sidebar_addRepository $b
     Wait-For 'workspace setup screen after switching' { Text-Visible $messages.init_title } | Out-Null
     Assert-Selection $b @($a, $b)
@@ -1529,6 +1532,8 @@ try {
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
     if ($document.fontSize -ne 18) { throw 'The Settings edit did not persist through restart' }
+    $storedPreferences = [IO.File]::ReadAllText($display) | ConvertFrom-Json
+    if ($storedPreferences.fontSize -ne 18) { throw 'Native preference file changed across restart' }
     Click-WebView (Wait-For 'first folder history action' { Button $a })
     Assert-Selection $a @($a, $b)
     Close-App

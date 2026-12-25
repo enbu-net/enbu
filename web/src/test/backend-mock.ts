@@ -56,6 +56,11 @@ export function createBackendMock() {
       fallback_available: true,
       keyring_locked: false,
     })),
+    GetDisplayPreferences: vi.fn(async () => ({
+      found: false,
+      preferences: { theme: "", sidebarWidth: 0, fontSize: 0, clipboardClearSeconds: 0 },
+    })),
+    SaveDisplayPreferences: vi.fn(async () => {}),
     GetAppVersion: vi.fn(async () => ""),
     CheckForUpdate: vi.fn(async () => ({ method: "development", current: "", available: false })),
     InstallUpdate: vi.fn(),
