@@ -102,13 +102,21 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
   not compliant either. Becoming compliant would mean changing `digest`
   to 48 bytes, the HKDF and HMAC hash, and the HPKE KDF, a format change
   for every record.
-- Signatures cover `"enbu.sig.v1" || kind || body`.
-- Root and Grant need at least `threshold` distinct Root signers. Anchor and
-  Commit carry exactly one signature.
+- Signatures use `pkg/signing` unchanged: `Signer.Sign("enbu.sig.v1",
+  tagged-body)`, where tagged-body is deterministic CBOR `[kind, body]`,
+  so a signature never moves between kinds and the boundary is explicit.
+  A public key is `signing.PublicKey` (`alg`, `key`).
+- Root and Grant need at least `threshold` distinct Root signers. Distinct
+  cards are not enough: a Root in which two cards (device or Recovery Code)
+  hold the same signing public key is invalid, so one key never fills two
+  threshold places. Anchor and Commit carry exactly one signature.
+- Encrypted packs use one rule, AES-256-GCM with a random 12-byte nonce and
+  the pack header as AAD (`pack-aead` in the CDDL); age is used only to
+  wrap secrets to device recipients.
 - The workspace ID is the first 16 bytes of the genesis Root's statement
   ID; the genesis Root itself has no workspace field. `enbu.toml` keeps the
   genesis reference, as today.
-- Packs are age-encrypted except the key tree, seat and path packs, which
+- Packs are encrypted (AES-256-GCM, `pack-aead`) except the key tree, seat and path packs, which
   a device needs before it holds the data key (keys.md).
 - Every device, and every Recovery Code key, is named by one identifier,
   its device ID: SHA-256 of its device card (signing key and age

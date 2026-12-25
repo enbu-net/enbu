@@ -22,8 +22,15 @@ signed-record = [
   signatures: [+ signature],
 ]
 
-; The signed message is "enbu.sig.v1" || kind || body, where kind is the
-; first element of the statement, so a signature never moves between kinds.
+; Signing and verifying use pkg/signing as it is:
+; Signer.Sign("enbu.sig.v1", tagged-body) and signing.Verify with the same
+; domain and bytes. tagged-body is deterministic CBOR of [kind, body], with
+; kind the statement's first field and body its exact bytes, so a signature
+; never moves between kinds. pkg/signing joins domain and message with NUL,
+; and each composite half signs
+; "enbu.composite-signature.v1" || NUL || alg || NUL || "enbu.sig.v1" ||
+; NUL || tagged-body (ML-DSA context "enbu", P-256 as fixed-width r || s).
+tagged-body = [kind: tstr, body: bstr]
 signature = [
   signer: device-id,
   value: bstr,
@@ -31,12 +38,16 @@ signature = [
 
 statement = root / grant / anchor / commit / join-request
 
-; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
-; It appears only inside a device-card.
-public-key = [
-  suite: "enbu.sign.v1",
-  key: bstr,
-]
+; pkg/signing's PublicKey as deterministic CBOR: ML-DSA-87 (2,592 bytes)
+; followed by Ed25519 (32) or compressed P-256 (33), checked by
+; PublicKey.Validate. It appears only inside a device-card.
+public-key = {
+  "alg": "mldsa87-ed25519",
+  "key": bstr .size 2624,
+} / {
+  "alg": "mldsa87-p256",
+  "key": bstr .size 2625,
+}
 
 ; The one identifier of a device, and of a Recovery Code key: SHA-256 of
 ; its device-card's deterministic CBOR encoding (the card's object ID).
@@ -61,7 +72,8 @@ root = [
   threshold: uint,                  ; 1 <= threshold <= number of device-signers
                                     ; (Recovery Code keys do not count), so device
                                     ; keys alone can act and there is always an admin
-  signers: [+ root-signer],
+  signers: [+ root-signer],         ; no two cards (device or Recovery Code)
+                                    ; with the same signing public key
   directory: id,                    ; the scope whose artifacts list every scope
   recovery: recovery-progress / null,
   grants: [* record-ref],           ; each scope's Grant that stays active under
@@ -169,8 +181,16 @@ pack = [
                                     ; version's DEK; roster-page: AES-256-GCM
                                     ; under its page key (roster-ref.key);
                                     ; every other kind (roster-index
-                                    ; included): age under the scope data key
+                                    ; included): AES-256-GCM under the
+                                    ; scope data key. See pack-aead.
 ]
+
+; pack-aead: every encrypted payload is nonce (12 random bytes) || ciphertext
+; with tag, AES-256-GCM, key = the DEK (material), the page key
+; (roster-page) or the scope data key (every other encrypted kind), and
+; AAD = deterministic CBOR of [kind, version, workspace, scope, content]
+; from this pack, so a payload cannot move to another pack kind or scope.
+; age is not used here: it has no recipient for a raw 32-byte key.
 
 pack-kind = "snapshot" / "coverage" / "deletions" /
             "changes" / "material" / "history-index" / "history-page" /
