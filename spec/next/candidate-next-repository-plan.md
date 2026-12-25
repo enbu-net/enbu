@@ -760,3 +760,59 @@ manifestPUT20, GET manifest20/blob129 for two chunks totaling
 version and one new edit, not generalized scheduling, crash recovery
 of rekey progress, multi-removal, all-files security, provider retention,
 or GHCR behavior. Previously acquired data is not erased.
+
+### Generic authority membership receipt and exact local issuance (candidate)
+
+A single authority-only proof entry point now consumes a live prior
+receipt and a typed explicit reader-admission, writer-promotion or
+reader-removal intent. It independently checks the exact signed prior
+and successor Anchor, predecessor/skip/horizon, exact full roster
+page and seat/leaf inventory, continuing Authority identity and
+key-generation changes, signed Join/approval, canonical replay
+projection, retained material and history audience/ownership. A
+one-level direct tree of up to four active one-device persons and one
+roster/seat page is explicitly the first supported shape; deeper
+trees, aliased identities, merge-base Previous material and unsupported
+layouts fail closed.
+This is independent of sequence-specific admission/promotion/removal
+authoring fixtures. The in-memory receipt binds exact ancestry,
+generation, verified leaf object inventory and opaque history page
+IDs/sizes/audiences. It contains no member/Authority private keys,
+names, plaintext Snapshot or raw data and cannot be reconstructed
+from persisted pin bytes alone.
+
+The authority receipt never receives another participant's private
+identity. It verifies exact authorized public card/seat/leaf/wrap
+labels and rooted bytes, not that each recipient can open a seal or
+that no intentionally malicious Authority could target mislabeled
+ciphertext. Actual participant-side possession/readability and
+removed-reader key denial are independent earlier tests, not claims
+inferred from this authority receipt. The one-level current roster
+is completely reopened within the bounded operation; this is
+not a 1,000-device admission performance result. On actual local
+bootstrap/admission/promotion/removal, the authority-only receipt
+readback measured manifest/blob GETs 10/58, 8/52 and 8/52 respectively;
+random roster sort may change a selected page read count.
+
+A distinct v2 membership pending kind allows the multiple new
+Anchor-control objects required for a signed membership change.
+Ordinary v1 outbox shape (one Anchor record, one Coverage object)
+remains enforced. Decoding is only untrusted bounded structure;
+every exact pending object must be consumed by the independent
+proof's tracked-root reads before publication. Membership and
+ordinary pending/receipt types cannot substitute for one another.
+Existing durable local service order (Snapshot, Coverage, signed
+Anchor, fresh independent readback, CAS pin and exact cleanup)
+is reused. Actual interrupted membership admission at four
+publication/readback boundaries was resumed from exact staged bytes,
+with stale explicit approval and zero-value raw receipt rejected
+without new writes and completed exact retry issuing no writes.
+A separate seq2 promotion interruption/resume reconstructs its
+actual prior receipt from the retained chain but uses only six
+required exact roots for the warm operation (no old Commit, Join or
+initial Snapshot/Coverage). The original explicitly approved intent
+is supplied again from memory on restart; persisted pending bytes
+do not grant such intent by themselves. Crash-safe persistence of
+approved intent without raw personal name/secret, general membership
+authoring, rekey scheduling, deeper-tree receipt efficiency and
+production transport/UI activation remain separate.

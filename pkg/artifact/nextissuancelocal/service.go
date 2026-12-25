@@ -26,7 +26,23 @@ type Service struct {
 // bindings for the corresponding verified step. It performs no network write, no initialization of the pin and
 // no creation of the caller-supplied dedicated state directory.
 func New(store *nextpinlocal.Store, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
-	if store == nil || (len(base) != 6 && len(base) != 7 && len(base) != 10) || b.Roots.MaxRoots < len(base)+3 {
+	if len(base) != 6 && len(base) != 7 && len(base) != 10 {
+		return nil, artifact.ErrInvalid
+	}
+	return newService(store, host, control, data, base, b)
+}
+
+// NewMembership accepts a bounded explicit set of exact local bindings.
+// The authority proof, not a sequence-specific root count, determines
+// whether the supplied current checkpoint and intent roots suffice.
+func NewMembership(store *nextpinlocal.Store, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
+	if len(base) < 6 {
+		return nil, artifact.ErrInvalid
+	}
+	return newService(store, host, control, data, base, b)
+}
+func newService(store *nextpinlocal.Store, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
+	if store == nil || b.Roots.MaxRoots < len(base)+3 {
 		return nil, artifact.ErrInvalid
 	}
 	pub, err := nextfixtureoci.NewLocalFixturePublisher(host, control, data)

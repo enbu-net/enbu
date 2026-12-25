@@ -38,7 +38,7 @@ func verifyRecoveredCandidateIncrementalIssuance(ctx context.Context, base candi
 	if err != nil {
 		return nil, err
 	}
-	if base == nil || initial == nil || update == nil || pending == nil || pending.reader == nil || p != pending.body.Prior {
+	if base == nil || initial == nil || update == nil || pending == nil || pending.reader == nil || pending.body.Kind != candidateIssuanceKind || pending.body.Version != 1 || p != pending.body.Prior {
 		return nil, artifact.ErrInvalid
 	}
 	return verifyCandidatePendingInventory(ctx, base, pending, func(source candidateFixtureSource) (nextwire.RecordRef, error) {

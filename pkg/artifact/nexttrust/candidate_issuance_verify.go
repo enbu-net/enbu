@@ -48,7 +48,7 @@ func VerifyRecoveredCandidateIssuanceOCI(ctx context.Context, base *CandidateFix
 	return verifyRecoveredCandidateIssuance(ctx, base, input, pending, prior, budget)
 }
 func verifyRecoveredCandidateIssuance(ctx context.Context, base candidateFixtureSource, input *CandidateFirstCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
-	if base == nil || input == nil || pending == nil || pending.reader == nil || !prior.valid() || prior.value.Sequence != 0 || pending.body.Prior != prior.value {
+	if base == nil || input == nil || pending == nil || pending.reader == nil || !prior.valid() || prior.value.Sequence != 0 || pending.body.Kind != candidateIssuanceKind || pending.body.Version != 1 || pending.body.Prior != prior.value {
 		return nil, artifact.ErrInvalid
 	}
 	p, err := candidateIssuanceGenesisValue(ctx, base, input, budget)
@@ -81,7 +81,7 @@ func VerifyRecoveredCandidateSecondIssuanceOCI(ctx context.Context, base *Candid
 }
 func verifyRecoveredCandidateSecondIssuance(ctx context.Context, base candidateFixtureSource, input *CandidateSecondCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
 	if base == nil || input == nil || pending == nil || pending.reader == nil || !prior.valid() || prior.value.Sequence != 1 ||
-		pending.body.Prior != prior.value || prior.cut != input.Context.Previous {
+		pending.body.Kind != candidateIssuanceKind || pending.body.Version != 1 || pending.body.Prior != prior.value || prior.cut != input.Context.Previous {
 		return nil, artifact.ErrInvalid
 	}
 	p, err := candidateIssuanceGenesisValue(ctx, base, &input.Context.First, budget)
@@ -141,5 +141,5 @@ func verifyCandidatePendingInventory(ctx context.Context, base candidateFixtureS
 // matching statement ID alone cannot clean an outbox.
 func MatchesCandidateIssuance(p *CandidateIssuance, r *CandidatePinReceipt) bool {
 	return p != nil && r.valid() && r.proof == candidatePinSuccessor && r.prior == p.body.Prior &&
-		r.value == p.body.Next && r.cut == p.cut
+		r.value == p.body.Next && r.cut == p.cut && ((p.body.Kind == candidateMembershipIssuanceKind && p.body.Version == 2 && r.membership != nil) || (p.body.Kind == candidateIssuanceKind && p.body.Version == 1 && r.membership == nil))
 }

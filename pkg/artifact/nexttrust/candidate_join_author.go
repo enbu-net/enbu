@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"unicode/utf8"
 
+	agefile "filippo.io/age"
+
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -123,10 +125,12 @@ func candidateAuthorJoin(ctx context.Context, g *GrantProof, authority *nextwire
 	return &CandidateJoinPlan{Ref: ref, Device: id, Nonce: nonce, Locator: locs[0], Bundle: bundle}, nil
 }
 func candidateVerifyReaderApproval(ctx context.Context, reader candidateObjectReader, base *candidateFirstCutBase, in *CandidateFirstCutInput, approval *CandidateReaderApproval, b CandidateFixtureBudget) (*nextwire.UnverifiedJoinRequest, []byte, error) {
-	if approval == nil || !validCandidateJoinName(approval.Name) {
+	return candidateVerifyAuthorityJoin(ctx, reader, base.scope.trust, in.Initial.Identity, approval, b)
+}
+func candidateVerifyAuthorityJoin(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, approval *CandidateReaderApproval, b CandidateFixtureBudget) (*nextwire.UnverifiedJoinRequest, []byte, error) {
+	if identity == nil || approval == nil || !validCandidateJoinName(approval.Name) {
 		return nil, nil, artifact.ErrInvalid
 	}
-	t := base.scope.trust
 	wire, err := candidateRecord(ctx, reader, &approval.Join, CandidateFixtureJoinRequest, b.MaxRecordBytes)
 	if err != nil {
 		return nil, nil, err
@@ -146,7 +150,7 @@ func candidateVerifyReaderApproval(ctx context.Context, reader candidateObjectRe
 	}
 	// Explicit compared nonce + approved final name. The decrypted
 	// self-declared name is display only and never returned or logged.
-	plain, err := age.Decrypt(j.Name, in.Initial.Identity)
+	plain, err := age.Decrypt(j.Name, identity)
 	if err != nil {
 		return nil, nil, err
 	}

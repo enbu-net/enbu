@@ -11,6 +11,7 @@ import (
 )
 
 const candidateIssuanceKind = "enbu.next.issuance.candidate"
+const candidateMembershipIssuanceKind = "enbu.next.membership-issuance.candidate"
 const MaxCandidateIssuanceBytes = 64 << 20
 
 var ErrCandidateIssuanceConflict = errors.New("candidate issuance exact pending plan differs")
@@ -122,6 +123,12 @@ func PrepareCandidateSecondIssuance(ctx context.Context, base *CandidateFixtureR
 	return VerifyRecoveredCandidateSecondIssuance(ctx, base, input, pending, prior, budget)
 }
 func encodeCandidateIssuance(plan *CandidateCutPlan, prior *CandidatePinReceipt, limit int) (*CandidateIssuance, error) {
+	return encodeCandidateIssuanceKind(plan, prior, limit, candidateIssuanceKind, 1)
+}
+func encodeCandidateMembershipIssuance(plan *CandidateCutPlan, prior *CandidatePinReceipt, limit int) (*CandidateIssuance, error) {
+	return encodeCandidateIssuanceKind(plan, prior, limit, candidateMembershipIssuanceKind, 2)
+}
+func encodeCandidateIssuanceKind(plan *CandidateCutPlan, prior *CandidatePinReceipt, limit int, kind string, version uint64) (*CandidateIssuance, error) {
 	if err := checkIssuanceLimit(limit); err != nil {
 		return nil, err
 	}
@@ -131,7 +138,7 @@ func encodeCandidateIssuance(plan *CandidateCutPlan, prior *CandidatePinReceipt,
 	next := prior.value
 	next.Sequence++
 	next.Anchor = plan.Cut.Anchor.Owner
-	body := candidateIssuanceBody{Kind: candidateIssuanceKind, Version: 1, Prior: prior.value, Next: next, Roots: make([]candidateIssuanceRoot, len(plan.Bundles))}
+	body := candidateIssuanceBody{Kind: kind, Version: version, Prior: prior.value, Next: next, Roots: make([]candidateIssuanceRoot, len(plan.Bundles))}
 	if len(plan.Bundles) != 3 {
 		return nil, ErrCandidateIssuanceInventory
 	}
@@ -184,7 +191,9 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 	if err := artifact.DecodeBounded(raw, &body, limit-sha512.Size384); err != nil {
 		return nil, err
 	}
-	if body.Kind != candidateIssuanceKind || body.Version != 1 || !body.Prior.valid() || !body.Next.valid() ||
+	ordinary := body.Kind == candidateIssuanceKind && body.Version == 1
+	membership := body.Kind == candidateMembershipIssuanceKind && body.Version == 2
+	if !ordinary && !membership || !body.Prior.valid() || !body.Next.valid() ||
 		body.Prior.Sequence+1 != body.Next.Sequence || !sameCandidatePinIdentity(&body.Prior, &body.Next) ||
 		body.Prior.Anchor == body.Next.Anchor || len(body.Roots) != 3 {
 		return nil, artifact.ErrInvalid
@@ -194,7 +203,7 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 	for i := range body.Roots {
 		r := &body.Roots[i]
 		if r.Role != roles[i] || r.Owner != body.Next.Anchor || len(r.Objects) == 0 ||
-			(i != 1 && len(r.Objects) != 1) {
+			(i == 2 && len(r.Objects) != 1) || (ordinary && i == 0 && len(r.Objects) != 1) {
 			return nil, ErrCandidateIssuanceInventory
 		}
 		bundles[i] = CandidateFixtureBundle{Role: r.Role, Owner: r.Owner, Objects: r.Objects}
