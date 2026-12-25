@@ -19,6 +19,7 @@ import (
 )
 
 type signedLocalCheckpointFixture struct {
+	bindings  []nexttrust.CandidateOCIRootBinding
 	first     *nexttrust.CandidateCutPlan
 	retained  map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator
 	authority *nexttrust.CandidateScaleAuthorityReceipt
@@ -108,7 +109,7 @@ func buildSignedLocalCheckpointFixture(t *testing.T) *signedLocalCheckpointFixtu
 		t.Fatal(err)
 	}
 	access := nexttrust.CandidatePinnedCheckpointAccess{Genesis: initial.Genesis, Root: initial.Root, Grant: initial.Grant, Device: initial.Device, Identity: initial.Identity}
-	return &signedLocalCheckpointFixture{x: x, wire: wire, state: *issued.Pin, access: access, delta: delta, prepared: signed, receipt: issued.Receipt, first: plan, retained: retained, authority: current}
+	return &signedLocalCheckpointFixture{x: x, wire: wire, state: *issued.Pin, access: access, delta: delta, prepared: signed, receipt: issued.Receipt, first: plan, retained: retained, authority: current, bindings: bindings}
 }
 func (s *signedLocalCheckpointFixture) retireOld(t *testing.T) {
 	t.Helper()

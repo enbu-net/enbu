@@ -374,3 +374,63 @@ tested in the lower store, not falsely claimed of the terminal/RPC
 process here. Existing v1 mode is still tested and no default
 registration, normative owner discovery or post-GC authority issuance
 is added.
+
+## Encrypted authority checkpoint experiment
+
+This separate local candidate schema has signer domain
+`enbu.next.local-authority-checkpoint.v1`. Its canonical CBOR envelope
+is [body bytes, signature bytes]. The body binds version, exact pin,
+Anchor, Snapshot, Coverage, bounded known owner references, and
+ciphertext. The actual pinned authority's existing age recipient
+encrypts the private canonical body (pin, ready/withheld inventory
+state, ordered historical receipt IDs/sizes/generations, sorted retired
+DeviceIDs, and rekey obligations plus prior key/chunk commitments).
+No DEKs, member names, or private commitments are exposed in plaintext.
+The decoder independently checks actual pinned card signer, recipient,
+exact expected intact local pin, canonical encodings and budgets before
+reconstructing evidence from actual verified current and permanent
+control objects. It rejects missing or altered owner references even
+when the enclosing signature is valid. It does not derive authority
+from an ordinary reader observation or trust caller-asserted roles.
+
+The candidate re-reads the bounded permanent signed Anchor chain
+(up to 64 cuts and 65 owners) and complete current authenticated roster,
+Snapshot and Coverage and binds historical receipt locations to actual
+retained pages. A withheld inventory remains withheld; an independently
+verified complete rekey and explicit full roster refresh are required
+before a further admission. This is a restart authority operation, not
+an ordinary selected-read path. Physical OCI locator mappings are still
+provided by an independently checked known local fixture resolver, not
+production discovery or a normative owner directory.
+
+Synthetic loopback tests with selected two-chunk material observed:
+first post-GC authority checkpoint 8,175 bytes, 8 manifest and 17 blob
+GETs; removal with withheld inventory seq2/gen3 8,739 bytes, 10/18 GETs;
+after actual rekey and full roster refresh seq3/gen4 8,909 bytes, 11/19
+GETs. These are individual restore counts, not full lifecycle/admission
+or 1,000-person performance. Old Join/Commit/Snapshot/Coverage objects
+are actually unavailable in the tested fixtures. The rekey restores
+identical selected material bytes; a fresh nonretired device can then
+be explicitly admitted at seq4/keygen4. Admission while pending and an
+exact stale retired DeviceID Join replay produce no writes. A valid
+authority signature on an invalid encrypted private state, false ready
+claim, incorrect pin/recipient, omitted history/retired/rekey evidence,
+or altered owner locator is insufficient for acceptance.
+
+DeviceID is the SHA-384 identity of the immutable card (keys.md
+59–75 and README 73/118). Normalized signing-key uniqueness in the
+Root/Grant threshold (README 105–113) is not a permanent ordinary
+member-key ban. Existing explicit reapproval is distinct from stale
+Join replay (README 247–265, keys.md 345–366, protocol.cddl 492; new
+edits after removal/re-add README 600). This candidate preserves exact
+retired DeviceID evidence and does not auto-reapprove, impose permanent
+same-key bans, or decide changed-card/key/person continuity policy.
+
+The current intact accepted local pin is the trust root: whole valid
+local-state rollback is excluded by the specification (README 1207).
+There is no claim of TPM monotonicity, power-loss durability, fresh
+untrusted-device bootstrap or production discovery. This is raw local
+signed/encrypted bytes plus real revalidation, not yet an atomic
+administrator checkpoint store or an integrated default CLI/GUI path.
+No normative CDDL, existing v1, ordinary signed-own-read path, live
+GHCR or production activation is changed.
