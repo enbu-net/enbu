@@ -41,6 +41,15 @@ func (p *candidateBoundedPin) valid(r *CandidatePinReceipt) bool {
 	return true
 }
 
+// BoundedValue exposes only the public value of an actual live bounded
+// receipt, never the private verified path or history index state.
+func (r *CandidatePinReceipt) BoundedValue() (CandidatePinValue, error) {
+	if !r.valid() || r.bounded == nil {
+		return CandidatePinValue{}, artifact.ErrInvalid
+	}
+	return r.value, nil
+}
+
 // VerifyCandidateBoundedPin reconstructs a live receipt after a full
 // retained-chain audit of actual local OCI. A persisted CandidatePinState
 // is deliberately not this proof. Only the single-owner genesis and
@@ -100,19 +109,39 @@ func VerifyCandidateIncrementalPin(ctx context.Context, source *CandidateFixture
 		if err != nil {
 			return nil, err
 		}
-		s, err := candidateOpenIncremental(ctx, reader, initial, prior, b, candidateIncrementalIndex)
+		s, err := candidateCheckIncrementalSuccessor(ctx, reader, initial, prior, update, cut, b)
 		if err != nil {
 			return nil, err
 		}
 		defer s.scope.close()
-		if err := s.step(ctx, reader, update, cut, true, b); err != nil {
-			return nil, err
-		}
-		if err := s.checkFinalHistoryOwnership(ctx, reader, b.Fixture); err != nil {
-			return nil, err
-		}
 		return candidateMakeBoundedReceipt(s, cut)
 	})
+}
+
+// Shared actual successor verification, but only the concrete OCI
+// receipt entry point above turns this private state into a pin proof.
+func candidateCheckIncrementalSuccessor(ctx context.Context, reader candidateObjectReader, initial *CandidateFixtureInput, prior *CandidatePinReceipt, update *CandidateFixtureLocator, cut *CandidateFixtureCut, b CandidateBoundedBudget) (*candidateBoundedState, error) {
+	if update == nil || cut == nil {
+		return nil, artifact.ErrInvalid
+	}
+	s, err := candidateOpenIncremental(ctx, reader, initial, prior, b, candidateIncrementalIndex)
+	if err != nil {
+		return nil, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			s.scope.close()
+		}
+	}()
+	if err := s.step(ctx, reader, update, cut, true, b); err != nil {
+		return nil, err
+	}
+	if err := s.checkFinalHistoryOwnership(ctx, reader, b.Fixture); err != nil {
+		return nil, err
+	}
+	keep = true
+	return s, nil
 }
 
 // ReadCandidatePinnedCurrent reads one exact full material value under a

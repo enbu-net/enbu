@@ -569,3 +569,42 @@ roots. Full restart is a distinct linear-request retained audit.
 These are actual local fixture reads, not GHCR or real admission
 latency, not the old 32-request complete lifecycle cap, and not yet
 a general provider retention proof.
+
+### Generic live-receipt durable successor service
+
+The same candidate bounded local outbox, immutable exact root inventory,
+ordered local publication and compare-generation pin transaction now
+support the actual incremental bounded successor beyond seq2.
+BeginIncremental/ResumeIncremental require a live bounded predecessor
+receipt and the seven exact prior/working local OCI bindings (initial
+Root/Grant/Anchor, exact current Anchor/Snapshot/Coverage, new update
+Commit). The pending wire contains exact prior/next public identities
+and the three new root bundles; no raw keys or live receipt is persisted.
+Pre-publication recovery independently verifies the actual old context
+plus staged root overlay and requires every pending object to be used
+by the full successor proof. That overlay does not mint a durable pin
+receipt. Only fresh actual OCI readback after explicit publication
+creates the new live bounded receipt, and only after exact atomic
+pin completion/cleanup is it returned to the caller.
+
+A real loopback test initializes a three-Cut verified predecessor,
+authors a fourth direct update/Cut using only the minimal current
+bindings, stages the exact outbox, then simulates server acceptance of
+the final Anchor followed by failed response. The prior pin and exact
+pending bytes remain. A fresh service rejects missing/incorrect live
+proof or stale generation without writing. It can reconstruct the
+predecessor opaque receipt via a full actual retained audit, then
+resume the same pending plan without re-signing, advance seq3/gen4 to
+seq4/gen5 and return the actual new receipt. Repeated completed Begin
+does not write. That returned receipt is independently usable to
+verify current material and authorize the next warm incremental
+update without older Commit/Snapshot roots.
+
+The update Commit's publication itself remains explicit and outside
+this Cut outbox. This is not a durable trusted receipt format:
+a real process restart still needs the verified retained-chain
+reconstruction unless a future specified authenticated local-state
+model supplies the equivalent. Nor does this establish distributed
+newest-head discovery, remote atomic visibility, provider retention,
+arbitrary multi-artifact or membership/term transitions, production
+GUI/CLI integration or a live GHCR operation.

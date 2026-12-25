@@ -1,4 +1,4 @@
-// Package nextissuancelocal orchestrates only the isolated candidate first and second
+// Package nextissuancelocal orchestrates only isolated candidate bounded
 // Cuts against an explicit loopback registry and dedicated local pin/outbox.
 // It never uses the existing app, credentials, tag discovery or live GHCR.
 package nextissuancelocal
@@ -22,11 +22,11 @@ type Service struct {
 	publication         nextfixtureoci.LocalFixturePublicationBudget
 }
 
-// New validates an explicit local network/address and six or ten exact prior fixture
+// New validates an explicit local network/address and six, seven or ten exact prior fixture
 // bindings for the corresponding verified step. It performs no network write, no initialization of the pin and
 // no creation of the caller-supplied dedicated state directory.
 func New(store *nextpinlocal.Store, host, control, data string, base []nexttrust.CandidateOCIRootBinding, b nextfixtureoci.LocalFixturePublicationBudget) (*Service, error) {
-	if store == nil || (len(base) != 6 && len(base) != 10) || b.Roots.MaxRoots < len(base)+3 {
+	if store == nil || (len(base) != 6 && len(base) != 7 && len(base) != 10) || b.Roots.MaxRoots < len(base)+3 {
 		return nil, artifact.ErrInvalid
 	}
 	pub, err := nextfixtureoci.NewLocalFixturePublisher(host, control, data)
@@ -39,13 +39,6 @@ func New(store *nextpinlocal.Store, host, control, data string, base []nexttrust
 	return &Service{store: store, publisher: pub, host: host, control: control, data: data, base: slices.Clone(base), publication: b}, nil
 }
 
-type issuanceStep struct {
-	prior     uint64
-	baseRoots int
-	reverify  func(context.Context, *nexttrust.CandidateFixtureOCIReader, *nexttrust.CandidateIssuance) (*nexttrust.VerifiedCandidateIssuance, error)
-	pin       func(context.Context, *nexttrust.CandidateFixtureOCIReader, *nexttrust.CandidateFixtureCut) (*nexttrust.CandidatePinReceipt, error)
-}
-
 // Begin stages exactly one already independently checked authored plan
 // before any new remote mutation. A repeated Begin with the same completed
 // exact plan and current generation only performs independent readback.
@@ -53,7 +46,7 @@ func (s *Service) Begin(ctx context.Context, plan *nexttrust.VerifiedCandidateIs
 	if input == nil {
 		return nil, artifact.ErrInvalid
 	}
-	return s.begin(ctx, plan, firstStep(input, b), expected)
+	return stateOnly(s.begin(ctx, plan, firstStep(input, b), expected))
 }
 
 // Resume starts from persisted exact pending bytes; it does not need
@@ -62,7 +55,7 @@ func (s *Service) Resume(ctx context.Context, input *nexttrust.CandidateFirstCut
 	if input == nil {
 		return nil, artifact.ErrInvalid
 	}
-	return s.readAndResume(ctx, firstStep(input, b), expected)
+	return stateOnly(s.readAndResume(ctx, firstStep(input, b), expected))
 }
 
 // BeginSecond and ResumeSecond exercise the same exact outbox/receipt
@@ -72,44 +65,16 @@ func (s *Service) BeginSecond(ctx context.Context, plan *nexttrust.VerifiedCandi
 	if input == nil {
 		return nil, artifact.ErrInvalid
 	}
-	return s.begin(ctx, plan, secondStep(input, b), expected)
+	return stateOnly(s.begin(ctx, plan, secondStep(input, b), expected))
 }
 func (s *Service) ResumeSecond(ctx context.Context, input *nexttrust.CandidateSecondCutInput, b nexttrust.CandidateFixtureBudget, expected uint64) (*nexttrust.CandidatePinState, error) {
 	if input == nil {
 		return nil, artifact.ErrInvalid
 	}
-	return s.readAndResume(ctx, secondStep(input, b), expected)
+	return stateOnly(s.readAndResume(ctx, secondStep(input, b), expected))
 }
 
-func firstStep(input *nexttrust.CandidateFirstCutInput, b nexttrust.CandidateFixtureBudget) issuanceStep {
-	return issuanceStep{prior: 0, baseRoots: 6,
-		reverify: func(ctx context.Context, reader *nexttrust.CandidateFixtureOCIReader, pending *nexttrust.CandidateIssuance) (*nexttrust.VerifiedCandidateIssuance, error) {
-			prior, err := nexttrust.VerifyCandidateGenesisPin(ctx, reader, &input.Initial, &input.InitialCoverage, b)
-			if err != nil {
-				return nil, err
-			}
-			return nexttrust.VerifyRecoveredCandidateIssuanceOCI(ctx, reader, input, pending, prior, b)
-		},
-		pin: func(ctx context.Context, reader *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut) (*nexttrust.CandidatePinReceipt, error) {
-			return nexttrust.VerifyCandidateFirstCutPin(ctx, reader, input, cut, b)
-		},
-	}
-}
-func secondStep(input *nexttrust.CandidateSecondCutInput, b nexttrust.CandidateFixtureBudget) issuanceStep {
-	return issuanceStep{prior: 1, baseRoots: 10,
-		reverify: func(ctx context.Context, reader *nexttrust.CandidateFixtureOCIReader, pending *nexttrust.CandidateIssuance) (*nexttrust.VerifiedCandidateIssuance, error) {
-			prior, err := nexttrust.VerifyCandidateFirstCutPin(ctx, reader, &input.Context.First, &input.Context.Previous, b)
-			if err != nil {
-				return nil, err
-			}
-			return nexttrust.VerifyRecoveredCandidateSecondIssuanceOCI(ctx, reader, input, pending, prior, b)
-		},
-		pin: func(ctx context.Context, reader *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut) (*nexttrust.CandidatePinReceipt, error) {
-			return nexttrust.VerifyCandidateSecondCutPin(ctx, reader, input, cut, b)
-		},
-	}
-}
-func (s *Service) begin(ctx context.Context, plan *nexttrust.VerifiedCandidateIssuance, step issuanceStep, expected uint64) (*nexttrust.CandidatePinState, error) {
+func (s *Service) begin(ctx context.Context, plan *nexttrust.VerifiedCandidateIssuance, step issuanceStep, expected uint64) (*CandidateIssuanceCompletion, error) {
 	if s == nil || len(s.base) != step.baseRoots {
 		return nil, artifact.ErrInvalid
 	}
@@ -117,7 +82,7 @@ func (s *Service) begin(ctx context.Context, plan *nexttrust.VerifiedCandidateIs
 	if err != nil {
 		return nil, err
 	}
-	if prior.Sequence != step.prior {
+	if prior.Sequence != step.prior || step.priorValue != nil && prior != *step.priorValue {
 		return nil, nexttrust.ErrCandidatePinLink
 	}
 	pending, err := s.store.StageIssuance(ctx, plan, expected)
@@ -150,7 +115,7 @@ func (s *Service) begin(ctx context.Context, plan *nexttrust.VerifiedCandidateIs
 	}
 	return s.resume(ctx, pending, step, expected)
 }
-func (s *Service) readAndResume(ctx context.Context, step issuanceStep, expected uint64) (*nexttrust.CandidatePinState, error) {
+func (s *Service) readAndResume(ctx context.Context, step issuanceStep, expected uint64) (*CandidateIssuanceCompletion, error) {
 	if s == nil || len(s.base) != step.baseRoots {
 		return nil, artifact.ErrInvalid
 	}
@@ -160,7 +125,7 @@ func (s *Service) readAndResume(ctx context.Context, step issuanceStep, expected
 	}
 	return s.resume(ctx, pending, step, expected)
 }
-func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuance, step issuanceStep, expected uint64) (*nexttrust.CandidatePinState, error) {
+func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuance, step issuanceStep, expected uint64) (*CandidateIssuanceCompletion, error) {
 	current, err := s.store.Read(ctx)
 	if err != nil {
 		return nil, err
@@ -169,7 +134,7 @@ func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuan
 		return nil, nexttrust.ErrCandidatePinGeneration
 	}
 	prior, next := pending.Positions()
-	if prior.Sequence != step.prior || current.Value != prior && current.Value != next {
+	if prior.Sequence != step.prior || step.priorValue != nil && prior != *step.priorValue || current.Value != prior && current.Value != next {
 		return nil, nexttrust.ErrCandidatePinLink
 	}
 	plan, err := s.reverify(ctx, pending, step)
@@ -202,7 +167,11 @@ func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuan
 	if err != nil {
 		return nil, err
 	}
-	return s.store.CompleteIssuance(ctx, receipt, expected)
+	state, err := s.store.CompleteIssuance(ctx, receipt, expected)
+	if err != nil {
+		return nil, err
+	}
+	return &CandidateIssuanceCompletion{Pin: state, Receipt: receipt}, nil
 }
 func (s *Service) reader(bindings []nexttrust.CandidateOCIRootBinding) (*nexttrust.CandidateFixtureOCIReader, error) {
 	return nextfixtureoci.NewLocalReader(s.host, s.control, s.data, bindings, s.publication.Roots)
@@ -238,4 +207,18 @@ func (s *Service) orderedRoots(plan *nexttrust.CandidateCutPlan) ([]nexttrust.Ca
 		return nil, nil, nil, err
 	}
 	return roots, locs, bindings, nil
+}
+
+// CandidateIssuanceCompletion includes the live actual readback receipt
+// only after the exact local transition and cleanup are complete.
+type CandidateIssuanceCompletion struct {
+	Pin     *nexttrust.CandidatePinState
+	Receipt *nexttrust.CandidatePinReceipt
+}
+
+func stateOnly(out *CandidateIssuanceCompletion, err error) (*nexttrust.CandidatePinState, error) {
+	if err != nil {
+		return nil, err
+	}
+	return out.Pin, nil
 }
