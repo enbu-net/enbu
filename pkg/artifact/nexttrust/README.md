@@ -205,3 +205,56 @@ observation, not proof of absence anywhere else. No whole-Commit
 application, auto-import, source deletion, horizon advancement or trusted
 pin is authorized by these types. Work-budget failure is local incomplete
 work and not a determinate invalidity or proof of a late Commit.
+
+## Supplied current-Anchor whole-Commit replay and audit observation
+
+`CheckSuppliedSnapshot` checks exact opaque Snapshot Pack object/header,
+canonical supplied candidates and their signed audit digest under a
+supplied scope data key. `CheckSuppliedCommit` checks the claimed exact
+signed Commit, its device card signature, exact Anchor and opaque Changes
+Pack object/header, canonical supplied Changes, exact observed Anchor
+and reviewed-origin signer equality. These are intentionally *supplied*
+evidence types: the opaque Pack does not authenticate the caller's
+plaintext argument, and no current writer rights, proven key provenance,
+actual material contents, or active/durable pin are established.
+
+`ReplaySuppliedEpoch` is a bounded pure worklist for the model's
+`known = Snapshot ∪ versions(applied)` and `live = known \ retired(applied)`.
+Each accepted-to-the-supplied-replay Commit has all of its exact observed
+versions and known-artifact dependencies satisfied before any of its
+edits apply. Every output is published to the worklist atomically before
+waking dependent Commits. Known previously retired versions remain in
+that current epoch; concurrent/unobserved candidates and tombstones stay
+live. Digest deduplication is by Commit statement (equivalent signed
+objects are not new edits); conflicting supplied plaintext for one
+statement is not silently ignored. Other Anchor contexts and older
+creation references remain unknown or require history evidence; an
+independently verified same-position Anchor fork is explicit. Origin is
+not a source fetch, and a merge-base hint is not an observed dependency.
+A reviewed/late creation behind a horizon is not automatically promoted
+or void without the missing verified transition context. Per-pass
+commits/produced versions/dependency edges are bounded, not protocol
+cardinalities. On any budget or collision error no partial result is
+returned. There is no durable receipt, pin move, or authoritative cache.
+
+The set-view records the checked signer for new candidates; a cut's
+display-origin certification and merge-base projection are separate.
+`ObserveSuppliedReplayAudit` checks exact same-term successor and the
+exact equality of its **supplied** covered IDs to this replay's applied
+IDs, then compares the supplied pre-transition candidate HMAC projection
+to the signed cut digest. A different set is not auditable from this
+local replay. A different digest is a supplied-view difference, not
+proof of malicious/corrupt storage. Possible cut transitions (e.g. a
+sole old tombstone dropped after horizon movement, previous merge base
+removed on reader addition, certified author display) explicitly flag
+missing transition evidence rather than falsely claiming mismatch or
+acceptance. No pruning/history retention or source deletion is inferred.
+
+Tests use actual synthetic signed envelopes and independently recompute
+the simple repeated-scan model with all 120 delivery orders of five
+Commits, including a multi-artifact dependency, concurrent tombstone,
+retained known version and pending partial dependency. Equivalent P-256
+signed representations, conflicting supplied plaintext, old/fork context,
+unknown non-authorizing hints, exact audit set/mismatch and local budget
+outcomes are also exercised. The tests never use production keys or
+accept a real repository state.
