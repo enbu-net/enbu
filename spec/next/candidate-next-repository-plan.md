@@ -1509,3 +1509,18 @@ runner jobs. Retain compatibility only where required; the user
 allows a documented fresh beta format, not weakened protocol or
 integrity checks. No current production app activation or live
 GHCR write is part of this candidate.
+
+Actual process interruption test (Linux locally; portable child
+test intended for existing Windows/macOS CI, those runtime results
+not yet verified): a child reconstructs signed prior authority
+from a persistent parent loopback registry, independently reverifies
+exact v4 pending selection and starts the service. Parent drops
+the next local blob upload; child demonstrably reaches the upload
+boundary and exits without closing or releasing the store. Parent
+reopens the state, verifies exact persisted pending bytes and old
+seq1 pin, reconstructs the actual prior from signed roots, resumes
+and verifies seq2/local generation3 before clearing the outbox.
+The synthetic authority fixture identity travels only through
+an ephemeral child stdin pipe, not disk/arguments/environment;
+no real user identity or production key is accessed. This is
+process death, not power-loss or provider-crash durability evidence.
