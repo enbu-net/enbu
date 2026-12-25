@@ -2,8 +2,10 @@ package nextissuancelocal
 
 import (
 	"context"
+	"errors"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -132,4 +134,51 @@ func (s *ScaleStatusSession) ResumeReviewedDeviceAdmission(ctx context.Context, 
 		return nil, err
 	}
 	return s.ResumeDeviceAdmission(ctx, intent, maxRetained, expected)
+}
+
+// ScaleReviewPosition identifies the checked prior and actual local pin
+// generation for a short-lived application review. It is not a receipt.
+type ScaleReviewPosition struct {
+	Prior, Current, PendingNext nexttrust.CandidatePinValue
+	LocalGeneration             uint64
+	Pending                     bool
+}
+
+func (s *ScaleStatusSession) ReviewPosition(ctx context.Context, pending bool) (ScaleReviewPosition, error) {
+	if s == nil || s.service == nil || s.access.Prior == nil {
+		return ScaleReviewPosition{}, artifact.ErrInvalid
+	}
+	prior, err := s.access.Prior.Value()
+	if err != nil {
+		return ScaleReviewPosition{}, err
+	}
+	local, err := s.reviewedLocalPin(ctx, &s.access, pending)
+	if err != nil {
+		return ScaleReviewPosition{}, err
+	}
+	pos := ScaleReviewPosition{Prior: prior, Current: local.Value, LocalGeneration: local.LocalGeneration, Pending: pending}
+	staged, err := s.service.store.ReadIssuance(ctx)
+	if !pending {
+		if err == nil {
+			return ScaleReviewPosition{}, nexttrust.ErrCandidateIssuanceConflict
+		}
+		if !errors.Is(err, nextpinlocal.ErrNoCandidateIssuance) {
+			return ScaleReviewPosition{}, err
+		}
+		return pos, nil
+	}
+	if err != nil {
+		return ScaleReviewPosition{}, err
+	}
+	old, next := staged.Positions()
+	if old != prior || local.Value != old && local.Value != next {
+		return ScaleReviewPosition{}, nexttrust.ErrCandidatePinLink
+	}
+	pos.PendingNext = next
+
+	return pos, nil
+}
+
+func (s *ScaleStatusSession) SelectPendingExistingDevice(ctx context.Context, device nextwire.DeviceID) (*nexttrust.CandidateExistingDeviceSelection, error) {
+	return s.selectPendingExistingDevice(ctx, device)
 }

@@ -21,7 +21,7 @@ const (
 // (rank).
 var graph = map[string][]string{
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},
-	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, artifactNextIssuePkg, artifactNextTrustPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/git", storagePkg, "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge"},
+	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, artifactNextIssuePkg, artifactNextTrustPkg, artifactNextWirePkg, "pkg/signing", "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/git", storagePkg, "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge"},
 	"app/apptest":             {"pkg/fsutil", "pkg/identity", "pkg/signing"},
 	"assets":                  {},
 	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/apperr", artifactPkg, "pkg/auth", "pkg/clock", "pkg/fsutil", "pkg/identity", "pkg/runenv", "pkg/winbridge"},

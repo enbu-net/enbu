@@ -36,9 +36,14 @@ type localObject struct {
 	digest digest.Digest
 }
 type taggedRegistry struct {
-	mu      sync.Mutex
-	objects map[string]localObject
-	writes  int
+	mu           sync.Mutex
+	objects      map[string]localObject
+	writes       int
+	writable     bool
+	pending      map[string]string
+	serial       int
+	dropNextBlob bool
+	accepted     int
 }
 
 func (r *taggedRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -46,6 +51,10 @@ func (r *taggedRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer r.mu.Unlock()
 	if req.Method != http.MethodGet {
 		r.writes++
+		if r.writable {
+			r.writeHTTP(w, req)
+			return
+		}
 		http.Error(w, "read only", http.StatusMethodNotAllowed)
 		return
 	}

@@ -1715,3 +1715,39 @@ pending next. Fresh independent readback and cleanup succeed
 without remote writes; no new auto-approval, pin bypass or
 default-build hook. Existing actual subprocess-death test remains
 separate and covers process exit without Close after partial upload.
+
+### Explicit experimental app approval/retry port
+
+The separate `enbu_next_candidate` app constructor is not registered by the
+default CLI or desktop. It receives an internal resolver for an already known
+Join statement ID (no discovery; no transport locator exposed to UI), an
+operation-owned authority signer provider, and the verified runtime session.
+Only the observed label, public comparison code/device and explicitly selected
+existing person/device/slot leave the app. The approval ID, opaque observation,
+exact owner route map, keys, and pin are not UI inputs.
+
+An independent 256-bit random token is issued for each Join review or device
+selection, valid for five minutes, bounded to 32 live observations. Tokens
+are held only in process, distinct by operation, bound to the exact checked
+prior/current pin and local generation, and, for Retry, exact staged next pin.
+No new approval is offered while issuance is pending. A matched pair requires
+the explicitly supplied comparison code and local generation; using a review
+token for selection, mismatched code, wrong generation or role, or expiration
+does not publish. A valid attempt consumes the current observations even if
+publication fails; Retry requires re-observing the actual original prior and
+explicitly selecting and comparing again. It does not automatically approve,
+nor attest that a human has actually compared the out-of-band code. The
+runtime independently rechecks the actual signed Join, selection and outbox
+before issuing/committing. The app swaps sessions only after verified
+publication/readback, local pin CAS and pending cleanup.
+
+A separate build-tagged upper integration test uses an isolated writable
+loopback OCI fixture and actual signed genesis, commit and first-person
+admission. It observes another signed Join, checks invalid/expired tokens,
+then drops exactly one actual blob write. The old verified state remains
+seq1/gen2; duplicate approval is rejected. Fresh pending observations and
+explicit comparison resume exact publication; all three manifests become
+available and the session reports seq2/gen3 with the prior live artifact.
+This is not installed GUI, live GHCR, a durable authenticated owner directory,
+delegated authority, production key provisioning, or a production protocol
+activation. Default app/CLI/desktop contracts remain unchanged.

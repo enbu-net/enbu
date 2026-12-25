@@ -1,0 +1,189 @@
+//go:build enbu_next_candidate
+
+package nextcandidate_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"testing"
+	"time"
+
+	agefile "filippo.io/age"
+	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
+	"github.com/enbu-net/enbu/pkg/artifact/nextissuancelocal"
+	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
+	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
+	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
+	"github.com/enbu-net/enbu/pkg/clock"
+	"github.com/enbu-net/enbu/pkg/signing"
+)
+
+func TestCandidateApprovalPortActualPartialRetry(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newTaggedWorkspaceFixture(t)
+	s, p := device(t, 1)
+	g, err := nextrepo.PrepareCandidateGenesis(ctx, s, p.PublicKey, "synthetic owner", nextrepo.CandidateGenesisBudget{RecordBytes: recordLimit, PackBytes: recordLimit, TotalBytes: 8 << 20, Payload: f.budget.Payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := &nexttrust.CandidateFixtureInput{Genesis: g.Genesis, Root: g.Root, Grant: g.Grant, Anchor: g.Anchor, Snapshot: g.Snapshot, Device: g.Device, Identity: p.Identity}
+	f.seed(g.Bundles, []nexttrust.CandidateFixtureLocator{g.Root, g.Grant, g.Anchor, g.Snapshot, g.Coverage})
+	f.bindControl(&g.Bundles[2], g.Anchor)
+	gen, err := nexttrust.VerifyCandidateScaleGenesisAuthority(ctx, f.source(), initial, &g.Coverage, f.budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	genPin, err := nexttrust.VerifyCandidateGenesisPin(ctx, f.source(), initial, &g.Coverage, f.budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := nextpinlocal.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	if _, err = store.Commit(ctx, genPin, 0); err != nil {
+		t.Fatal(err)
+	}
+	mem, _, err := nexttrust.BuildCandidateFixtureReader(g.Bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 5, MaxObjects: 64, MaxBytes: 8 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := nextrepo.PrepareCandidateCreation(ctx, mem, initial, s, &nexttrust.CandidateCreationInput{Metadata: nextwire.Metadata{Name: "synthetic artifact", MediaType: "application/octet-stream", Merge: nextwire.MergeOpaque, Tags: []string{}, Annotations: map[string]string{}}, Data: []byte("synthetic content")}, nexttrust.CandidateCreationBudget{Fixture: f.budget, MaxMaterialBytes: 8 << 20, MaxChunks: 4, MaxPlanBytes: 16 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.seed([]nexttrust.CandidateFixtureBundle{created.Bundle}, []nexttrust.CandidateFixtureLocator{created.Locator})
+	reader := &nexttrust.CandidateScaleAdmissionInput{Approval: f.join(g, 2), Slot: 1, Person: nextwire.PersonID{2}, Commits: []nexttrust.CandidateFixtureLocator{created.Locator}}
+	b := nexttrust.CandidateFirstCutBudget{Fixture: f.budget, MaxMaterialBytes: 8 << 20, MaxChunks: 4, MaxPlanBytes: 16 << 20}
+	first, err := nextrepo.PrepareCandidateScaleAdmission(ctx, f.delta(), initial, gen, reader, s, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.seedCut(first)
+	firstPin, prior, err := nexttrust.VerifyCandidatePublishedScaleAdmission(ctx, f.delta(), initial, gen, reader, &first.Cut, f.budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Commit(ctx, firstPin, 1); err != nil {
+		t.Fatal(err)
+	}
+	join := f.join(g, 3)
+	f.r.mu.Lock()
+	f.r.writable = true
+	f.r.pending = make(map[string]string)
+	f.r.mu.Unlock()
+	svc, err := nextissuancelocal.NewMembership(store, f.host, controlRepo, dataRepo, f.bindings, nextfixtureoci.LocalFixturePublicationBudget{Roots: f.oci, MaxBlobBytes: recordLimit, MaxPublishedBytes: 16 << 20, Mode: nextfixtureoci.ReuseUploadedBlobInOperation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := nextissuancelocal.ScaleWorkspaceAccess{Initial: initial, Prior: prior, PriorRoutes: f.routes, MaxRoutes: 64}
+	identity := func(_ context.Context) (*agefile.HybridIdentity, error) { return p.Identity, nil }
+	session, err := nextissuancelocal.NewScaleStatusSession(svc, &access, f.budget, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := clock.NewFake()
+	port, err := app.NewNextCandidateApprovalWorkspace(session, func(_ context.Context, id nextwire.StatementID) (*nexttrust.CandidateFixtureLocator, error) {
+		return &join.Join, nil
+	}, func(_ context.Context) (signing.Signer, error) {
+		return signing.NewSoftwareSigner(bytes.Repeat([]byte{1}, signing.SoftwareSeedSize))
+	}, fake, b, 128, 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	getWrites := func() int { f.r.mu.Lock(); defer f.r.mu.Unlock(); return f.r.writes }
+	reviewAndSelect := func(pending bool) app.NextCandidateApprovalRequest {
+		t.Helper()
+		rev, e := port.Review(ctx, join.Join.Owner.Statement, pending)
+		if e != nil {
+			t.Fatal(e)
+		}
+		sel, e := port.Select(ctx, reader.Approval.ExpectedDevice, pending)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if rev.Device != join.ExpectedDevice || rev.ComparisonCode != hex.EncodeToString(join.ExpectedNonce[:]) || sel.Person != reader.Person || sel.Slot != reader.Slot || sel.LocalGeneration != rev.LocalGeneration {
+			t.Fatal("incorrect observed selection")
+		}
+		return app.NextCandidateApprovalRequest{ReviewToken: rev.Token, SelectionToken: sel.Token, ComparedCode: rev.ComparisonCode, DisplayName: rev.DisplayName, LocalGeneration: rev.LocalGeneration}
+	}
+	if _, err := port.Review(ctx, nextwire.StatementID{9}, false); err == nil {
+		t.Fatal("wrong resolved Join accepted")
+	}
+	req := reviewAndSelect(false)
+	bad := req
+	bad.ComparedCode = "00"
+	if _, err := port.Approve(ctx, bad); err == nil {
+		t.Fatal("wrong comparison accepted")
+	}
+	bad = req
+	bad.SelectionToken = bad.ReviewToken
+	if _, err := port.Approve(ctx, bad); err == nil {
+		t.Fatal("wrong operation token accepted")
+	}
+	bad = req
+	bad.LocalGeneration++
+	if _, err := port.Approve(ctx, bad); err == nil {
+		t.Fatal("wrong generation accepted")
+	}
+	if _, err := port.Retry(ctx, req); err == nil {
+		t.Fatal("normal token accepted for retry")
+	}
+	fake.Advance(5 * time.Minute)
+	if _, err := port.Approve(ctx, req); err == nil {
+		t.Fatal("expired approval accepted")
+	}
+	if getWrites() != 0 {
+		t.Fatal("review or invalid approval wrote")
+	}
+	req = reviewAndSelect(false)
+	f.r.mu.Lock()
+	f.r.dropNextBlob = true
+	f.r.mu.Unlock()
+	if _, err := port.Approve(ctx, req); err == nil {
+		t.Fatal("dropped blob accepted")
+	}
+	if getWrites() == 0 {
+		t.Fatal("no real attempted publication")
+	}
+	before := getWrites()
+	if _, err := port.Approve(ctx, req); err == nil || getWrites() != before {
+		t.Fatal("duplicate token approved")
+	}
+	old, err := port.Status(ctx)
+	if err != nil || old.Sequence != 1 || old.LocalGeneration != 2 || old.LiveVersions != 1 {
+		t.Fatal(old, err)
+	}
+	if _, err := port.Review(ctx, join.Join.Owner.Statement, false); err == nil || getWrites() != before {
+		t.Fatal("new approval offered while pending")
+	}
+	req = reviewAndSelect(true)
+	bad = req
+	bad.ComparedCode = ""
+	if _, err := port.Retry(ctx, bad); err == nil || getWrites() != before {
+		t.Fatal("wrong pending comparison approved")
+	}
+	if _, err := port.Approve(ctx, req); err == nil || getWrites() != before {
+		t.Fatal("retry token approved as new operation")
+	}
+	done, err := port.Retry(ctx, req)
+	if err != nil || done.Sequence != 2 || done.LocalGeneration != 3 || done.KeyGeneration != 3 || done.LiveVersions != 1 {
+		t.Fatal(done, err)
+	}
+	if getWrites() <= before || f.r.accepted != 3 || f.r.dropNextBlob {
+		t.Fatal("no exact completed publication")
+	}
+	before = getWrites()
+	if _, err := port.Retry(ctx, req); err == nil || getWrites() != before {
+		t.Fatal("duplicate completed retry accepted")
+	}
+	current, err := port.Status(ctx)
+	if err != nil || current != done {
+		t.Fatal(current, err)
+	}
+}
