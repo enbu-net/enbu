@@ -89,8 +89,8 @@ page changed after its removal has a page key it never sees.
 
 The Anchor also names a plaintext **seat index**: pages of at most 64
 `(device ID, leaf position)` pairs sorted by device ID, behind
-an index of first-card fences (about 4.7 KB for 1,000 people with three
-devices; a page is about 3.6 KB, and a device reads the index and one
+an index of first-card fences (about 2.5 KB for 1,000 people with three
+devices; a page is about 3.7 KB, and a device reads the index and one
 page, or neither when unchanged). Device IDs are random, so a person's
 three devices usually sit on three pages and every addition or removal
 rewrites three: with 256 seats a page that was about 40 KB per change at
@@ -103,7 +103,7 @@ roster until it has climbed.
 
 ### Device identity
 
-A device has one identifier, its **device ID**: SHA-384 of its device
+A device has one identifier, its **device ID**: SHA-256 of its device
 card. A Recovery Code key has a card too and is named the same way. Every
 record uses it, and nothing else names a device: a signature's `signer`,
 `commit.author`, `origin.author`, the Snapshot's `candidate.author`, the
@@ -132,13 +132,13 @@ that scope (arity below).
   where generation is the one the record was sealed in (stored in it):
   a subtree that did not change keeps its records and their generation.
 - **Root.** The root has a secret and no key pair. The scope data key is
-  `HKDF-SHA-384(root secret, info = "enbu.data-key.v1" || workspace || scope || generation)`.
+  `HKDF-SHA-256(root secret, info = "enbu.data-key.v1" || workspace || scope || generation)`.
   The root secret and the data key never encrypt another tree secret
   (sink).
 - **Taint.** Every leaf and node records `made_by`, the device that drew
   its secret.
 - **Suite.** Every seal is HPKE base mode with KEM `MLKEM768X25519`, KDF
-  HKDF-SHA384 and AEAD AES-256-GCM, all from `crypto/hpke`. The wire
+  HKDF-SHA256 and AEAD AES-256-GCM, all from `crypto/hpke`. The wire
   shapes (`keys-head`, `roster-page`, `tree-node`, `tree-leaf`,
   `path-index`, `seat-index`, `join-request`) are in
   protocol.cddl.
@@ -158,7 +158,7 @@ To spare round trips, the Anchor also carries a **path index**: the node
 references of every level above the 64-leaf subtrees (none up to 256
 people, 4 at 1,000, 84 at 10,000), then one reference per subtree of 64
 leaves, each to a page listing that subtree's node references (about
-1 KB). The index is about 1 KB at 1,000 people and 12 KB at 10,000. A device reads the
+1 KB). The index is about 0.7 KB at 1,000 people and 8 KB at 10,000. A device reads the
 index and its page, then asks for its whole path in one parallel batch at
 any depth; a change rewrites the index and one page (the upper nodes it
 changes are on its path, which the index is rewritten for anyway).
@@ -185,7 +185,8 @@ which grows with the arity. rLKH's bound improves with arity but stays
 polynomial at depth 5. Hence 4.
 
 Measured 2026-12-19 (Go 1.27.5 `crypto/hpke`, X-Wing + HKDF-SHA384 +
-AES-256-GCM, one core of a 4-core cloud VM, `GOEXPERIMENT=runtimesecret`):
+AES-256-GCM before the move to SHA-256, which changes neither sizes nor
+cost measurably; one core of a 4-core cloud VM, `GOEXPERIMENT=runtimesecret`):
 node key from its seed 0.13 ms, one seal 0.17 ms, one open 0.13 ms; a
 seal is 1,168 B and a node public key 1,216 B, so a node record is
 `arity × 1,168 + 1,216` B. Per removal, the Authority makes depth node

@@ -14,7 +14,7 @@ package main
 // numbers are FIPS 204 and the HPKE draft; the seal, node key and device
 // wrap sizes were measured with Go 1.27.5 crypto/hpke and age (keys.md).
 const (
-	digestSize   = 48   // SHA-384
+	digestSize   = 32   // SHA-256
 	idSize       = 16   // random id
 	cborField    = 2    // typical CBOR head per field
 	mldsaSig     = 4627 // ML-DSA-87 signature

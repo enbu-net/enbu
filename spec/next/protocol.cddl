@@ -5,12 +5,12 @@
 
 object = signed-record / pack / device-card
 
-digest = bstr .size 48              ; SHA-384
+digest = bstr .size 32              ; SHA-256
 id = bstr .size 16                  ; random
 pack-ref = digest                   ; object ID of a pack
 
-; A statement is what signers sign. Its ID is SHA-384 of the body bytes;
-; the object ID is SHA-384 of the whole signed record. Two signature sets
+; A statement is what signers sign. Its ID is SHA-256 of the body bytes;
+; the object ID is SHA-256 of the whole signed record. Two signature sets
 ; over one body are one statement: forks are judged by statement ID.
 record-ref = [
   statement: digest,
@@ -38,7 +38,7 @@ public-key = [
   key: bstr,
 ]
 
-; The one identifier of a device, and of a Recovery Code key: SHA-384 of
+; The one identifier of a device, and of a Recovery Code key: SHA-256 of
 ; its device-card's deterministic CBOR encoding (the card's object ID).
 ; Every record that names a signer, an author, an Authority, a seat or a
 ; seal recipient uses it; a verifier fetches the card by it (cached
@@ -132,7 +132,7 @@ anchor = [
                                     ; means this Anchor itself (when nothing before
                                     ; is known), which no record-ref can name
   snapshot: pack-ref,               ; encrypted; in its own Snapshot root
-  snapshot-digest: digest,          ; HMAC-SHA-384 of the Snapshot's audit view
+  snapshot-digest: digest,          ; HMAC-SHA-256 of the Snapshot's audit view
                                     ; (below), keyed from this Anchor's data key
   history: pack-ref,                ; encrypted: bounded display history index; in
                                     ; the Snapshot root (next_display_history)
@@ -224,7 +224,7 @@ edit = [
   value: artifact / null,           ; null deletes (a tombstone)
 ]
 
-; artifact = SHA-384("enbu.artifact.v1" || anchor statement ID || nonce)[0:16].
+; artifact = SHA-256("enbu.artifact.v1" || anchor statement ID || nonce)[0:16].
 ; The anchor is the Commit's own, or for an import one before the import's
 ; Anchor whose next Anchor is at or after the verifier's horizon (so the
 ; creation's Coverage status is known; any, if origin.reviewed).
@@ -258,7 +258,7 @@ inline-material = [0, data: bstr]
 blob-material = [
   1,
   size: uint,
-  sha384: digest,                   ; plaintext identity
+  sha256: digest,                   ; plaintext identity
   dek: bstr,                        ; per-version data key
   chunks: [+ digest],               ; object IDs of the encrypted chunks, in order
 ]
@@ -286,17 +286,17 @@ candidate = [
 ]
 
 ; The audit view is the snapshot with every blob-material replaced by
-; its plaintext identity [size, sha384], in the same order. dek and chunks
+; its plaintext identity [size, sha256], in the same order. dek and chunks
 ; are left out: they change when a reader removal encrypts the values
-; again, and a wrong one is caught when the value is read (sha384).
-;   key    = HKDF-SHA-384(ikm = data key of this Anchor's generation,
-;                         salt = scope, info = "enbu.snapshot.digest.v1", 48)
-;   digest = HMAC-SHA-384(key, deterministic CBOR of the audit view)
+; again, and a wrong one is caught when the value is read (sha256).
+;   key    = HKDF-SHA-256(ikm = data key of this Anchor's generation,
+;                         salt = scope, info = "enbu.snapshot.digest.v1", 32)
+;   digest = HMAC-SHA-256(key, deterministic CBOR of the audit view)
 ; The Authority checks its stored pack against the digest before publishing
 ; the Anchor, and every device that fetches the pack checks it before use.
 ; Only readers can compute it; storage sees an opaque value that repeats
 ; only when the same generation holds the same state.
-audit-identity = [size: uint, sha384: digest]
+audit-identity = [size: uint, sha256: digest]
 
 ; `covered`: the Commits this Anchor applied. `handles`: stored late
 ; Commits the Authority read and found carried by a covered Commit (an
@@ -344,7 +344,7 @@ history-grant = [
   approval-anchor: record-ref,
   target: device-id,                ; a current reader's device
   source-page: pack-ref,
-  summary-digest: digest,           ; SHA-384 of exact plaintext summary CBOR
+  summary-digest: digest,           ; SHA-256 of exact plaintext summary CBOR
 ]
 
 history-group = [
@@ -401,7 +401,7 @@ recovery-kit = [
 ; key. Writers are the active devices of persons with "write" (a writer
 ; always reads); readers are the persons with "read", one leaf each.
 
-; Roster commitment, for an emergency Grant's `membership` digest: SHA-384 of
+; Roster commitment, for an emergency Grant's `membership` digest: SHA-256 of
 ; the deterministic CBOR encoding (RFC 8949 section 4.2.1) of every
 ; person of the first Anchor's roster, in page order, as one array
 ; of decrypted payloads. Page keys and the index are left out, so the
@@ -489,7 +489,7 @@ roster-device = [
 ]
 
 ; Plaintext tree records. Seals are HPKE (RFC 9180) base mode, KEM
-; MLKEM768X25519 (X-Wing), HKDF-SHA384, AES-256-GCM, with
+; MLKEM768X25519 (X-Wing), HKDF-SHA256, AES-256-GCM, with
 ; info = "enbu.tree.v1" || workspace || scope || generation || level ||
 ; index || slot (each integer as 8 bytes big-endian), where generation is
 ; the record's own: unchanged subtrees are shared across Anchors and keep
@@ -576,7 +576,7 @@ join-request = [
   workspace: id,
   scope: id,
   card: device-card,                ; inline, so the request verifies alone;
-                                    ; device-id = SHA-384 of it
+                                    ; device-id = SHA-256 of it
   name: bstr,                       ; self-declared name, age-encrypted to the
                                     ; recipient of the Authority the scope's
                                     ; current Grant names; display only (the
