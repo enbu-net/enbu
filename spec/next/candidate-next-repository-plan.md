@@ -1623,3 +1623,55 @@ per-cut nested-index proposal is different and remains held.
 No production reader/writer adoption, changed 4096 cap, normative
 root design, durable directory, GHCR write or provider-retention
 claim is made by this test.
+
+### Local runtime selected-device preparation and restart
+
+The verified existing-device selection now carries person ID,
+stable slot, device ID and exact approval ID as one typed value.
+Constructing a same-person intent uses that value; changing the
+separately repeated person/slot fields is rejected before authoring.
+The selected device is read from actual prior authority scope and
+selected roster/seat path, not a UI-provided leaf claim. Authority's
+own person remains explicitly unsupported in this candidate.
+
+The experimental runtime derives the next root's bounded retained
+owner hints internally: fetch the exact current prior control
+manifest and independently verify its descriptor index; combine
+its own exact object IDs with the prior current binding's already
+checked inherited owner hints, rejecting overlap and excluding
+exact newly introduced control IDs. No global list/search or
+separate UI route/map form. Required retained objects are still
+read and checked against actual prior physical roots by independent
+pending and publication verification. Cold durable authenticated
+owner directory and safe pruning are not inferred: inherited hints
+can include unused historical objects, bounded at 8192 for this
+local profile, and must be reconstructed from actual prior proofs
+after restart. The test compares derived hints with the separate
+previous fixture's reference map and verifies one actual extra
+manifest GET/no blob GET; missing prior manifest fails even if
+old hint metadata remains.
+
+Actual runtime selects verified existing person/slot/device/approval,
+authors and independently verifies v4 pending, interrupts real
+local blob publication, reopens persisted state and reconstructs
+signed prior; rederives next owner hints from actual prior
+descriptor index and pending introduced IDs without caller input.
+The original v4 selection digest must match before recovery.
+Wrong selection/explicit slot, zero route budget and missing prior
+manifest are refused. Successful recovery advances seq2/local
+generation3. Runtime prepared handle retains encrypted verified
+pending bytes and original explicit selection only, not raw
+private identity or signer. It still uses the isolated local
+transport and no existing CLI/GUI default or GHCR activation.
+
+After successful independent publication readback, the runtime
+returns a new immutable status session using the exact verified
+binding set and internally derived current route hints from that
+operation, not UI-supplied next locators. It independently reads
+the actual seq2 Snapshot/history with live value preserved; the
+old session still detects its pin is stale rather than silently
+advancing. A next authoring operation requires explicit remaining
+root budget before preparing any new plan. This continuation is
+local-only: it does not discover Join requests on a live provider,
+change directory lifetime policy or register an approval action
+in existing CLI/RPC/GUI.

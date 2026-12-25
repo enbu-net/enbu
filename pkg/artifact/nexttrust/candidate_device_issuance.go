@@ -64,7 +64,7 @@ func candidateCheckPendingSelection(in *candidateScaleAdmissionIntent, prior *Ca
 	return nil
 }
 func PrepareCandidateScaleDeviceAdmissionIssuance(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, plan *CandidateCutPlan, retained map[nextwire.ObjectID]CandidateFixtureLocator, b CandidateFixtureBudget, limit int) (*VerifiedCandidateIssuance, error) {
-	if !prior.valid() || input == nil {
+	if !prior.valid() || !input.valid() {
 		return nil, artifact.ErrInvalid
 	}
 	intent := input.intent()
@@ -79,7 +79,7 @@ func PrepareCandidateScaleDeviceAdmissionIssuance(ctx context.Context, base *Can
 	return verifyRecoveredCandidateScaleIssuance(ctx, base, initial, prior, intent, pending, retained, b)
 }
 func VerifyRecoveredCandidateScaleDeviceAdmissionIssuance(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, pending *CandidateIssuance, retained map[nextwire.ObjectID]CandidateFixtureLocator, b CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
-	if input == nil {
+	if !input.valid() {
 		return nil, artifact.ErrInvalid
 	}
 	return verifyRecoveredCandidateScaleIssuance(ctx, base, initial, prior, input.intent(), pending, retained, b)
@@ -95,7 +95,7 @@ func CheckPreparedScaleAdmissionSelection(p *VerifiedCandidateIssuance, in *Cand
 	return candidateCheckPendingSelection(in.intent(), &prior.proof.value, p.issuance)
 }
 func CheckPreparedScaleDeviceAdmissionSelection(p *VerifiedCandidateIssuance, in *CandidateScaleDeviceAdmissionInput, prior *CandidateScaleAuthorityReceipt) error {
-	if p == nil || p.issuance == nil || in == nil || !prior.valid() {
+	if p == nil || p.issuance == nil || !in.valid() || !prior.valid() {
 		return artifact.ErrInvalid
 	}
 	return candidateCheckPendingSelection(in.intent(), &prior.proof.value, p.issuance)

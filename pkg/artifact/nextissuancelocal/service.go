@@ -187,7 +187,7 @@ func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuan
 	if err != nil {
 		return nil, err
 	}
-	return &CandidateIssuanceCompletion{Pin: state, Receipt: receipt}, nil
+	return &CandidateIssuanceCompletion{Pin: state, Receipt: receipt, verifiedBindings: slices.Clone(all), cut: plan.Cut}, nil
 }
 func (s *Service) reader(bindings []nexttrust.CandidateOCIRootBinding) (*nexttrust.CandidateFixtureOCIReader, error) {
 	return nextfixtureoci.NewLocalReader(s.host, s.control, s.data, bindings, s.publication.Roots)
@@ -228,8 +228,10 @@ func (s *Service) orderedRoots(plan *nexttrust.CandidateCutPlan) ([]nexttrust.Ca
 // CandidateIssuanceCompletion includes the live actual readback receipt
 // only after the exact local transition and cleanup are complete.
 type CandidateIssuanceCompletion struct {
-	Pin     *nexttrust.CandidatePinState
-	Receipt *nexttrust.CandidatePinReceipt
+	Pin              *nexttrust.CandidatePinState
+	Receipt          *nexttrust.CandidatePinReceipt
+	verifiedBindings []nexttrust.CandidateOCIRootBinding
+	cut              nexttrust.CandidateFixtureCut
 }
 
 func stateOnly(out *CandidateIssuanceCompletion, err error) (*nexttrust.CandidatePinState, error) {

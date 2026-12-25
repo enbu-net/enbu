@@ -38,12 +38,26 @@ type CandidateScaleAdmissionInput struct {
 type CandidateExistingDeviceSelection struct {
 	Device   nextwire.DeviceID
 	Approval nextwire.ApprovalID
+	Person   nextwire.PersonID
+	Slot     uint64
 }
 type CandidateScaleDeviceAdmissionInput struct {
 	Admission CandidateScaleAdmissionInput
 	Existing  CandidateExistingDeviceSelection
 }
 
+func (in *CandidateScaleDeviceAdmissionInput) valid() bool {
+	return in != nil && in.Admission.Person == in.Existing.Person && in.Admission.Slot == in.Existing.Slot && in.Existing.Device != (nextwire.DeviceID{}) && in.Existing.Approval != (nextwire.ApprovalID{})
+}
+
+// NewCandidateScaleDeviceAdmissionInput binds the selected verified
+// person/seat into the new device intent without separate UI fields.
+func NewCandidateScaleDeviceAdmissionInput(approval *CandidateReaderApproval, existing CandidateExistingDeviceSelection, commits []CandidateFixtureLocator) *CandidateScaleDeviceAdmissionInput {
+	if approval == nil {
+		return nil
+	}
+	return &CandidateScaleDeviceAdmissionInput{Admission: CandidateScaleAdmissionInput{Approval: *approval, Person: existing.Person, Slot: existing.Slot, Commits: slices.Clone(commits)}, Existing: existing}
+}
 func (in *CandidateScaleDeviceAdmissionInput) intent() *candidateScaleAdmissionIntent {
 	out := in.Admission.intent()
 	out.existing = &candidateDeviceAdmissionSelection{device: in.Existing.Device, approval: in.Existing.Approval}
@@ -99,7 +113,7 @@ func PrepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFix
 	return prepareCandidateScaleAdmission(ctx, base, initial, prior, input.intent(), signer, b)
 }
 func PrepareCandidateScaleDeviceAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateCutPlan, error) {
-	if input == nil {
+	if !input.valid() {
 		return nil, artifact.ErrInvalid
 	}
 	return prepareCandidateScaleAdmission(ctx, base, initial, prior, input.intent(), signer, b)
@@ -137,7 +151,7 @@ func VerifyCandidatePublishedScaleAdmission(ctx context.Context, base *Candidate
 	return verifyCandidatePublishedScaleAdmission(ctx, base, initial, prior, input.intent(), cut, b)
 }
 func VerifyCandidatePublishedScaleDeviceAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, cut *CandidateFixtureCut, b CandidateFixtureBudget) (*CandidatePinReceipt, *CandidateScaleAuthorityReceipt, error) {
-	if input == nil {
+	if !input.valid() {
 		return nil, nil, artifact.ErrInvalid
 	}
 	return verifyCandidatePublishedScaleAdmission(ctx, base, initial, prior, input.intent(), cut, b)
@@ -229,9 +243,13 @@ func SelectCandidateExistingDevice(ctx context.Context, base *CandidateDeltaFixt
 		if err != nil {
 			return nil, err
 		}
+		authority := old.scope.roles[old.scope.trust.device]
+		if role.person.Leaf == nil || authority == nil || role.person.ID == authority.person.ID {
+			return nil, artifact.ErrAuthority
+		}
 		for _, d := range role.person.Devices {
 			if d.Device == device && d.State == nextwire.ActiveDevice {
-				return &CandidateExistingDeviceSelection{Device: d.Device, Approval: d.Approval}, nil
+				return &CandidateExistingDeviceSelection{Device: d.Device, Approval: d.Approval, Person: role.person.ID, Slot: *role.person.Leaf}, nil
 			}
 		}
 		return nil, artifact.ErrAuthority

@@ -111,7 +111,7 @@ func NewScaleStatusSession(s *Service, in *ScaleWorkspaceAccess, b nexttrust.Can
 	}
 	return &ScaleStatusSession{service: s, access: access, budget: b, identity: identity}, nil
 }
-func (s *ScaleStatusSession) Status(ctx context.Context) (*ScaleWorkspaceStatus, error) {
+func (s *ScaleStatusSession) runtimeAccess(ctx context.Context) (*ScaleWorkspaceAccess, error) {
 	if s == nil || s.service == nil || s.identity == nil || s.access.Initial == nil {
 		return nil, artifact.ErrInvalid
 	}
@@ -122,9 +122,16 @@ func (s *ScaleStatusSession) Status(ctx context.Context) (*ScaleWorkspaceStatus,
 	if identity == nil {
 		return nil, artifact.ErrInvalid
 	}
-	initial := *s.access.Initial
-	initial.Identity = identity
+	init := *s.access.Initial
+	init.Identity = identity
 	access := s.access
-	access.Initial = &initial
-	return s.service.ReadScaleWorkspaceStatus(ctx, &access, s.budget)
+	access.Initial = &init
+	return &access, nil
+}
+func (s *ScaleStatusSession) Status(ctx context.Context) (*ScaleWorkspaceStatus, error) {
+	access, err := s.runtimeAccess(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.service.ReadScaleWorkspaceStatus(ctx, access, s.budget)
 }
