@@ -12,7 +12,7 @@ import (
 func candidateCheckMembershipStep(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, initial *CandidateFixtureInput, change *CandidateMembershipChange, loc *CandidateFixtureCut, b CandidateFixtureBudget) (*candidateMembershipContext, error) {
 	s := old.scope
 	prev := s.trust.anchor
-	if change.Participant == s.trust.device || prev.body.Seq >= CandidateBoundedHistoryLimit || len(change.Commits) > 1 {
+	if old.rekeyPending || change.Participant == s.trust.device || prev.body.Seq >= CandidateBoundedHistoryLimit || len(change.Commits) > 1 {
 		return nil, ErrHandoverUnsupported
 	}
 	mode, err := candidateMembershipMode(change)
@@ -57,7 +57,7 @@ func candidateCheckMembershipStep(ctx context.Context, reader candidateObjectRea
 	}
 
 	keep = true
-	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, layout: layout, history: history}, nil
+	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, layout: layout, history: history, rekeyPending: old.rekeyPending || change.Mode == CandidateMembershipReaderRemoval && candidateHasMembershipBlob(proof.snapshot)}, nil
 }
 func candidateMembershipData(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, next *candidateAuthenticatedScope, change *CandidateMembershipChange, loc *CandidateFixtureCut, keyChanged bool, b CandidateFixtureBudget) (*candidateVerifiedCut, []candidateMembershipHistoryPage, error) {
 	s := old.scope
@@ -177,4 +177,13 @@ func candidateCheckMembershipMaterial(ctx context.Context, reader candidateObjec
 		}
 	}
 	return nil
+}
+
+func candidateHasMembershipBlob(s *candidateAuthenticatedSnapshot) bool {
+	for i := range s.candidates {
+		if v := s.candidates[i].Value; v != nil && v.Material.Blob != nil {
+			return true
+		}
+	}
+	return false
 }

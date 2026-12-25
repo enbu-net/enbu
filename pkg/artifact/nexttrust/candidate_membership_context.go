@@ -86,7 +86,7 @@ func candidateOpenMembershipGenesis(ctx context.Context, reader candidateObjectR
 		return nil, err
 	}
 	keep = true
-	return &candidateMembershipContext{scope: s, snapshot: snap, anchors: []nextwire.RecordRef{t.anchor.ref}, layout: layout}, nil
+	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: in.Snapshot, anchors: []nextwire.RecordRef{t.anchor.ref}, layout: layout}, nil
 }
 func candidateOpenMembershipCheckpoint(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureInput, prior *CandidatePinReceipt, t *candidateInitialTrust, a *AnchorProof, b CandidateFixtureBudget) (*candidateMembershipContext, error) {
 	now := candidateTransitionTrust(t, a, &prior.cut.Anchor, t.device)
@@ -115,5 +115,5 @@ func candidateOpenMembershipCheckpoint(ctx context.Context, reader candidateObje
 		return nil, err
 	}
 	keep = true
-	return &candidateMembershipContext{scope: s, snapshot: snap, anchors: slices.Clone(prior.membership.anchors), history: slices.Clone(prior.membership.history), layout: layout}, nil
+	return &candidateMembershipContext{scope: s, snapshot: snap, snapshotRoot: prior.cut.Snapshot, anchors: slices.Clone(prior.membership.anchors), history: slices.Clone(prior.membership.history), layout: layout, rekeyPending: prior.membership.rekeyPending}, nil
 }

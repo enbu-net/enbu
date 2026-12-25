@@ -28,3 +28,7 @@ func PrepareCandidatePostRemovalCreation(ctx context.Context, source *nexttrust.
 func PrepareCandidateRemovalRekey(ctx context.Context, source *nexttrust.CandidateFixtureReader, in *nexttrust.CandidateRemovalRekeyInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateCutPlan, error) {
 	return nexttrust.PrepareCandidateRemovalRekey(ctx, source, in, signer, b)
 }
+
+func PrepareCandidateMembershipTransition(ctx context.Context, source *nexttrust.CandidateFixtureReader, initial *nexttrust.CandidateFixtureInput, coverage *nexttrust.CandidateFixtureLocator, prior *nexttrust.CandidatePinReceipt, change *nexttrust.CandidateMembershipChange, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateMembershipAuthorPlan, error) {
+	return nexttrust.PrepareCandidateMembershipTransition(ctx, source, initial, coverage, prior, change, signer, b)
+}

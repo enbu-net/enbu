@@ -63,7 +63,23 @@ func candidateRecord(ctx context.Context, reader candidateObjectReader, loc *Can
 // initial context has no Root transitions or recovery reviewers. It is
 // not a proof of newest live network Root/Grant/Anchor or a durable pin.
 func checkCandidateInitialTrust(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*candidateInitialTrust, error) {
-	if in.Identity == nil || in.Root.Owner != in.Genesis {
+	if in == nil || in.Identity == nil {
+		return nil, artifact.ErrInvalid
+	}
+	trust, err := checkCandidatePublicInitialTrust(ctx, reader, in, b)
+	if err != nil {
+		return nil, err
+	}
+	if err = candidateCheckIdentity(ctx, reader, trust, in.Identity, b); err != nil {
+		return nil, err
+	}
+	return trust, nil
+}
+
+// Public initial signed records can be verified without a private
+// Authority recipient, for a distinct recipient-side observation.
+func checkCandidatePublicInitialTrust(ctx context.Context, reader candidateObjectReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*candidateInitialTrust, error) {
+	if in == nil || in.Root.Owner != in.Genesis {
 		return nil, artifact.ErrInvalid
 	}
 	rootWire, err := candidateRecord(ctx, reader, &in.Root, CandidateFixtureRootRecord, b.MaxRecordBytes)
@@ -119,9 +135,6 @@ func checkCandidateInitialTrust(ctx context.Context, reader candidateObjectReade
 		return nil, ErrHandoverUnsupported
 	}
 	trust := &candidateInitialTrust{grant: grant, anchor: anchor, device: in.Device, card: card, cardWire: cardWire, anchorRoot: in.Anchor, pathMode: in.PathMode, verifiedCards: make(map[nextwire.DeviceID]*nextwire.DeviceCard)}
-	if err := candidateCheckIdentity(ctx, reader, trust, in.Identity, b); err != nil {
-		return nil, err
-	}
 	return trust, nil
 }
 

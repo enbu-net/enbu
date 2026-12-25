@@ -10,7 +10,9 @@ import (
 )
 
 func candidateAuthorCutChunks(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, core *replayCoreResult, loc *CandidateFixtureLocator, b CandidateFirstCutBudget) ([][]byte, error) {
-	value := core.live[0].Value
+	return candidateAuthorValueChunks(ctx, reader, scope.trust.anchor, core.live[0].Value, loc, b)
+}
+func candidateAuthorValueChunks(ctx context.Context, reader candidateObjectReader, anchor *AnchorProof, value *nextwire.ArtifactValue, loc *CandidateFixtureLocator, b CandidateFirstCutBudget) ([][]byte, error) {
 	blob := value.Material.Blob
 	if blob == nil {
 		if len(value.Material.Inline) > b.MaxMaterialBytes {
@@ -36,7 +38,7 @@ func candidateAuthorCutChunks(ctx context.Context, reader candidateObjectReader,
 		if expected == 0 || expected > nextwire.MaterialChunkBytes {
 			return nil, artifact.ErrInvalid
 		}
-		wire, err := candidateAuthorCheckedChunk(ctx, reader, scope.trust.anchor, loc, id, blob.DEK, int(expected), b.Fixture.MaxPackBytes, h)
+		wire, err := candidateAuthorCheckedChunk(ctx, reader, anchor, loc, id, blob.DEK, int(expected), b.Fixture.MaxPackBytes, h)
 		if err != nil {
 			return nil, err
 		}

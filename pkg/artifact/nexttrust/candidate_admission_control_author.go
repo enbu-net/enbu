@@ -136,6 +136,9 @@ func candidateAuthorAdmissionTree(ctx context.Context, reader candidateObjectRea
 	return [][]byte{oldLeaf, newLeaf, tree, paths}, nil
 }
 func candidateAuthorNewLeaf(cut *nextwire.Anchor, member *nextwire.RosterPerson, card *nextwire.DeviceCard, authority, device nextwire.DeviceID, b CandidateFixtureBudget) ([]byte, nextwire.ObjectID, hpke.PublicKey, error) {
+	if member == nil || member.Leaf == nil || *member.Leaf > 3 {
+		return nil, nextwire.ObjectID{}, nil, artifact.ErrInvalid
+	}
 	seed := make([]byte, 32)
 	if _, err := rand.Read(seed); err != nil {
 		return nil, nextwire.ObjectID{}, nil, err
@@ -150,7 +153,7 @@ func candidateAuthorNewLeaf(cut *nextwire.Anchor, member *nextwire.RosterPerson,
 		return nil, nextwire.ObjectID{}, nil, err
 	}
 	pub := priv.PublicKey()
-	plain, err := artifact.EncodeBounded(&candidateTreeLeaf{Index: 1, Person: member.ID, Public: pub.Bytes(), Wraps: []candidateSeedWrap{{Device: device, Wrap: wrap}}, MadeBy: authority}, b.Payload.MaxBytes)
+	plain, err := artifact.EncodeBounded(&candidateTreeLeaf{Index: *member.Leaf, Person: member.ID, Public: pub.Bytes(), Wraps: []candidateSeedWrap{{Device: device, Wrap: wrap}}, MadeBy: authority}, b.Payload.MaxBytes)
 	if err != nil {
 		return nil, nextwire.ObjectID{}, nil, err
 	}

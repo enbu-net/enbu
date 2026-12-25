@@ -816,3 +816,48 @@ do not grant such intent by themselves. Crash-safe persistence of
 approved intent without raw personal name/secret, general membership
 authoring, rekey scheduling, deeper-tree receipt efficiency and
 production transport/UI activation remain separate.
+
+### Generic actual membership author and independent recipient (candidate)
+
+The same live verified authority receipt can now directly author
+an explicit reader admission, writer promotion or reader removal at
+any supported sequence in its bounded direct one-level layout. No
+fixed genesis→join→promotion sequence is needed. It reopens the
+actual signed current context, verifies the explicit current
+approval or signed join request, chooses an unused leaf slot,
+creates fresh random person/approval/leaf/key material on admission,
+rotates generation and root secret on reader changes, and retains
+unchanged exact public leaf/card bytes. Writer-only changes retain
+generation/tree/seats. The signed Cut binds exact predecessor and
+skips, canonical replay, retained current material and chronological
+history/audience, with aggregate bounded material work. Merge-base
+Previous material and deeper trees stay explicitly unsupported.
+
+The generalized author emits only exact local candidate bytes;
+the distinct membership outbox independently verifies every
+pending rooted object before publication. An actual five-operation
+local sequence admitted A (gen2), admitted B (gen3), promoted B
+(gen3), admitted C (gen4, four leaves including Authority), and
+removed A (gen5). Each went through the same exact local
+issuance/readback/pin service. A separate selected-recipient proof
+verified the actual member private identity and full 4,194,321B
+material, current writer role, old retained access and signed
+current seat refusal after removal. Its initial context is public:
+the Authority private key/identity is not passed to recipient
+proof, nor any participant private key to authority authoring.
+
+Measured full local service request counts (HEAD/POST/manifest PUT/
+manifest GET/blob GET) for those five admitted operations:
+19/12/3/17/89, 21/11/3/15/88, 21/5/3/13/96,
+23/11/3/15/105 and 21/9/3/13/114. These include exact pending
+inventory verification, prior/current state/membership/ownership
+checks, actual publication and fresh readback. There are additional
+separate recipient read observations. This is not the older
+32-request lifecycle test or a 1,000-device/real GHCR benchmark.
+
+The actual receipt reports current blob rekey pending after
+removal (old material remains as specified). It refuses subsequent
+membership mutation from a pending-removal receipt until the
+generalized selective rekey progress path is available; it does
+not silently clear the pending state or forbid independent current
+recipient reads. Previously acquired data remains accessible.

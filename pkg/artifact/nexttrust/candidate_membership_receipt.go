@@ -28,10 +28,11 @@ type CandidateMembershipChange struct {
 	Commits          []CandidateFixtureLocator
 }
 type candidateMembershipPin struct {
-	anchors    []nextwire.RecordRef
-	generation uint64
-	leaves     map[nextwire.DeviceID]nextwire.ObjectID
-	history    []candidateMembershipHistoryPage
+	anchors      []nextwire.RecordRef
+	generation   uint64
+	leaves       map[nextwire.DeviceID]nextwire.ObjectID
+	rekeyPending bool
+	history      []candidateMembershipHistoryPage
 }
 type candidateMembershipHistoryPage struct {
 	id         nextwire.ObjectID
@@ -65,6 +66,15 @@ func (r *CandidatePinReceipt) MembershipValue() (CandidatePinValue, error) {
 	return r.value, nil
 }
 
+// MembershipRekeyPending is an observation from actual verified current
+// state. It is not durable rekey completion or a deletion permission.
+func (r *CandidatePinReceipt) MembershipRekeyPending() (bool, error) {
+	if !r.valid() || r.membership == nil {
+		return false, artifact.ErrInvalid
+	}
+	return r.membership.rekeyPending, nil
+}
+
 // VerifyCandidateMembershipPin requires a real live prior pin receipt.
 // It checks the authority's signed authorization, exact new state and
 // all current material owned by this bounded fixture. It never needs
@@ -93,11 +103,13 @@ func VerifyCandidateMembershipPin(ctx context.Context, source *CandidateFixtureO
 }
 
 type candidateMembershipContext struct {
-	scope    *candidateAuthenticatedScope
-	snapshot *candidateAuthenticatedSnapshot
-	anchors  []nextwire.RecordRef
-	history  []candidateMembershipHistoryPage
-	layout   *candidateMembershipLayoutResult
+	scope        *candidateAuthenticatedScope
+	snapshot     *candidateAuthenticatedSnapshot
+	snapshotRoot CandidateFixtureLocator
+	anchors      []nextwire.RecordRef
+	history      []candidateMembershipHistoryPage
+	layout       *candidateMembershipLayoutResult
+	rekeyPending bool
 }
 
 func candidateMakeMembershipReceipt(prior *CandidatePinReceipt, old, next *candidateMembershipContext, cut *CandidateFixtureCut) (*CandidatePinReceipt, error) {
@@ -108,7 +120,7 @@ func candidateMakeMembershipReceipt(prior *CandidatePinReceipt, old, next *candi
 	v := prior.value
 	v.Anchor = a.ref
 	v.Sequence = a.body.Seq
-	state := &candidateMembershipPin{anchors: append(slices.Clone(old.anchors), a.ref), generation: a.body.Keys.Generation, history: slices.Clone(next.history), leaves: maps.Clone(next.layout.leaves)}
+	state := &candidateMembershipPin{anchors: append(slices.Clone(old.anchors), a.ref), generation: a.body.Keys.Generation, history: slices.Clone(next.history), leaves: maps.Clone(next.layout.leaves), rekeyPending: next.rekeyPending}
 	r := &CandidatePinReceipt{proof: candidatePinSuccessor, value: v, prior: prior.value, cut: *cut, membership: state}
 	if !r.valid() {
 		return nil, artifact.ErrInvalid
