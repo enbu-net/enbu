@@ -34,7 +34,7 @@ type candidatePinProof uint8
 
 const (
 	candidatePinGenesis candidatePinProof = iota + 1
-	candidatePinFirstCut
+	candidatePinSuccessor
 )
 
 // CandidatePinReceipt is opaque: only actual checked candidate OCI
@@ -57,7 +57,7 @@ var (
 )
 
 func (v *CandidatePinValue) valid() bool {
-	return v != nil && v.Root != (nextwire.RecordRef{}) && v.Grant != (nextwire.RecordRef{}) && v.Anchor != (nextwire.RecordRef{}) && v.Workspace == nextwire.WorkspaceID(v.Root.Statement[:16]) && v.Term == 1 && v.Sequence <= 1
+	return v != nil && v.Root != (nextwire.RecordRef{}) && v.Grant != (nextwire.RecordRef{}) && v.Anchor != (nextwire.RecordRef{}) && v.Workspace == nextwire.WorkspaceID(v.Root.Statement[:16]) && v.Term == 1 && v.Sequence <= 2
 }
 func (s *CandidatePinState) valid() bool {
 	return s != nil && s.Kind == candidatePinKind && s.Version == 1 && s.LocalGeneration >= 1 && s.Value.valid()
@@ -69,8 +69,8 @@ func (r *CandidatePinReceipt) valid() bool {
 	switch r.proof {
 	case candidatePinGenesis:
 		return r.value.Sequence == 0 && r.prior == (CandidatePinValue{})
-	case candidatePinFirstCut:
-		return r.value.Sequence == 1 && r.prior.valid() && r.prior.Sequence == 0 && sameCandidatePinIdentity(&r.prior, &r.value)
+	case candidatePinSuccessor:
+		return r.value.Sequence > 0 && r.prior.valid() && r.prior.Sequence+1 == r.value.Sequence && sameCandidatePinIdentity(&r.prior, &r.value)
 	default:
 		return false
 	}
@@ -120,10 +120,34 @@ func VerifyCandidateFirstCutPin(ctx context.Context, source *CandidateFixtureOCI
 	if err != nil {
 		return nil, err
 	}
+	return verifiedCandidateSuccessorPin(old, obs.Anchor, cut)
+}
+
+// VerifyCandidateSecondCutPin independently verifies both actual retained
+// Cut contexts and their full material/history before extending the same
+// opaque successor receipt chain. No raw state can mint this receipt.
+func VerifyCandidateSecondCutPin(ctx context.Context, source *CandidateFixtureOCIReader, in *CandidateSecondCutInput, cut *CandidateFixtureCut, b CandidateFixtureBudget) (*CandidatePinReceipt, error) {
+	if source == nil || in == nil || cut == nil {
+		return nil, artifact.ErrInvalid
+	}
+	old, err := VerifyCandidateFirstCutPin(ctx, source, &in.Context.First, &in.Context.Previous, b)
+	if err != nil {
+		return nil, err
+	}
+	obs, err := CheckCandidateSecondCut(ctx, source, in, cut, b)
+	if err != nil {
+		return nil, err
+	}
+	return verifiedCandidateSuccessorPin(old, obs.Anchor, cut)
+}
+func verifiedCandidateSuccessorPin(old *CandidatePinReceipt, anchor nextwire.RecordRef, cut *CandidateFixtureCut) (*CandidatePinReceipt, error) {
+	if !old.valid() || cut == nil || anchor != cut.Anchor.Owner {
+		return nil, artifact.ErrInvalid
+	}
 	value := old.value
-	value.Anchor = obs.Anchor
-	value.Sequence = 1
-	r := &CandidatePinReceipt{proof: candidatePinFirstCut, value: value, prior: old.value, cut: *cut}
+	value.Anchor = anchor
+	value.Sequence++
+	r := &CandidatePinReceipt{proof: candidatePinSuccessor, value: value, prior: old.value, cut: *cut}
 	if !r.valid() {
 		return nil, artifact.ErrInvalid
 	}
@@ -185,7 +209,7 @@ func ApplyCandidatePin(current *CandidatePinState, receipt *CandidatePinReceipt,
 		copyState := *current
 		return &copyState, false, nil
 	}
-	if receipt.proof != candidatePinFirstCut || receipt.prior != current.Value || receipt.value.Sequence != current.Value.Sequence+1 {
+	if receipt.proof != candidatePinSuccessor || receipt.prior != current.Value || receipt.value.Sequence != current.Value.Sequence+1 {
 		return nil, false, ErrCandidatePinLink
 	}
 	if current.LocalGeneration == math.MaxUint64 {

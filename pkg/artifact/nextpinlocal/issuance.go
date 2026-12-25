@@ -176,7 +176,7 @@ func (s *Store) completedIssuance(r *nexttrust.CandidatePinReceipt, expected uin
 	if current.LocalGeneration != expected {
 		return nil, nexttrust.ErrCandidatePinGeneration
 	}
-	if current.Value != v || v.Sequence != 1 {
+	if current.Value != v || v.Sequence == 0 {
 		return nil, ErrNoCandidateIssuance
 	}
 	return current, nil

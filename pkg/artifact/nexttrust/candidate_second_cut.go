@@ -25,10 +25,7 @@ type CandidateUpdateInput struct {
 	Expected nextwire.VersionID
 	Value    CandidateCreationInput
 }
-type CandidateSecondCutPlan struct {
-	Cut     CandidateFixtureCut
-	Bundles []CandidateFixtureBundle
-}
+type CandidateSecondCutPlan = CandidateCutPlan
 type CandidateSecondCutObservation struct {
 	Anchor       nextwire.RecordRef
 	Old, Updated CandidateFixtureMaterialObservation

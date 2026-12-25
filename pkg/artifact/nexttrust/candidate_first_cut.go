@@ -21,10 +21,12 @@ type CandidateFirstCutBudget struct {
 	Fixture                                   CandidateFixtureBudget
 	MaxMaterialBytes, MaxChunks, MaxPlanBytes int
 }
-type CandidateFirstCutPlan struct {
+type CandidateCutPlan struct {
 	Cut     CandidateFixtureCut
 	Bundles []CandidateFixtureBundle
 }
+type CandidateFirstCutPlan = CandidateCutPlan
+
 type CandidateFirstCutObservation struct {
 	Anchor                       nextwire.RecordRef
 	Version                      nextwire.VersionID

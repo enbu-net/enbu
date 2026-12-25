@@ -29,7 +29,7 @@ func TestCandidatePinSameStatementAlternateEnvelopeAndOverflow(t *testing.T) {
 	next := old
 	next.Sequence = 1
 	next.Anchor = nextwire.RecordRef{Statement: nextwire.StatementID{7}, Object: nextwire.ObjectID{8}}
-	receipt := &CandidatePinReceipt{proof: candidatePinFirstCut, value: next, prior: old}
+	receipt := &CandidatePinReceipt{proof: candidatePinSuccessor, value: next, prior: old}
 	current.LocalGeneration = math.MaxUint64
 	if out, changed, err := ApplyCandidatePin(current, receipt, math.MaxUint64); out != nil || changed || !errors.Is(err, ErrCandidatePinGeneration) {
 		t.Fatal(out, changed, err)

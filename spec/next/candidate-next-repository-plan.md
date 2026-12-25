@@ -418,3 +418,40 @@ history, stale expected version, old Commit offered as the new update,
 and insufficient material verification budget fail closed. This is not
 generalized durable outbox/pin support for seq2, integration into the
 existing application, or GHCR/provider runtime evidence.
+
+### Durable second-Cut continuation
+
+The same isolated local pin/outbox wire, opaque successor proof and pure
+expected-generation CAS now cover the verified seq1→seq2 transition.
+The candidate state accepts sequences 0, 1 and 2 only; it is not an
+arbitrary newest-head receipt. A successor must name the exact current
+predecessor, same workspace/scope/device/Root/Grant/term, and increment
+the sequence by one. A verified seq2 receipt cannot skip genesis's
+first successor. A previously accepted exact position remains
+idempotent; rollback, fork/alternate envelope and stale generation
+remain distinct. No per-sequence pin persistence algorithm was added.
+
+The pending wire is the same bounded object-inventory format: exact
+prior/next positions, three signed/encrypted root bundles and local
+corruption checksum. Second issuance additionally checks the exact
+first-Cut receipt (including root locators), old full material and
+chronological history, then actual new update, delta Coverage and new
+material. Unreferenced pending objects cannot enter the publisher.
+Service BeginSecond/ResumeSecond select the actual verified second
+step, then reuse the same staged pending, ordered local publication,
+fresh receipt and atomic pin completion path. Only ten exact prior
+bindings are supplied (six bootstrap/creation, three first-Cut,
+one second update Commit); no global discovery or live registry.
+
+A real loopback test initializes genesis, completes first issuance to
+generation 2, publishes the direct update, stages second issuance,
+interrupts after server acceptance of the second Coverage manifest,
+and reopens a fresh service. Same-position sibling plan and stale
+generation are refused without writes. Exact resume advances to
+generation 3 with seq2, both independently owned binary versions
+and history verified; completed retry performs zero writes.
+An independently obtained seq2 receipt cannot advance a fresh
+genesis-only pin, and seq1 cannot roll back seq2. Authoring, publication
+of the update Commit itself, term change, generalized arbitrary
+sequence, old-root retirement and existing CLI/GUI activation are
+still outside this narrow candidate shell.

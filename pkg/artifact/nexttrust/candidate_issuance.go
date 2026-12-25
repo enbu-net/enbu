@@ -53,6 +53,13 @@ func (p *VerifiedCandidateIssuance) Wire() ([]byte, error) {
 	}
 	return p.issuance.Wire(), nil
 }
+func (p *VerifiedCandidateIssuance) Positions() (CandidatePinValue, CandidatePinValue, error) {
+	if p == nil || p.issuance == nil {
+		return CandidatePinValue{}, CandidatePinValue{}, artifact.ErrInvalid
+	}
+	a, b := p.issuance.Positions()
+	return a, b, nil
+}
 func (p *CandidateIssuance) Wire() []byte {
 	if p == nil {
 		return nil
@@ -65,7 +72,7 @@ func (p *CandidateIssuance) Positions() (CandidatePinValue, CandidatePinValue) {
 	}
 	return p.body.Prior, p.body.Next
 }
-func (p *VerifiedCandidateIssuance) Plan() (*CandidateFirstCutPlan, error) {
+func (p *VerifiedCandidateIssuance) Plan() (*CandidateCutPlan, error) {
 	if p == nil || p.issuance == nil {
 		return nil, artifact.ErrInvalid
 	}
@@ -78,7 +85,7 @@ func (p *VerifiedCandidateIssuance) Plan() (*CandidateFirstCutPlan, error) {
 			bundles[i].Objects[j] = bytes.Clone(raw)
 		}
 	}
-	return &CandidateFirstCutPlan{Cut: x.cut, Bundles: bundles}, nil
+	return &CandidateCutPlan{Cut: x.cut, Bundles: bundles}, nil
 }
 
 func checkIssuanceLimit(limit int) error {
@@ -92,14 +99,37 @@ func checkIssuanceLimit(limit int) error {
 // The independently verified genesis receipt is required; a raw pin value,
 // unchecked signing claim, or caller-supplied object map alone is insufficient.
 func PrepareCandidateIssuance(ctx context.Context, base *CandidateFixtureReader, input *CandidateFirstCutInput, plan *CandidateFirstCutPlan, prior *CandidatePinReceipt, budget CandidateFixtureBudget, limit int) (*VerifiedCandidateIssuance, error) {
+	if !prior.valid() || prior.value.Sequence != 0 {
+		return nil, artifact.ErrInvalid
+	}
+	pending, err := encodeCandidateIssuance(plan, prior, limit)
+	if err != nil {
+		return nil, err
+	}
+	return VerifyRecoveredCandidateIssuance(ctx, base, input, pending, prior, budget)
+}
+
+// PrepareCandidateSecondIssuance uses the same exact local wire and
+// inventory audit at the actual verified seq1 predecessor.
+func PrepareCandidateSecondIssuance(ctx context.Context, base *CandidateFixtureReader, input *CandidateSecondCutInput, plan *CandidateCutPlan, prior *CandidatePinReceipt, budget CandidateFixtureBudget, limit int) (*VerifiedCandidateIssuance, error) {
+	if !prior.valid() || prior.value.Sequence != 1 {
+		return nil, artifact.ErrInvalid
+	}
+	pending, err := encodeCandidateIssuance(plan, prior, limit)
+	if err != nil {
+		return nil, err
+	}
+	return VerifyRecoveredCandidateSecondIssuance(ctx, base, input, pending, prior, budget)
+}
+func encodeCandidateIssuance(plan *CandidateCutPlan, prior *CandidatePinReceipt, limit int) (*CandidateIssuance, error) {
 	if err := checkIssuanceLimit(limit); err != nil {
 		return nil, err
 	}
-	if plan == nil || !prior.valid() || prior.proof != candidatePinGenesis {
+	if plan == nil || !prior.valid() {
 		return nil, artifact.ErrInvalid
 	}
 	next := prior.value
-	next.Sequence = 1
+	next.Sequence++
 	next.Anchor = plan.Cut.Anchor.Owner
 	body := candidateIssuanceBody{Kind: candidateIssuanceKind, Version: 1, Prior: prior.value, Next: next, Roots: make([]candidateIssuanceRoot, len(plan.Bundles))}
 	if len(plan.Bundles) != 3 {
@@ -133,7 +163,7 @@ func PrepareCandidateIssuance(ctx context.Context, base *CandidateFixtureReader,
 	if pending.cut != plan.Cut {
 		return nil, ErrReference
 	}
-	return VerifyRecoveredCandidateIssuance(ctx, base, input, pending, prior, budget)
+	return pending, nil
 }
 
 // DecodeCandidateIssuance validates local corruption/format and reconstructs
@@ -155,7 +185,7 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 		return nil, err
 	}
 	if body.Kind != candidateIssuanceKind || body.Version != 1 || !body.Prior.valid() || !body.Next.valid() ||
-		body.Prior.Sequence != 0 || body.Next.Sequence != 1 || !sameCandidatePinIdentity(&body.Prior, &body.Next) ||
+		body.Prior.Sequence+1 != body.Next.Sequence || !sameCandidatePinIdentity(&body.Prior, &body.Next) ||
 		body.Prior.Anchor == body.Next.Anchor || len(body.Roots) != 3 {
 		return nil, artifact.ErrInvalid
 	}
@@ -174,85 +204,4 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 		return nil, err
 	}
 	return &CandidateIssuance{body: body, wire: bytes.Clone(wire), cut: CandidateFixtureCut{Anchor: locs[0], Snapshot: locs[1], Coverage: locs[2]}, reader: reader}, nil
-}
-
-type issuanceAuditReader struct {
-	base    candidateObjectReader
-	pending *CandidateFixtureReader
-	seen    map[CandidateFixtureLocator]map[nextwire.ObjectID]bool
-}
-
-func (r *issuanceAuditReader) candidateOperation() (candidateObjectReader, error) { return r, nil }
-func (r *issuanceAuditReader) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, budget int) ([]byte, error) {
-	if _, ok := r.pending.roots[*loc]; !ok {
-		return r.base.Get(ctx, loc, id, budget)
-	}
-	raw, err := r.pending.Get(ctx, loc, id, budget)
-	if err == nil {
-		if r.seen[*loc] == nil {
-			r.seen[*loc] = make(map[nextwire.ObjectID]bool)
-		}
-		r.seen[*loc][id] = true
-	}
-	return raw, err
-}
-
-// VerifyRecoveredCandidateIssuance refuses unused objects, even if signed
-// references otherwise verify. This prevents extra unchecked disk bytes
-// being exposed as publication material. No network write is performed.
-func VerifyRecoveredCandidateIssuance(ctx context.Context, base *CandidateFixtureReader, input *CandidateFirstCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
-	if base == nil {
-		return nil, artifact.ErrInvalid
-	}
-	return verifyRecoveredCandidateIssuance(ctx, base, input, pending, prior, budget)
-}
-
-// VerifyRecoveredCandidateIssuanceOCI reads the exact prior objects from
-// actual OCI fixture storage before any new publication. A caller cannot
-// replace that boundary with a trusted routing or plaintext assertion.
-func VerifyRecoveredCandidateIssuanceOCI(ctx context.Context, base *CandidateFixtureOCIReader, input *CandidateFirstCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
-	if base == nil {
-		return nil, artifact.ErrInvalid
-	}
-	return verifyRecoveredCandidateIssuance(ctx, base, input, pending, prior, budget)
-}
-func verifyRecoveredCandidateIssuance(ctx context.Context, base candidateFixtureSource, input *CandidateFirstCutInput, pending *CandidateIssuance, prior *CandidatePinReceipt, budget CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
-	if base == nil || input == nil || pending == nil || pending.reader == nil || !prior.valid() || prior.proof != candidatePinGenesis ||
-		pending.body.Prior != prior.value {
-		return nil, artifact.ErrInvalid
-	}
-	obs, err := CheckCandidateGenesis(ctx, base, &input.Initial, &input.InitialCoverage, budget)
-	if err != nil {
-		return nil, err
-	}
-	p := CandidatePinValue{Workspace: obs.Workspace, Scope: obs.Scope, Device: obs.Device, Root: obs.Genesis, Grant: input.Initial.Grant.Owner, Anchor: obs.Anchor, Term: 1, Sequence: 0}
-	if p != prior.value {
-		return nil, ErrCandidatePinIdentity
-	}
-	source, err := base.candidateOperation()
-	if err != nil {
-		return nil, err
-	}
-	r := &issuanceAuditReader{base: source, pending: pending.reader, seen: make(map[CandidateFixtureLocator]map[nextwire.ObjectID]bool)}
-	got, err := CheckCandidateFirstCut(ctx, r, input, &pending.cut, budget)
-	if err != nil {
-		return nil, err
-	}
-	if got.Anchor != pending.body.Next.Anchor {
-		return nil, ErrReference
-	}
-	for loc, root := range pending.reader.roots {
-		if len(root.objects) != len(r.seen[loc]) {
-			return nil, ErrCandidateIssuanceInventory
-		}
-	}
-	return &VerifiedCandidateIssuance{issuance: pending}, nil
-}
-
-// MatchesCandidateIssuance is only usable with independently accepted exact
-// OCI readback. The signed Anchor and its full root locators must agree;
-// matching statement ID alone cannot clean an outbox.
-func MatchesCandidateIssuance(p *CandidateIssuance, r *CandidatePinReceipt) bool {
-	return p != nil && r.valid() && r.proof == candidatePinFirstCut && r.prior == p.body.Prior &&
-		r.value == p.body.Next && r.cut == p.cut
 }
