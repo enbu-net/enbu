@@ -959,3 +959,52 @@ The test explicitly supplies current seats and old exact immutable
 objects for independent actual recipient path opens; it does not
 infer provider retention or claim optimized root ownership.
 No user key or live GHCR operation is involved.
+
+### Bounded actual encrypted roster / signed seat page editor (candidate)
+
+A page-layer mutation now finds the affected Person ID or full
+Device ID through the signed index and reads that actual prior
+page. The first writer policy targets 64 entries; a single insertion
+into a full target page splits at 32/33 for roster, and nearest valid
+prefix boundary for seats (full-ID prefix collisions may remain
+inside a page, not across one). Valid larger legacy pages remain
+valid reader input; this first writer refuses mutation of >64-entry
+pages rather than declaring the whole format invalid. An empty
+changed page can be removed if other pages remain; writer-only
+changes preserve seats.
+
+For roster mutations, new changed/split pages receive fresh random
+page encryption keys. Independent verification authenticates every
+old and new index page-key wrap; unchanged page ciphertext IDs,
+fences and exact page keys are retained; new changed page keys
+must differ from all old authenticated page keys and from other
+new changed pages. Changed plaintext page(s) must exactly match the
+expected one-person operation. Reader changes rotate data key and
+rewrap unchanged page keys without downloading/re-encrypting
+unchanged pages; writer-only changes retain generation. The editor
+requires a previously independently verified complete membership
+inventory for absence of newly added device/leaf; selected page
+absence alone is insufficient. Seat pages preserve exact full-ID
+order/upper prefix fences and retained IDs. A split with no
+representable distinct prefix boundary is refused locally.
+
+The same actual dense synthetic 1,000-person signed fixture used
+for the indexed reader and tree editor now also verifies:
+- add into full pages (including a synthetic full-ID shared-prefix
+  seat boundary), author3 / independent verifier9 selected object
+  reads, introduced6 objects (two roster pages+index, two seat
+  pages+index), retains15 roster and15 seat pages, 33 authenticated
+  old/new roster key envelopes;
+- remove author3 / verify7 selected reads, introduced4, retains15
+  roster and15 seat pages,32 authenticated key envelopes;
+- writer-only changes author1 / verify3, introduced2, retained15
+  roster pages,32 authenticated key envelopes, unchanged seats.
+An actual synthetic signed changed roster page encrypted with a
+different old live page's key is rejected, and a pure same-prefix
+group that cannot split is refused. The layer test uses actual
+encrypted page/key wraps and signed old/new page indexes; new key
+distribution/tree binding and actual signed Join/full authorization
+are separate. Initial authenticated inventory reads, tree work,
+transport/ownership, actual publication/retention and total
+membership admission are excluded. No live GHCR or product
+activation.

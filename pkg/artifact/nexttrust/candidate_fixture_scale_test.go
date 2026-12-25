@@ -119,4 +119,5 @@ func TestCandidateIndexedActual1000DeviceFixture(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	checkDenseTreeEditor(t, f, members, budget)
+	checkDensePageEditor(t, f, members, budget)
 }
