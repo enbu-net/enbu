@@ -67,11 +67,15 @@ func fixtureSealedPack(t *testing.T, r *nexttrust.RootProof, scope nextwire.Scop
 }
 func fixtureDevice(t *testing.T) (testDevice, *age.KeyPair) {
 	t.Helper()
+	return fixtureDeviceSeed(t, 1)
+}
+func fixtureDeviceSeed(t *testing.T, marker byte) (testDevice, *age.KeyPair) {
+	t.Helper()
 	pair, err := age.GenerateKeyPair()
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := signing.NewSoftwareSigner(bytes.Repeat([]byte{1}, signing.SoftwareSeedSize))
+	signer, err := signing.NewSoftwareSigner(bytes.Repeat([]byte{marker}, signing.SoftwareSeedSize))
 	if err != nil {
 		t.Fatal(err)
 	}

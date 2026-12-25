@@ -1,0 +1,245 @@
+package nexttrust_test
+
+import (
+	"bytes"
+	"crypto/hpke"
+	"encoding/binary"
+	"errors"
+	"sort"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
+)
+
+type fixtureMember struct {
+	device testDevice
+	pair   *age.KeyPair
+	person nextwire.PersonID
+	slot   uint64
+	rights []nextwire.RosterRight
+}
+type multiFixtureOptions struct{ readOnlyAuthor, wrongAuthority, wrongReaderPerson bool }
+
+func multiMembers(t *testing.T, opt multiFixtureOptions) []fixtureMember {
+	t.Helper()
+	members := make([]fixtureMember, 3)
+	for i := range members {
+		d, pair := fixtureDeviceSeed(t, byte(i+1))
+		rights := []nextwire.RosterRight{nextwire.ReadRight, nextwire.WriteRight}
+		if i == 1 || i == 2 && opt.readOnlyAuthor {
+			rights = []nextwire.RosterRight{nextwire.ReadRight}
+		}
+		members[i] = fixtureMember{device: d, pair: pair, person: nextwire.PersonID{byte(i + 1)}, slot: uint64(i), rights: rights}
+	}
+	return members
+}
+
+func multiTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, members []fixtureMember, secret []byte, opt multiFixtureOptions) ([][]byte, nextwire.ObjectID, nextwire.ObjectID) {
+	t.Helper()
+	authority := members[0].device.id
+	objects := make([][]byte, 0, len(members)+2)
+	seals := make([]any, 0, len(members))
+	for i := range members {
+		m := &members[i]
+		seed := bytes.Repeat([]byte{byte(20 + i)}, 32)
+		priv, err := hpke.MLKEM768X25519().DeriveKeyPair(seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wrap, err := age.EncryptForPublicKeys(seed, []string{m.device.card.Recipient})
+		if err != nil {
+			t.Fatal(err)
+		}
+		person := m.person
+		if i == 1 && opt.wrongReaderPerson {
+			person = members[2].person
+		}
+		leafPlain := fixtureEncode(t, []any{m.slot, person, priv.PublicKey().Bytes(), []any{[]any{m.device.id, wrap}}, authority})
+		leaf, leafID := fixturePack(t, r, scope, nextwire.TreeLeaf, leafPlain)
+		objects = append(objects, leaf)
+		ws := r.Workspace()
+		info := append([]byte("enbu.tree.v1"), ws[:]...)
+		info = append(info, scope[:]...)
+		for _, n := range []uint64{1, 1, 0, m.slot} {
+			info = binary.BigEndian.AppendUint64(info, n)
+		}
+		enc, sender, err := hpke.NewSender(priv.PublicKey(), hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ct, err := sender.Seal(nil, secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seals = append(seals, []any{m.slot, leafID, enc, ct})
+	}
+	root, rootID := fixturePack(t, r, scope, nextwire.TreeRoot, fixtureEncode(t, []any{uint64(1), uint64(1), seals, authority}))
+	path, pathID := fixturePack(t, r, scope, nextwire.PathIndex, fixtureEncode(t, []any{[]any{}, []any{}}))
+	return append(objects, root, path), rootID, pathID
+}
+
+func multiSeats(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, members []fixtureMember) ([][]byte, nextwire.ObjectID) {
+	t.Helper()
+	objects := make([][]byte, 0, len(members)+1)
+	refs := make([]nextwire.SeatRef, 0, len(members))
+	for i := range members {
+		m := &members[i]
+		plain, err := nextwire.EncodeSeatPage([]nextwire.Seat{{Device: m.device.id, Leaf: &m.slot}}, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, id := fixturePack(t, r, scope, nextwire.SeatPage, plain)
+		objects = append(objects, page)
+		refs = append(refs, nextwire.SeatRef{First: nextwire.DeviceSeatFence(m.device.id), Page: id})
+	}
+	sort.Slice(refs, func(i, j int) bool { return bytes.Compare(refs[i].First[:], refs[j].First[:]) < 0 })
+	plain, err := nextwire.EncodeSeatIndex(refs, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, id := fixturePack(t, r, scope, nextwire.SeatIndex, plain)
+	return append(objects, index), id
+}
+
+func multiRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, members []fixtureMember, key []byte) ([][]byte, nextwire.ObjectID, nextwire.MembershipDigest) {
+	t.Helper()
+	refs := make([]nextwire.RosterRef, 0, len(members))
+	objects, pages := make([][]byte, 0, len(members)+1), make([][]byte, 0, len(members))
+	ws := r.Workspace()
+	wrapContext := append([]byte{}, ws[:]...)
+	wrapContext = append(wrapContext, scope[:]...)
+	wrapContext = binary.BigEndian.AppendUint64(wrapContext, 1)
+	wrapKey := fixtureKey(t, key, append([]byte("enbu.roster.wrap.xchacha.v1"), wrapContext...))
+	for i := range members {
+		m := &members[i]
+		person := nextwire.RosterPerson{ID: m.person, Name: "fixture", Rights: m.rights, Leaf: &m.slot, Devices: []nextwire.RosterDevice{{Device: m.device.id, Approval: nextwire.ApprovalID{1}, State: nextwire.ActiveDevice}}}
+		plain, err := nextwire.EncodeRosterPage([]nextwire.RosterPerson{person}, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pageKey := bytes.Repeat([]byte{byte(30 + i)}, 32)
+		page, id := fixtureSealedPack(t, r, scope, nextwire.RosterPage, pageKey, plain, byte(40+i))
+		aad := append([]byte("enbu.roster.v1"), wrapContext...)
+		aad = append(aad, id[:]...)
+		wrap := fixtureXSeal(t, wrapKey, aad, pageKey, byte(50+i))
+		refs = append(refs, nextwire.RosterRef{First: m.person, Page: id, Key: wrap})
+		objects = append(objects, page)
+		pages = append(pages, plain)
+	}
+	digest, err := nextwire.IndexedRosterCommitment(refs, pages, limit, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := nextwire.EncodeRosterIndex(refs, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, id := fixtureSealedPack(t, r, scope, nextwire.RosterIndex, key, plain, 60)
+	return append(objects, index), id, digest
+}
+
+func buildMultiFixture(t *testing.T, opt multiFixtureOptions) candidateBuilt {
+	t.Helper()
+	members := multiMembers(t, opt)
+	authority, readerDevice, writer := members[0].device, members[1].device, members[2].device
+	rootRaw, rootRef := signed(t, nextwire.RootStatement, rootBody(t, nil, 1, rootSigner(authority, false)), authority)
+	r, err := nexttrust.CheckGenesis(rootRef, rootRaw, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := nextwire.ScopeID{1}
+	secret := bytes.Repeat([]byte{10}, 32)
+	ws := r.Workspace()
+	info := append([]byte("enbu.data-key.v1"), ws[:]...)
+	info = append(info, scope[:]...)
+	info = binary.BigEndian.AppendUint64(info, 1)
+	key := fixtureKey(t, secret, info)
+	roster, rosterID, membership := multiRoster(t, r, scope, members, key)
+	grantBody, _, err := nextwire.EncodeGrantBody(&nextwire.Grant{Workspace: ws, Scope: scope, Root: rootRef, Term: 1, Authority: authority.id, Membership: &membership}, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantRaw, grantRef := signed(t, nextwire.GrantStatement, grantBody, authority)
+	tree, treeID, pathID := multiTree(t, r, scope, members, secret, opt)
+	seats, seatsID := multiSeats(t, r, scope, members)
+	empty := []nextwire.SnapshotCandidate{}
+	snapPlain, err := nextwire.EncodeSnapshot(empty, replayPayloadBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, snapID := fixtureSealedPack(t, r, scope, nextwire.Snapshot, key, snapPlain, 70)
+	digest, err := nextwire.SuppliedSnapshotDigest(empty, scope, key, replayPayloadBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, historyID := fixtureSealedPack(t, r, scope, nextwire.HistoryIndex, key, fixtureEncode(t, []any{[]any{}}), 71)
+	coveragePlain, err := nextwire.EncodeCoverageDelta(emptyCov(), replayPayloadBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coverage, coverageID := fixtureSealedPack(t, r, scope, nextwire.Coverage, key, coveragePlain, 72)
+	a := &nextwire.Anchor{Workspace: ws, Scope: scope, Grant: grantRef, Snapshot: snapID, SnapshotDigest: digest, History: historyID, Coverage: coverageID, Keys: nextwire.KeysHead{Root: rootRef, Recovery: []nextwire.RecoverySeal{}, Roster: rosterID, Seats: seatsID, Tree: treeID, Paths: pathID, Generation: 1, Skips: []nextwire.RecordRef{}}}
+	body, _, err := nextwire.EncodeAnchorBody(a, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := authority
+	if opt.wrongAuthority {
+		signer = writer
+	}
+	anchorRaw, anchorRef := signed(t, nextwire.AnchorStatement, body, signer)
+	control := append([][]byte{anchorRaw, readerDevice.wire, writer.wire}, roster...)
+	control = append(control, tree...)
+	control = append(control, seats...)
+	c := nextwire.Creation{Anchor: anchorRef, Nonce: artifact.ID{3}}
+	aid := nextwire.CreatedArtifactID(c)
+	edit := nextwire.Edit{Artifact: aid, Create: &c, Observed: []nextwire.VersionID{}, Value: replayValue("first")}
+	first, firstRef := fixtureWrite(t, r, scope, anchorRef, writer, key, 73, edit)
+	second, _ := fixtureWrite(t, r, scope, anchorRef, writer, key, 74, nextwire.Edit{Artifact: aid, Observed: []nextwire.VersionID{{Artifact: aid, Commit: firstRef.Statement}}, Value: replayValue("second")})
+	bundles := []nexttrust.CandidateFixtureBundle{
+		{Role: nexttrust.CandidateFixtureRootRecord, Owner: rootRef, Objects: [][]byte{rootRaw}},
+		{Role: nexttrust.CandidateFixtureGrantRecord, Owner: grantRef, Objects: [][]byte{grantRaw, authority.wire}},
+		{Role: nexttrust.CandidateFixtureAnchorControl, Owner: anchorRef, Objects: control},
+		{Role: nexttrust.CandidateFixtureSnapshotRoot, Owner: anchorRef, Objects: [][]byte{snap, history}},
+		{Role: nexttrust.CandidateFixtureCoverageRoot, Owner: anchorRef, Objects: [][]byte{coverage}}, first, second,
+	}
+	store, loc, err := nexttrust.BuildCandidateFixtureReader(bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 16, MaxObjects: 64, MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return candidateBuilt{reader: store, in: nexttrust.CandidateFixtureInput{Genesis: rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Commits: loc[5:], Device: readerDevice.id, Identity: members[1].pair.Identity}}
+}
+
+func TestCandidateDistinctReaderWriterAuthorityBoundedPageLookup(t *testing.T) {
+	t.Parallel()
+	f := buildMultiFixture(t, multiFixtureOptions{})
+	out, err := nexttrust.RunCandidateFixtureReplay(t.Context(), f.reader, &f.in, candidateBudget)
+	// Three pages for initial emergency commitment; reader and writer
+	// each open only their selected page. Repeated writer uses cached role.
+	if err != nil || out == nil || len(out.Applied) != 2 || len(out.Live) != 1 || out.BootstrapRosterPages != 3 || out.RoleRosterPages != 2 {
+		t.Fatal(out, err)
+	}
+}
+func TestCandidateDistinctRolesFailClosed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		opt  multiFixtureOptions
+	}{
+		{"read-only writer", multiFixtureOptions{readOnlyAuthor: true}},
+		{"wrong authority signature", multiFixtureOptions{wrongAuthority: true}},
+		{"reader leaf points to wrong page", multiFixtureOptions{wrongReaderPerson: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := buildMultiFixture(t, c.opt)
+			out, err := nexttrust.RunCandidateFixtureReplay(t.Context(), f.reader, &f.in, candidateBudget)
+			if out != nil || !errors.Is(err, artifact.ErrAuthority) {
+				t.Fatal(out, err)
+			}
+		})
+	}
+}

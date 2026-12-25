@@ -19,15 +19,25 @@ The actual checks are ordered:
 1. Read and validate exact signed initial Root, initial emergency Grant,
    first Anchor, and referenced DeviceCard. Check eligible initial Grant,
    no recovery reviewers or transitions and matching local age identity.
-2. Read the signed Anchor's exact seat index and page, one active device,
+   The initial Grant authority card is read from its exact Grant root;
+   other introduced cards are read by SHA-384 from the exact initial
+   Anchor control root.
+2. Read the signed Anchor's exact seat index and page, one selected active device,
    and root/leaf packs, including the exact empty path index at depth one.
-   In the one-leaf case, age unwrap to the person
+   For a depth-one tree (up to four leaves), age unwrap to the person
    seed; derive the X-Wing key pair and compare the committed public
    key; open the HPKE root secret with the specified context. Derive
    the candidate scope key, without accepting any caller-supplied key.
 3. Authenticate the exact roster index, page key wrap and page via
    XChaCha, validate the signed emergency membership commitment and
-   bind the sole active device, person and leaf. Check writer rights.
+   bind each selected active device, person and leaf. Emergency bootstrap
+   authenticates every roster page exactly once, checks the full commitment
+   and caches the authenticated index. Subsequent roles locate one seat
+   page and one leaf and select one roster page by its fence; exact fences
+   and the full device/leaf/person linkage are checked. Reader identity,
+   Grant/Anchor authority card and current Commit author card are distinct.
+   The reader needs read rights, each signer needs write rights; successful
+   role lookups are cached only within the same fixture call.
 4. Fetch, authenticate and decode the exact Snapshot and its signed
    HMAC, and each actual signed Commit and encrypted Changes payload.
    The candidate only accepts direct ordinary current-Anchor writes
@@ -52,13 +62,19 @@ Tests exercise actual cryptography, reverse causal ordering, pending
 whole commits, concurrent versions, wrong identity, read-only member,
 wrong snapshot/changes keys, incorrect wrapped page AAD, membership
 mismatch, exact root-local lookup, and immutable fixture inputs/readback.
+A three-person/three-seat-page/three-roster-page fixture uses distinct
+read-only reader, writer and authority; two writer commits yield exactly
+three emergency bootstrap roster-page reads and two role roster-page reads
+(one per reader/writer, repeated writer cached). Read-only writer, wrong
+authority signature and wrong leaf/person routing fail closed. These are
+fixture operation counts, not real-registry latency or durable cache claims.
 Successor tests additionally cover a successful exact comparison, an
 unavailable commit, a signed but incomplete Coverage set, validly
 signed/encrypted but unmatched Snapshot, a new generation, and an
 incorrect encrypted Coverage key.
 Fixed nonces in synthetic tests are not an encryption strategy.
 
-Not implemented here: multi-person/path-index tree verification, recovery
+Not implemented here: arbitrary-depth/path-index tree verification, recovery
 or Root/Grant transition activation, current network/fork discovery, durable
 pin or general new Anchor validation, multi-cut coverage/history and pruning, blob/chunk
 retrieval, general writer APIs, OCI/S3 placement and lifecycle, and

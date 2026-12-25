@@ -12,7 +12,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
-// These private shapes are used only by the one-leaf candidate fixture.
+// These private shapes are used only by the depth-one candidate fixture.
 // They implement its actual canonical payload checks and HPKE/age open,
 // not general-purpose key-tree/path-index codecs or recovery rules.
 type candidateRootTree struct {
@@ -43,7 +43,7 @@ type candidateSeedWrap struct {
 	Wrap   []byte
 }
 
-func candidateSeat(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, b CandidateFixtureBudget) (uint64, error) {
+func candidateSeat(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, device nextwire.DeviceID, b CandidateFixtureBudget) (uint64, error) {
 	a := t.anchor
 	indexWire, err := reader.Get(ctx, &t.anchorRoot, a.body.Keys.Seats, b.MaxPackBytes)
 	if err != nil {
@@ -57,25 +57,15 @@ func candidateSeat(ctx context.Context, reader *CandidateFixtureReader, t *candi
 	if err != nil {
 		return 0, err
 	}
-	if len(refs) != 1 {
-		return 0, ErrHandoverUnsupported
+	i, ok := nextwire.FindSeatPage(refs, device)
+	if !ok {
+		return 0, artifact.ErrAuthority
 	}
-	pageWire, err := reader.Get(ctx, &t.anchorRoot, refs[0].Page, b.MaxPackBytes)
+	pageWire, err := reader.Get(ctx, &t.anchorRoot, refs[i].Page, b.MaxPackBytes)
 	if err != nil {
 		return 0, err
 	}
-	page, err := checkExactPack(a, refs[0].Page, nextwire.SeatPage, pageWire, b.MaxPackBytes)
-	if err != nil {
-		return 0, err
-	}
-	seats, err := nextwire.DecodeSeatPage(page.Payload, b.Payload.MaxBytes)
-	if err != nil {
-		return 0, err
-	}
-	if len(seats) != 1 {
-		return 0, ErrHandoverUnsupported
-	}
-	seat, err := CheckSeatLookup(a, t.device, indexWire, pageWire, b.MaxPackBytes, b.Payload.MaxBytes)
+	seat, err := CheckSeatLookup(a, device, indexWire, pageWire, b.MaxPackBytes, b.Payload.MaxBytes)
 	if err != nil {
 		return 0, err
 	}
@@ -121,65 +111,111 @@ func candidateHPKEInfo(workspace nextwire.WorkspaceID, scope nextwire.ScopeID, g
 	return info
 }
 
-func candidateOpenRootSecret(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) ([]byte, nextwire.PersonID, error) {
-	leafIndex, err := candidateSeat(ctx, reader, t, b)
-	if err != nil {
-		return nil, nextwire.PersonID{}, err
-	}
+func candidateReadTree(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, b CandidateFixtureBudget) (*candidateRootTree, error) {
 	a := t.anchor
-	rootPack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, a.body.Keys.Tree, nextwire.TreeRoot, b.MaxPackBytes)
+	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, a.body.Keys.Tree, nextwire.TreeRoot, b.MaxPackBytes)
 	if err != nil {
-		return nil, nextwire.PersonID{}, err
+		return nil, err
 	}
 	var root candidateRootTree
-	if err = artifact.DecodeBounded(rootPack.Payload, &root, b.Payload.MaxBytes); err != nil {
-		return nil, nextwire.PersonID{}, err
+	if err = artifact.DecodeBounded(pack.Payload, &root, b.Payload.MaxBytes); err != nil {
+		return nil, err
 	}
-	if root.Generation != a.body.Keys.Generation || root.Level != 1 || len(root.Seals) != 1 || root.MadeBy != t.grant.body.Authority || root.Seals[0].Slot != leafIndex {
-		return nil, nextwire.PersonID{}, ErrHandoverUnsupported
+	if root.Generation != a.body.Keys.Generation || root.Level != 1 || len(root.Seals) == 0 || len(root.Seals) > 4 || root.MadeBy != t.grant.body.Authority {
+		return nil, ErrHandoverUnsupported
+	}
+	var slots uint8
+	for i := range root.Seals {
+		slot := root.Seals[i].Slot
+		if slot > 3 || slots&(1<<slot) != 0 {
+			return nil, artifact.ErrInvalid
+		}
+		slots |= 1 << slot
 	}
 	if err := candidateCheckEmptyPaths(ctx, reader, t, b); err != nil {
-		return nil, nextwire.PersonID{}, err
+		return nil, err
 	}
-	seal := root.Seals[0]
-	leafPack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, seal.Child, nextwire.TreeLeaf, b.MaxPackBytes)
+	return &root, nil
+}
+
+type candidateLocatedLeaf struct {
+	leaf *candidateTreeLeaf
+	seal *candidateChildSeal
+	wrap []byte
+}
+
+func candidateFindLeaf(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, root *candidateRootTree, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
+	i, err := candidateSeat(ctx, reader, t, device, b)
 	if err != nil {
-		return nil, nextwire.PersonID{}, err
+		return nil, err
+	}
+	for j := range root.Seals {
+		seal := &root.Seals[j]
+		if seal.Slot == i {
+			return candidateReadLeaf(ctx, reader, t, seal, device, b)
+		}
+	}
+	return nil, ErrReference
+}
+func candidateReadLeaf(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, seal *candidateChildSeal, device nextwire.DeviceID, b CandidateFixtureBudget) (*candidateLocatedLeaf, error) {
+	a := t.anchor
+	pack, err := candidateFetchPack(ctx, reader, &t.anchorRoot, a, seal.Child, nextwire.TreeLeaf, b.MaxPackBytes)
+	if err != nil {
+		return nil, err
 	}
 	var leaf candidateTreeLeaf
-	if err = artifact.DecodeBounded(leafPack.Payload, &leaf, b.Payload.MaxBytes); err != nil {
-		return nil, nextwire.PersonID{}, err
+	if err = artifact.DecodeBounded(pack.Payload, &leaf, b.Payload.MaxBytes); err != nil {
+		return nil, err
 	}
-	if leaf.Index != leafIndex || leaf.MadeBy != t.grant.body.Authority || len(leaf.Wraps) != 1 || leaf.Wraps[0].Device != t.device {
-		return nil, nextwire.PersonID{}, ErrHandoverUnsupported
+	if leaf.Index != seal.Slot || leaf.MadeBy != t.grant.body.Authority || len(leaf.Wraps) == 0 || len(leaf.Public) == 0 {
+		return nil, ErrLink
 	}
-	seed, err := age.Decrypt(leaf.Wraps[0].Wrap, identity)
+	seen := make(map[nextwire.DeviceID]bool, len(leaf.Wraps))
+	var wrap []byte
+	for i := range leaf.Wraps {
+		w := &leaf.Wraps[i]
+		if seen[w.Device] || len(w.Wrap) == 0 {
+			return nil, artifact.ErrInvalid
+		}
+		seen[w.Device] = true
+		if w.Device == device {
+			wrap = w.Wrap
+		}
+	}
+	if wrap == nil {
+		return nil, artifact.ErrAuthority
+	}
+	return &candidateLocatedLeaf{leaf: &leaf, seal: seal, wrap: wrap}, nil
+}
+func candidateOpenRootSecret(t *candidateInitialTrust, root *candidateRootTree, found *candidateLocatedLeaf, identity *agefile.HybridIdentity) ([]byte, error) {
+	seed, err := age.Decrypt(found.wrap, identity)
 	if err != nil {
-		return nil, nextwire.PersonID{}, err
+		return nil, err
 	}
 	defer clear(seed)
 	if len(seed) != 32 {
-		return nil, nextwire.PersonID{}, artifact.ErrInvalid
+		return nil, artifact.ErrInvalid
 	}
 	priv, err := hpke.MLKEM768X25519().DeriveKeyPair(seed)
 	if err != nil {
-		return nil, nextwire.PersonID{}, err
+		return nil, err
 	}
-	if !bytes.Equal(priv.PublicKey().Bytes(), leaf.Public) {
-		return nil, nextwire.PersonID{}, artifact.ErrAuthority
+	if !bytes.Equal(priv.PublicKey().Bytes(), found.leaf.Public) {
+		return nil, artifact.ErrAuthority
 	}
-	info := candidateHPKEInfo(a.body.Workspace, a.body.Scope, root.Generation, root.Level, 0, seal.Slot)
-	recipient, err := hpke.NewRecipient(seal.Enc, priv, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	a := t.anchor
+	info := candidateHPKEInfo(a.body.Workspace, a.body.Scope, root.Generation, root.Level, 0, found.seal.Slot)
+	recipient, err := hpke.NewRecipient(found.seal.Enc, priv, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
 	if err != nil {
-		return nil, nextwire.PersonID{}, err
+		return nil, err
 	}
-	secret, err := recipient.Open(nil, seal.CT)
+	secret, err := recipient.Open(nil, found.seal.CT)
 	if err != nil {
-		return nil, nextwire.PersonID{}, err
+		return nil, err
 	}
 	if len(secret) != 32 {
 		clear(secret)
-		return nil, nextwire.PersonID{}, artifact.ErrInvalid
+		return nil, artifact.ErrInvalid
 	}
-	return secret, leaf.Person, nil
+	return secret, nil
 }

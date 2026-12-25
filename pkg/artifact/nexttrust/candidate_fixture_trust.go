@@ -9,8 +9,8 @@ import (
 )
 
 // CandidateFixtureInput is intentionally narrow: external exact genesis,
-// one device-signed initial emergency Grant/first Anchor and one active
-// software device. All addresses locate read-only fixture objects. No
+// one device-signed initial emergency Grant/first Anchor and a local
+// reader device with a software identity. All addresses locate read-only fixture objects. No
 // caller assertion of authorization, decrypted plaintext or raw scope key.
 type CandidateFixtureInput struct {
 	Genesis                       nextwire.RecordRef
@@ -82,13 +82,13 @@ func checkCandidateInitialTrust(ctx context.Context, reader *CandidateFixtureRea
 	if err != nil {
 		return nil, err
 	}
-	if grant.recoveryOnly || grant.body.Base != nil || grant.body.Authority != in.Device {
+	if grant.recoveryOnly || grant.body.Base != nil {
 		return nil, ErrHandoverUnsupported
 	}
 	if err := candidateEligible(root, grant); err != nil {
 		return nil, err
 	}
-	cardWire, err := reader.Get(ctx, &in.Grant, nextwire.ObjectID(in.Device), b.MaxRecordBytes)
+	cardWire, err := reader.Get(ctx, &in.Grant, nextwire.ObjectID(grant.body.Authority), b.MaxRecordBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func checkCandidateInitialTrust(ctx context.Context, reader *CandidateFixtureRea
 	if err != nil {
 		return nil, err
 	}
-	if device != in.Device || in.Identity.Recipient().String() != card.Recipient {
+	if device != grant.body.Authority {
 		return nil, artifact.ErrAuthority
 	}
 	anchorWire, err := candidateRecord(ctx, reader, &in.Anchor, CandidateFixtureAnchorControl, b.MaxRecordBytes)
@@ -110,7 +110,11 @@ func checkCandidateInitialTrust(ctx context.Context, reader *CandidateFixtureRea
 	if anchor.body.Seq != 0 || anchor.body.Keys.Root != root.ref || len(anchor.body.Keys.Recovery) != 0 {
 		return nil, ErrHandoverUnsupported
 	}
-	return &candidateInitialTrust{grant: grant, anchor: anchor, device: device, card: card, cardWire: cardWire, anchorRoot: in.Anchor}, nil
+	trust := &candidateInitialTrust{grant: grant, anchor: anchor, device: in.Device, card: card, cardWire: cardWire, anchorRoot: in.Anchor}
+	if err := candidateCheckIdentity(ctx, reader, trust, in.Identity, b); err != nil {
+		return nil, err
+	}
+	return trust, nil
 }
 
 func candidateFetchPack(ctx context.Context, reader *CandidateFixtureReader, loc *CandidateFixtureLocator, anchor *AnchorProof, id nextwire.ObjectID, kind nextwire.ContentKind, limit int) (*nextwire.Pack, error) {
@@ -131,6 +135,37 @@ func candidateEligible(root *RootProof, grant *GrantProof) error {
 		return err
 	}
 	if state.State() != EligibleGrant {
+		return artifact.ErrAuthority
+	}
+	return nil
+}
+
+func candidateCard(ctx context.Context, reader *CandidateFixtureReader, t *candidateInitialTrust, device nextwire.DeviceID, b CandidateFixtureBudget) (*nextwire.DeviceCard, error) {
+	if device == t.grant.body.Authority {
+		return t.card, nil
+	}
+	// This initial fixture introduces other cards under its first Anchor.
+	// No untrusted global card resolver or old roots are consulted.
+	wire, err := reader.Get(ctx, &t.anchorRoot, nextwire.ObjectID(device), b.MaxRecordBytes)
+	if err != nil {
+		return nil, err
+	}
+	card, id, err := nextwire.DecodeDeviceCard(wire, b.MaxRecordBytes)
+	if err != nil {
+		return nil, err
+	}
+	if id != device {
+		return nil, ErrReference
+	}
+	return card, nil
+}
+
+func candidateCheckIdentity(ctx context.Context, reader *CandidateFixtureReader, trust *candidateInitialTrust, identity *agefile.HybridIdentity, b CandidateFixtureBudget) error {
+	readerCard, err := candidateCard(ctx, reader, trust, trust.device, b)
+	if err != nil {
+		return err
+	}
+	if identity.Recipient().String() != readerCard.Recipient {
 		return artifact.ErrAuthority
 	}
 	return nil

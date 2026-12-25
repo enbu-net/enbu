@@ -3,6 +3,7 @@ package nexttrust
 import (
 	"context"
 	"crypto/sha512"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -14,12 +15,14 @@ import (
 // mutates storage, imports an old edit or activates the product. Only
 // inline materials are supported (chunk objects remain unverified).
 type CandidateFixtureReplayResult struct {
-	Live             []nextwire.VersionID
-	Applied          []nextwire.StatementID
-	Pending          []ReplayCommitObservation
-	Tombstones       []nextwire.VersionID
-	ViewDigest       nextwire.SnapshotDigest
-	CheckedSuccessor *nextwire.RecordRef
+	Live                 []nextwire.VersionID
+	Applied              []nextwire.StatementID
+	Pending              []ReplayCommitObservation
+	Tombstones           []nextwire.VersionID
+	ViewDigest           nextwire.SnapshotDigest
+	CheckedSuccessor     *nextwire.RecordRef
+	BootstrapRosterPages int // all pages of initial emergency commitment
+	RoleRosterPages      int // selected-page actual reads, one per distinct role
 }
 
 type candidateAuthenticatedSnapshot struct {
@@ -37,7 +40,7 @@ type candidateAuthenticatedCommit struct {
 // candidate-format roster and signed emergency membership; authenticate
 // current Snapshot and Commit Changes via exact fixture root locators;
 // and run the shared private pure whole-Commit worklist. It supports only
-// the stated one-device initial control context, not general product
+// depth-one initial control contexts, not general product
 // Root transition, path-index, revocation, storage or durable pin logic.
 func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureReader, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
 	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) {
@@ -74,6 +77,8 @@ func RunCandidateFixtureReplay(ctx context.Context, reader *CandidateFixtureRead
 			return nil, err
 		}
 		out := candidateReplayResult(core, digest)
+		out.BootstrapRosterPages = scope.bootstrapPages
+		out.RoleRosterPages = scope.rolePages
 		if in.Cut != nil {
 			cut, err := candidateCheckCut(ctx, reader, scope, core, in.Cut, b)
 			if err != nil {
@@ -134,12 +139,14 @@ func candidateCommit(ctx context.Context, reader *CandidateFixtureReader, s *can
 	if commit.Commit.Workspace != a.body.Workspace || commit.Commit.Scope != a.body.Scope {
 		return nil, ErrLink
 	}
-	// The only device supported by this fixture is the exact authority
-	// card authenticated through the initial trust/roster/seat/leaf path.
-	if commit.Commit.Author != s.trust.device || !s.writer(commit.Commit.Author) {
+	role, err := s.roleFor(ctx, reader, commit.Commit.Author, nil, b)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(role.person.Rights, nextwire.WriteRight) {
 		return nil, artifact.ErrAuthority
 	}
-	if err = nextwire.VerifyStatementSignature(nextwire.CommitStatement, commit.Body, commit.Signature, s.trust.card, b.MaxRecordBytes); err != nil {
+	if err = nextwire.VerifyStatementSignature(nextwire.CommitStatement, commit.Body, commit.Signature, role.card, b.MaxRecordBytes); err != nil {
 		return nil, err
 	}
 	pack, err := candidateFetchPack(ctx, reader, loc, a, commit.Commit.Changes, nextwire.Changes, b.MaxPackBytes)
