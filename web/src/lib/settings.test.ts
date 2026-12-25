@@ -115,10 +115,12 @@ describe("desktop settings persistence", () => {
     const local = { ...defaultSettings, fontSize: 17 };
     const native = { ...defaultSettings, fontSize: 20, theme: "dark" } satisfies Settings;
     const write = vi.fn<(value: Settings) => void>();
-    const save = vi.fn<(value: Settings) => Promise<void>>().mockResolvedValue(undefined);
+    const save = vi
+      .fn<(previous: Settings | null, value: Settings) => Promise<void>>()
+      .mockResolvedValue(undefined);
     const first = createSettingsState(() => local, write);
     await first.initialize({ load: async () => null, save });
-    expect(save).toHaveBeenCalledExactlyOnceWith(local);
+    expect(save).toHaveBeenCalledExactlyOnceWith(null, local);
     expect(first.get()).toEqual(local);
 
     save.mockClear();
@@ -130,7 +132,9 @@ describe("desktop settings persistence", () => {
 
   it("does not cement defaults when the legacy storage is inaccessible", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const save = vi.fn<(value: Settings) => Promise<void>>().mockResolvedValue(undefined);
+    const save = vi
+      .fn<(previous: Settings | null, value: Settings) => Promise<void>>()
+      .mockResolvedValue(undefined);
     const state = createSettingsState(
       () => defaultSettings,
       () => {},
@@ -150,7 +154,7 @@ describe("desktop settings persistence", () => {
     const first = deferredWrite();
     const second = deferredWrite();
     const save = vi
-      .fn<(value: Settings) => Promise<void>>()
+      .fn<(previous: Settings | null, value: Settings) => Promise<void>>()
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     await state.initialize({ load: async () => defaultSettings, save });
@@ -161,12 +165,20 @@ describe("desktop settings persistence", () => {
     const c = state.update({ fontSize: 16 });
     expect(b).toBe(c);
     expect(state.get()).toEqual(defaultSettings);
-    expect(save).toHaveBeenCalledExactlyOnceWith({ ...defaultSettings, fontSize: 15 });
+    await Promise.resolve();
+    expect(save).toHaveBeenCalledExactlyOnceWith(defaultSettings, {
+      ...defaultSettings,
+      fontSize: 15,
+    });
     expect(state.getStatus().saving).toBe(true);
     first.resolve();
     expect(await a).toBe(true);
+    await Promise.resolve();
     expect(state.get().fontSize).toBe(15);
-    expect(save).toHaveBeenLastCalledWith({ ...defaultSettings, fontSize: 16, sidebarWidth: 300 });
+    expect(save).toHaveBeenLastCalledWith(
+      { ...defaultSettings, fontSize: 15 },
+      { ...defaultSettings, fontSize: 16, sidebarWidth: 300 },
+    );
     second.resolve();
     expect(await b).toBe(true);
     expect(await c).toBe(true);
@@ -175,28 +187,98 @@ describe("desktop settings persistence", () => {
     expect(write).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves an existing file untouched when load fails and keeps the last saved value on write failure", async () => {
+  it("blocks all native writes and copying when the authoritative load fails", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const write = vi.fn<(value: Settings) => void>();
-    const state = createSettingsState(() => defaultSettings, write);
+    const state = createSettingsState(
+      () => ({ ...defaultSettings, clipboardClearSeconds: 0 }),
+      write,
+    );
     const save = vi
-      .fn<(value: Settings) => Promise<void>>()
-      .mockRejectedValueOnce(new Error("no space"))
-      .mockResolvedValueOnce(undefined);
+      .fn<(previous: Settings | null, next: Settings) => Promise<void>>()
+      .mockResolvedValue(undefined);
     await state.initialize({
       load: async () => {
         throw new Error("read error");
       },
       save,
     });
-    expect(save).not.toHaveBeenCalled();
     expect(state.getStatus().failed).toBe(true);
     expect(await state.update({ fontSize: 16 })).toBe(false);
+    expect(await state.update({ fontSize: 18 })).toBe(false);
     expect(state.get().fontSize).toBe(14);
+    expect(save).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
+    expect(state.clipboardAvailable()).toBe(false);
+    // A fresh successfully loaded document restores operation.
+    await state.initialize({ load: async () => defaultSettings, save });
+    expect(state.clipboardAvailable()).toBe(true);
     expect(await state.update({ fontSize: 18 })).toBe(true);
     expect(state.get().fontSize).toBe(18);
-    expect(state.getStatus().failed).toBe(false);
     log.mockRestore();
+  });
+
+  it("drops failed fields rather than committing them with unrelated queued edits", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const state = createSettingsState(
+      () => defaultSettings,
+      () => {},
+    );
+    let reject!: (reason: Error) => void;
+    const failed = new Promise<void>((_resolve, fail) => {
+      reject = fail;
+    });
+    const save = vi
+      .fn<(previous: Settings | null, next: Settings) => Promise<void>>()
+      .mockReturnValueOnce(failed)
+      .mockResolvedValueOnce(undefined);
+    await state.initialize({ load: async () => defaultSettings, save });
+    const a = state.update({ clipboardClearSeconds: 0 });
+    const b = state.update({ sidebarWidth: 300 });
+    expect(state.getRequested()).toEqual({
+      ...defaultSettings,
+      clipboardClearSeconds: 0,
+      sidebarWidth: 300,
+    });
+    reject(new Error("no space"));
+    expect(await a).toBe(false);
+    expect(await b).toBe(true);
+    expect(state.get()).toEqual({ ...defaultSettings, sidebarWidth: 300 });
+    expect(state.getRequested()).toEqual(state.get());
+    expect(state.getStatus().failed).toBe(true);
+    log.mockRestore();
+  });
+
+  it("drains all queued edits before accepting native close", async () => {
+    const state = createSettingsState(
+      () => defaultSettings,
+      () => {},
+    );
+    const first = deferredWrite();
+    const second = deferredWrite();
+    const save = vi
+      .fn<(previous: Settings | null, next: Settings) => Promise<void>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await state.initialize({ load: async () => defaultSettings, save });
+    const a = state.update({ sidebarWidth: 258 });
+    const b = state.update({ sidebarWidth: state.getRequested().sidebarWidth + 10 });
+    const closed = vi.fn();
+    const closing = state.prepareClose().then(closed);
+    expect(await state.update({ fontSize: 19 })).toBe(false);
+    expect(closed).not.toHaveBeenCalled();
+    first.resolve();
+    expect(await a).toBe(true);
+    await Promise.resolve();
+    expect(closed).not.toHaveBeenCalled();
+    expect(save).toHaveBeenLastCalledWith(
+      { ...defaultSettings, sidebarWidth: 258 },
+      { ...defaultSettings, sidebarWidth: 268 },
+    );
+    second.resolve();
+    expect(await b).toBe(true);
+    await closing;
+    expect(closed).toHaveBeenCalledExactlyOnceWith(true);
+    expect(state.get().sidebarWidth).toBe(268);
   });
 });

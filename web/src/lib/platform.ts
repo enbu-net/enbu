@@ -1,5 +1,6 @@
 import {
   Browser,
+  Events,
   Clipboard,
   objectNames,
   setTransport,
@@ -91,4 +92,9 @@ export async function exchangeDotenvDraft(
   draft?: string,
 ): Promise<unknown> {
   return vscodeBridge?.dotenvDraft(owner, key, draft);
+}
+
+/** Native close requests are vetoed until the desktop preference queue drains. */
+export function onNativeDisplayClose(onClose: () => void): void {
+  Events.On("enbu:display-close", onClose);
 }

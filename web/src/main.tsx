@@ -3,8 +3,14 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 import { host } from "./lib/host";
-import { installExternalLinkHandling } from "./lib/platform";
-import { initializeSettingsPersistence, startTextSize } from "./lib/settings";
+import { installExternalLinkHandling, onNativeDisplayClose } from "./lib/platform";
+import {
+  initializeSettingsPersistence,
+  startTextSize,
+  prepareSettingsClose,
+  cancelSettingsClose,
+  defaultSettings,
+} from "./lib/settings";
 import { backend } from "./lib/backend";
 import { startTheme } from "./lib/theme";
 import { getLocale } from "./paraglide/runtime";
@@ -24,6 +30,21 @@ declare module "@tanstack/react-router" {
   }
 }
 
+let nativeClosing = false;
+async function completeNativeClose() {
+  if (nativeClosing) return;
+  nativeClosing = true;
+  document.documentElement.inert = true;
+  try {
+    if (await backend.CompleteDisplayCloseFlush(await prepareSettingsClose())) return;
+  } catch (err) {
+    console.error("closing settings flush failed", err);
+  }
+  document.documentElement.inert = false;
+  cancelSettingsClose();
+  nativeClosing = false;
+}
+
 async function start() {
   if (host === "desktop" && window.location.pathname !== "/setup") {
     await initializeSettingsPersistence({
@@ -31,8 +52,16 @@ async function start() {
         const result = await backend.GetDisplayPreferences();
         return result.found ? result.preferences : null;
       },
-      save: backend.SaveDisplayPreferences,
+      save: (previous, next) =>
+        backend.SaveDisplayPreferences(
+          { found: previous !== null, preferences: previous ?? defaultSettings },
+          next,
+        ),
     });
+    onNativeDisplayClose(() => {
+      void completeNativeClose();
+    });
+    await backend.EnableDisplayCloseFlush();
   }
   installExternalLinkHandling();
   // Switching the language reloads the page, so the document language is set once:

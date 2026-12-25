@@ -45,6 +45,7 @@ export function SettingsJsonEditor({
       <styled.textarea
         id="settings-json"
         value={value}
+        readOnly={saving}
         spellCheck={false}
         autoComplete="off"
         display="block"

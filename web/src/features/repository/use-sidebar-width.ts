@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { updateSettings } from "../../lib/settings";
+import { getRequestedSettings, updateSettings } from "../../lib/settings";
 import { useSettings } from "../../lib/use-settings";
 import { clampSidebarWidth, maxSidebarWidth } from "./sidebar-width";
 
@@ -19,5 +19,14 @@ export function useSidebarWidth() {
   const maxVisibleWidth = maxSidebarWidth(viewportWidth);
   const resize = (width: number) =>
     void updateSettings({ sidebarWidth: clampSidebarWidth(width, viewportWidth) });
-  return { visibleWidth: Math.min(sidebarWidth, maxVisibleWidth), maxVisibleWidth, resize };
+  const resizeBy = (delta: number) =>
+    resize(
+      Math.min(getRequestedSettings().sidebarWidth, maxSidebarWidth(readViewportWidth())) + delta,
+    );
+  return {
+    visibleWidth: Math.min(sidebarWidth, maxVisibleWidth),
+    maxVisibleWidth,
+    resize,
+    resizeBy,
+  };
 }

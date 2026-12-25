@@ -15,6 +15,8 @@ import {
 } from "../../test/dom";
 import { parseSettingsDocument, settingsDocument } from "./settings-document";
 import { SettingsPage } from "./settings-page";
+import { NumberSetting } from "./settings-controls";
+import { SettingsJsonEditor } from "./settings-json-editor";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
@@ -144,5 +146,45 @@ describe("SettingsPage", () => {
     });
     expect(addAccount).toHaveBeenCalledTimes(1);
     expect(backend.StartOAuthLogin).not.toHaveBeenCalled();
+  });
+});
+
+describe("pending native preference UI", () => {
+  it("keeps later numeric input when the earlier value is acknowledged", async () => {
+    const commit = vi.fn();
+    function show(value: number) {
+      act(() =>
+        root.render(
+          <NumberSetting
+            id="test-number"
+            value={value}
+            range={{ min: 0, max: 600 }}
+            onCommit={commit}
+          />,
+        ),
+      );
+    }
+    show(30);
+    await settle();
+    const input = container.querySelector<HTMLInputElement>("#test-number");
+    typeInto(input, "6");
+    typeInto(input, "60");
+    show(6);
+    expect(input?.value).toBe("60");
+    typeInto(input, "600");
+    expect(commit.mock.calls).toEqual([[6], [60], [600]]);
+  });
+
+  it("does not expose an editable JSON draft while a save is pending", () => {
+    const save = vi.fn();
+    act(() =>
+      root.render(<SettingsJsonEditor value="{}" onChange={() => {}} onSave={save} saving />),
+    );
+    const area = container.querySelector<HTMLTextAreaElement>("textarea");
+    expect(area?.readOnly).toBe(true);
+    act(() => {
+      area?.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }));
+    });
+    expect(save).not.toHaveBeenCalled();
   });
 });

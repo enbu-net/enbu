@@ -200,13 +200,15 @@ func run(setup bool) error {
 		host.Installer = newInstaller(Version, wailsApp.Quit)
 	} else {
 		host.Updater = newUpdater(Version, wailsApp.Quit)
+		host.RequestDisplayClose = func() { wailsApp.Event.Emit("enbu:display-close") }
+		host.CloseAfterDisplaySave = func() { go wailsApp.Quit() }
 		window = appWindow()
 	}
 	desktop.Attach(ctx, core, host)
 
 	mainWindow = wailsApp.Window.NewWithOptions(window)
 	mainWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		if desktop.DotenvEditorOpen(core) {
+		if !desktop.RequestNativeClose(core) {
 			event.Cancel()
 		}
 	})
@@ -267,7 +269,7 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		Linux: application.LinuxOptions{
 			ApplicationID: desktopID,
 		},
-		ShouldQuit: func() bool { return !desktop.DotenvEditorOpen(core) },
+		ShouldQuit: func() bool { return desktop.RequestNativeClose(core) },
 		OnShutdown: func() {
 			cancel()
 			if winbridge.InWSL() {

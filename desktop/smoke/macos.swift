@@ -459,7 +459,7 @@ func checkedNativeFont(_ path: URL, _ expected: Int) throws {
 func fontSizeFromSettingsDocument(_ ax: AXUIElement, _ pid: pid_t) throws -> Int {
     let openJSON = try wait("owned Open as JSON control") {
         find(ax) { node in
-            ownerPID(node) == pid && matches(node, [kAXButtonRole, kAXCheckBoxRole, "AXToggleButton"], ["Open as JSON"])
+            ownerPID(node) == pid && (attr(node, kAXEnabledAttribute) as? Bool == true) && matches(node, [kAXButtonRole, kAXCheckBoxRole, "AXToggleButton"], ["Open as JSON"])
         }
     }
     try press(openJSON, "open Settings JSON from the native Settings view")

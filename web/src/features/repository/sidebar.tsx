@@ -32,7 +32,7 @@ export function Sidebar({
   onCloseSettings?: () => void;
 }) {
   const { repo } = useSession();
-  const { visibleWidth, maxVisibleWidth, resize } = useSidebarWidth();
+  const { visibleWidth, maxVisibleWidth, resize, resizeBy } = useSidebarWidth();
   const sidebar = useRef<HTMLElement>(null);
   const activePath = repo?.path ?? "";
   const repositories = useRepositories(activePath);
@@ -75,6 +75,7 @@ export function Sidebar({
         visibleWidth={visibleWidth}
         maxVisibleWidth={maxVisibleWidth}
         resize={resize}
+        resizeBy={resizeBy}
       />
       <AddRepositoryButton loading={action.busy} onClick={() => void add()} />
       {error && (

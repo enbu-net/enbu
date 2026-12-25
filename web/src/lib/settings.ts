@@ -1,4 +1,5 @@
 import { createStore } from "./store";
+import { AppError } from "./app-error";
 import { isOneOf, isRecord } from "./guards";
 
 /**
@@ -138,33 +139,40 @@ function saveSettings(settings: Settings) {
 /** The desktop writes a complete preference document through its native host. */
 export type SettingsPersistence = {
   load: () => Promise<unknown>;
-  save: (settings: Settings) => Promise<void>;
+  save: (previous: Settings | null, settings: Settings) => Promise<void>;
 };
 
-// The form can send many edits in a row (e.g. resizing the sidebar). Only one
-// native write is outstanding; queued changes coalesce into the latest
-// document. A setting becomes committed in the app only after the write
-// succeeds, and a failed write must not replace the previously saved value.
+// Keep committed preferences separate from pending UI requests. Coalesce
+// queued patches, never carry a failed write into an unrelated later edit.
 export function createSettingsState(
   read: () => Settings,
   write: (settings: Settings) => void,
   migrate: () => Settings = read,
 ) {
   const store = createStore<Settings>(read());
+  const requested = createStore<Settings>(store.get());
   const status = createStore({ saving: false, failed: false });
   type Pending = {
-    settings: Settings;
+    patch: Partial<Settings>;
     result: Promise<boolean>;
     complete: (saved: boolean) => void;
   };
   let persistence: SettingsPersistence | undefined;
+  let initialized = false;
+  let draining = false;
   let queued: Pending | undefined;
   let writing: Pending | undefined;
-  let draining = false;
+  let drainResult: Promise<boolean> | undefined;
+  let closing = false;
+
+  function updateRequested() {
+    requested.set({ ...store.get(), ...writing?.patch, ...queued?.patch });
+  }
 
   function apply(next: Settings) {
     write(next);
     store.set(next);
+    updateRequested();
   }
 
   async function initialize(native: SettingsPersistence): Promise<void> {
@@ -172,84 +180,103 @@ export function createSettingsState(
     status.set({ saving: true });
     try {
       const saved = await native.load();
-      // Only a missing native file may import the old WebView preference
-      // object. Never replace an existing file with stale localStorage.
-      // Unlike the normal fallback read, migration must fail if the old
-      // storage cannot be accessed. Do not cement defaults over a user's
-      // temporarily inaccessible preferences.
       const next = saved === null ? migrate() : parseSettings(saved);
-      if (saved === null) await native.save(next);
+      if (saved === null) await native.save(null, next);
       apply(next);
+      initialized = true;
       status.set({ failed: false });
     } catch (err) {
       console.error("loading desktop preferences failed", err);
+      initialized = false;
       status.set({ failed: true });
     } finally {
       status.set({ saving: false });
     }
   }
 
-  async function drain(native: SettingsPersistence) {
+  async function drain(native: SettingsPersistence): Promise<boolean> {
+    let allSaved = true;
     while (queued) {
       const job = queued;
       queued = undefined;
       writing = job;
       let saved = false;
       try {
+        if (!initialized) throw new Error("native settings not available");
+        const previous = store.get();
+        const next = parseSettings({ ...previous, ...job.patch });
         // oxlint-disable-next-line eslint/no-await-in-loop -- native writes must commit in order.
-        await native.save(job.settings);
-        apply(job.settings);
-        status.set({ failed: false });
+        await Promise.resolve().then(() => native.save(previous, next));
+        apply(next);
         saved = true;
       } catch (err) {
         console.error("saving desktop preferences failed", err);
+        if (err instanceof AppError && err.payload.code === "conflict") initialized = false;
         status.set({ failed: true });
+        allSaved = false;
       } finally {
         writing = undefined;
+        updateRequested();
         job.complete(saved);
       }
     }
+    drainResult = undefined;
     draining = false;
     status.set({ saving: false });
+    return allSaved;
   }
 
   function update(change: Partial<Settings>): Promise<boolean> {
-    const next = parseSettings({
-      ...(queued?.settings ?? writing?.settings ?? store.get()),
-      ...change,
-    });
+    const next = parseSettings({ ...requested.get(), ...change });
+    if (closing || (persistence && !initialized)) return Promise.resolve(false);
     const native = persistence;
     if (!native) {
-      // Keep localStorage behavior synchronous for the browser and editor.
       apply(next);
       return Promise.resolve(true);
     }
     if (queued) {
-      queued.settings = next;
+      queued.patch = { ...queued.patch, ...change };
+      updateRequested();
       return queued.result;
     }
     let complete!: (saved: boolean) => void;
     const result = new Promise<boolean>((resolve) => {
       complete = resolve;
     });
-    queued = { settings: next, result, complete };
+    queued = { patch: change, result, complete };
+    updateRequested();
     if (!draining) {
       draining = true;
-      status.set({ saving: true });
-      void drain(native);
+      status.set({ saving: true, failed: false });
+      drainResult = drain(native);
     }
     return result;
+  }
+
+  // Called on a normal native close request. Freeze new edits until the host
+  // has decided whether to close; no native callback waits on the WebView.
+  async function prepareClose(): Promise<boolean> {
+    closing = true;
+    return (await drainResult) ?? true;
   }
 
   return {
     get: store.get,
     subscribe: store.subscribe,
+    getRequested: requested.get,
+    subscribeRequested: requested.subscribe,
     load: () => {
       store.set(read());
+      updateRequested();
       return store.get();
     },
     initialize,
     update,
+    prepareClose,
+    cancelClose: () => {
+      closing = false;
+    },
+    clipboardAvailable: () => !persistence || initialized,
     getStatus: status.get,
     subscribeStatus: status.subscribe,
   };
@@ -261,6 +288,11 @@ const settings = createSettingsState(readSettings, saveSettings, () =>
 
 export const getSettings = settings.get;
 export const subscribeSettings = settings.subscribe;
+export const getRequestedSettings = settings.getRequested;
+export const subscribeRequestedSettings = settings.subscribeRequested;
+export const prepareSettingsClose = settings.prepareClose;
+export const cancelSettingsClose = settings.cancelClose;
+export const clipboardSettingsAvailable = settings.clipboardAvailable;
 /** Reads the local settings again when running without native storage. */
 export const loadSettings = settings.load;
 export const initializeSettingsPersistence = settings.initialize;

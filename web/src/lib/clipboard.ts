@@ -1,5 +1,5 @@
 import { readClipboard, writeClipboard } from "./platform";
-import { getSettings } from "./settings";
+import { getSettings, clipboardSettingsAvailable } from "./settings";
 
 let pending: ReturnType<typeof setTimeout> | undefined;
 
@@ -10,18 +10,19 @@ let pending: ReturnType<typeof setTimeout> | undefined;
  * costs more than a lost clipboard entry. A newer copy replaces the pending
  * clear.
  */
-export async function copySecret(
-  value: string,
-  seconds: number = getSettings().clipboardClearSeconds,
-): Promise<void> {
+export async function copySecret(value: string, seconds?: number): Promise<void> {
+  if (seconds === undefined && !clipboardSettingsAvailable()) {
+    throw new Error("device clipboard policy unavailable");
+  }
+  const timeout = seconds ?? getSettings().clipboardClearSeconds;
   await writeClipboard(value);
   clearTimeout(pending);
   pending = undefined;
-  if (seconds <= 0) return;
+  if (timeout <= 0) return;
   pending = setTimeout(() => {
     pending = undefined;
     void clearIfUnchanged(value);
-  }, seconds * 1000);
+  }, timeout * 1000);
 }
 
 async function clearIfUnchanged(value: string) {

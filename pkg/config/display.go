@@ -35,10 +35,18 @@ func LoadDisplayPreferences(dataDir string) (DisplayPreferences, error) {
 	if err != nil {
 		return DisplayPreferences{}, err
 	}
-	var p DisplayPreferences
-	if err := json.Unmarshal(data, &p); err != nil {
+	var doc struct {
+		DisplayPreferences
+		Clipboard *int `json:"clipboardClearSeconds"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
 		return DisplayPreferences{}, fmt.Errorf("parsing display preferences: %w", err)
 	}
+	p := doc.DisplayPreferences
+	if doc.Clipboard == nil {
+		return DisplayPreferences{}, errors.New("missing clipboard timeout")
+	}
+	p.ClipboardClearSeconds = *doc.Clipboard
 	if !p.Valid() {
 		return DisplayPreferences{}, errors.New("invalid display preferences")
 	}

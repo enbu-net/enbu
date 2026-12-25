@@ -14,7 +14,7 @@
   "settings_envToken": "From GITHUB_TOKEN",
   "settings_display": "Display",
   "settings_fontSize": "Font size",
-  "settings_persistenceFailed": "Could not load or save device preferences. Check access to the enbu data folder and try again.",
+  "settings_persistenceFailed": "Could not load or save device preferences. Check access to the enbu data folder and restart enbu.",
   "settings_saving": "Saving settings…",
   "settings_fontSizeHint": "px, {min} to {max}",
   "settings_about": "About",

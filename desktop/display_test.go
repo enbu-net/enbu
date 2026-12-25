@@ -26,12 +26,12 @@ func TestDisplayPreferencesSurviveServiceRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := config.DisplayPreferences{Theme: "dark", SidebarWidth: 320, FontSize: 18, ClipboardClearSeconds: 0}
-	if err := s.SaveDisplayPreferences(want); err != nil {
+	if err := s.SaveDisplayPreferences(DisplayPreferencesState{}, want); err != nil {
 		t.Fatal(err)
 	}
 	invalid := want
 	invalid.FontSize = 999
-	if err := s.SaveDisplayPreferences(invalid); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if err := s.SaveDisplayPreferences(DisplayPreferencesState{Found: true, Preferences: want}, invalid); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("invalid save = %v", err)
 	}
 	other := NewService(newTestApp(t))
@@ -63,5 +63,37 @@ func TestDisplayPreferencesDistinguishCorruptFileFromMissing(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || string(after) != string(corrupt) {
 		t.Fatalf("failed read changed preference file: %v", err)
+	}
+}
+
+func TestDisplayPreferencesRejectStaleAndUnreadable(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	s, other := NewService(a), NewService(a)
+	first := config.DisplayPreferences{Theme: "dark", SidebarWidth: 320, FontSize: 18, ClipboardClearSeconds: 30}
+	if err := s.SaveDisplayPreferences(DisplayPreferencesState{}, first); err != nil {
+		t.Fatal(err)
+	}
+	old := DisplayPreferencesState{Found: true, Preferences: first}
+	changed := first
+	changed.FontSize = 19
+	if err := s.SaveDisplayPreferences(old, changed); err != nil {
+		t.Fatal(err)
+	}
+	stale := first
+	stale.SidebarWidth = 350
+	if err := other.SaveDisplayPreferences(old, stale); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("stale replacement = %v", err)
+	}
+	path := filepath.Join(a.DataDir, "display.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.SaveDisplayPreferences(old, stale); err == nil {
+		t.Fatal("accepted update on unreadable file")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "{" {
+		t.Fatalf("unreadable file changed: %q %v", got, err)
 	}
 }

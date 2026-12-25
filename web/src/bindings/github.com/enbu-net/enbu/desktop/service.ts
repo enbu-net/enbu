@@ -65,6 +65,14 @@ export function CheckForUpdate(): $CancellablePromise<$models.UpdateStatus> {
 }
 
 /**
+ * CompleteDisplayCloseFlush completes a previously requested normal close.
+ * Failed writes or a newly opened dotenv editor leave the window open.
+ */
+export function CompleteDisplayCloseFlush(saved: boolean): $CancellablePromise<boolean> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.CompleteDisplayCloseFlush", saved);
+}
+
+/**
  * DiagnoseIdentity probes the hardware and the software key storage, as `enbu doctor`
  * does. It needs no repository.
  */
@@ -72,6 +80,13 @@ export function DiagnoseIdentity(): $CancellablePromise<$models.IdentityDiagnosi
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DiagnoseIdentity").then(($result: any) => {
         return $$createType3($result);
     });
+}
+
+/**
+ * EnableDisplayCloseFlush is called after the frontend installed its listener.
+ */
+export function EnableDisplayCloseFlush(): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EnableDisplayCloseFlush");
 }
 
 export function EnrollArtifact(path: string, selection: string): $CancellablePromise<app$0.ArtifactJoinRequest> {
@@ -267,8 +282,8 @@ export function SaveArtifactDotenv(path: string, selection: string, item: string
 /**
  * SaveDisplayPreferences persists an edited, complete preference document.
  */
-export function SaveDisplayPreferences(p: config$0.DisplayPreferences): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SaveDisplayPreferences", p);
+export function SaveDisplayPreferences(previous: $models.DisplayPreferencesState, p: config$0.DisplayPreferences): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SaveDisplayPreferences", previous, p);
 }
 
 export function SelectRepository(path: string): $CancellablePromise<$models.RepoInfo> {

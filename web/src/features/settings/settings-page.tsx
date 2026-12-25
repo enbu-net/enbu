@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Braces, ListTree } from "lucide-react";
 import { Box, Flex } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
@@ -6,7 +6,7 @@ import { ErrorAlert } from "../../components/error-alert";
 import { SectionHeader } from "../../components/layout";
 import { displayError, type DisplayError } from "../../lib/app-error";
 import { getSettings, updateSettings } from "../../lib/settings";
-import { useSettings, useSettingsStatus } from "../../lib/use-settings";
+import { useRequestedSettings, useSettingsStatus } from "../../lib/use-settings";
 import { m } from "../../paraglide/messages";
 import { getLocale, setLocale } from "../../paraglide/runtime";
 import { SettingsForm } from "./settings-form";
@@ -23,15 +23,21 @@ import {
  * version. Like VS Code, the same settings open as JSON with one button.
  */
 export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
-  const settings = useSettings();
+  const settings = useRequestedSettings();
   const { saving } = useSettingsStatus();
   const [view, setView] = useState<"form" | "json">("form");
   const [draft, setDraft] = useState("");
+  const latestDraft = useRef("");
+  function changeDraft(value: string) {
+    latestDraft.current = value;
+    setDraft(value);
+  }
   const [error, setError] = useState<DisplayError | null>(null);
   const version = useAppVersion();
 
   /** Applies the JSON view; returns whether it was valid. */
   async function applyDraft(): Promise<boolean> {
+    const submitted = draft;
     let next: SettingsDocument;
     try {
       next = parseSettingsDocument(draft, getLocale());
@@ -43,7 +49,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
     }
     setError(null);
     const { language, ...rest } = next;
-    if (!(await updateSettings(rest))) return false;
+    if (!(await updateSettings(rest)) || latestDraft.current !== submitted) return false;
     // Switching the language reloads the page, so it goes last.
     if (language !== getLocale()) void setLocale(language);
     return true;
@@ -53,7 +59,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
     if (view === "json") {
       if (await applyDraft()) setView("form");
     } else {
-      setDraft(settingsDocument(getSettings(), getLocale()));
+      changeDraft(settingsDocument(getSettings(), getLocale()));
       setError(null);
       setView("json");
     }
@@ -94,7 +100,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
         {view === "json" ? (
           <SettingsJsonEditor
             value={draft}
-            onChange={setDraft}
+            onChange={changeDraft}
             onSave={() => void applyDraft()}
             saving={saving}
           />

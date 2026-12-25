@@ -29,24 +29,25 @@ type (
 type Service struct {
 	// log, when set, takes the service's own log lines instead of the
 	// default logger, so a test reads them without changing a global.
-	log        *slog.Logger
-	clock      clock.Clock
-	app        *app.App
-	ctx        context.Context
-	pickDir    DirectoryPicker
-	openURL    BrowserOpener
-	git        gitprovider.Client
-	repoMu     sync.Mutex
-	authMu     sync.Mutex
-	repoPath   string
-	sessions   map[string]*oauthSession
-	authLogin  func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error)
-	accounts   accountStore
-	updater    AppUpdater
-	installer  AppInstaller
-	updateMu   sync.Mutex
-	dotenvOpen atomic.Bool
-	AppVersion string
+	log          *slog.Logger
+	clock        clock.Clock
+	app          *app.App
+	ctx          context.Context
+	pickDir      DirectoryPicker
+	openURL      BrowserOpener
+	git          gitprovider.Client
+	repoMu       sync.Mutex
+	authMu       sync.Mutex
+	repoPath     string
+	sessions     map[string]*oauthSession
+	authLogin    func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error)
+	accounts     accountStore
+	updater      AppUpdater
+	installer    AppInstaller
+	updateMu     sync.Mutex
+	dotenvOpen   atomic.Bool
+	displayClose displayCloseGate
+	AppVersion   string
 }
 
 type oauthSession struct {
@@ -86,7 +87,9 @@ type Host struct {
 	// editor updates.
 	Updater AppUpdater
 	// Installer installs the app; set only in the Windows setup program.
-	Installer AppInstaller
+	Installer             AppInstaller
+	RequestDisplayClose   func()
+	CloseAfterDisplaySave func()
 }
 
 // Attach gives s the context of the shell running it and what the shell
@@ -97,6 +100,8 @@ func Attach(ctx context.Context, s *Service, host Host) {
 	s.openURL = host.OpenURL
 	s.updater = host.Updater
 	s.installer = host.Installer
+	s.displayClose.request = host.RequestDisplayClose
+	s.displayClose.close = host.CloseAfterDisplaySave
 }
 
 func (s *Service) GetAppVersion() string {

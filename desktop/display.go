@@ -3,9 +3,11 @@ package desktop
 import (
 	"errors"
 	"os"
+	"path/filepath"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/fsutil"
 )
 
 // DisplayPreferencesState distinguishes an absent file from a failed read.
@@ -29,9 +31,24 @@ func (s *Service) GetDisplayPreferences() (DisplayPreferencesState, error) {
 }
 
 // SaveDisplayPreferences persists an edited, complete preference document.
-func (s *Service) SaveDisplayPreferences(p config.DisplayPreferences) error {
+func (s *Service) SaveDisplayPreferences(previous DisplayPreferencesState, p config.DisplayPreferences) error {
 	if !p.Valid() {
 		return publicError(apperr.New(apperr.CodeInvalidArgument, "invalid display preferences", nil))
+	}
+	if err := os.MkdirAll(s.app.DataDir, 0o700); err != nil {
+		return publicError(err)
+	}
+	l, err := fsutil.LockFile(filepath.Join(s.app.DataDir, "display.lock"), true)
+	if err != nil {
+		return publicError(err)
+	}
+	defer func() { _ = l.Close() }()
+	current, err := s.GetDisplayPreferences()
+	if err != nil {
+		return err
+	}
+	if previous.Found != current.Found || (current.Found && previous.Preferences != current.Preferences) {
+		return publicError(apperr.New(apperr.CodeConflict, "display preferences changed", nil))
 	}
 	return publicError(config.SaveDisplayPreferences(s.app.DataDir, p))
 }

@@ -10,6 +10,7 @@ export function SidebarResizer({
   visibleWidth,
   maxVisibleWidth,
   resize,
+  resizeBy,
 }: {
   sidebar: RefObject<HTMLElement | null>;
 } & ReturnType<typeof useSidebarWidth>) {
@@ -48,16 +49,23 @@ export function SidebarResizer({
       }}
       onDoubleClick={() => resize(defaultSettings.sidebarWidth)}
       onKeyDown={(event) => {
-        const values: Record<string, number> = {
-          ArrowLeft: visibleWidth - 10,
-          ArrowRight: visibleWidth + 10,
-          Home: sidebarWidthRange.min,
-          End: maxVisibleWidth,
-        };
-        const width = values[event.key];
-        if (width === undefined) return;
+        switch (event.key) {
+          case "ArrowLeft":
+            resizeBy(-10);
+            break;
+          case "ArrowRight":
+            resizeBy(10);
+            break;
+          case "Home":
+            resize(sidebarWidthRange.min);
+            break;
+          case "End":
+            resize(maxVisibleWidth);
+            break;
+          default:
+            return;
+        }
         event.preventDefault();
-        resize(width);
       }}
     />
   );

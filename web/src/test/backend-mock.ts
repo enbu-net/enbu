@@ -61,6 +61,8 @@ export function createBackendMock() {
       preferences: { theme: "", sidebarWidth: 0, fontSize: 0, clipboardClearSeconds: 0 },
     })),
     SaveDisplayPreferences: vi.fn(async () => {}),
+    EnableDisplayCloseFlush: vi.fn(async () => {}),
+    CompleteDisplayCloseFlush: vi.fn(async () => false),
     GetAppVersion: vi.fn(async () => ""),
     CheckForUpdate: vi.fn(async () => ({ method: "development", current: "", available: false })),
     InstallUpdate: vi.fn(),

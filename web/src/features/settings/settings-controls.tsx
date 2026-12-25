@@ -60,9 +60,8 @@ export function NumberSetting({
   onCommit: (value: number) => void;
 }) {
   // What the person typed, until the setting changes from elsewhere.
-  const [typed, setTyped] = useState({ value, text: String(value) });
-  const text = typed.value === value ? typed.text : String(value);
-  const setText = (next: string) => setTyped({ value, text: next });
+  const [typed, setTyped] = useState<string | null>(null);
+  const text = typed ?? String(value);
   const commit = (next: string) => {
     const number = Number(next);
     if (
@@ -86,10 +85,10 @@ export function NumberSetting({
       h="auto"
       minH="34px"
       onChange={(event) => {
-        setText(event.target.value);
+        setTyped(event.target.value);
         commit(event.target.value);
       }}
-      onBlur={() => setText(String(value))}
+      onBlur={() => setTyped(null)}
     />
   );
 }
