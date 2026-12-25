@@ -1,0 +1,165 @@
+# Next protocol authoring/repository service migration plan (review)
+
+The existing `pkg/artifact/repository` is the current protocol's
+Control DAG/epoch implementation. `Repository.OpenControls` discovers
+all Control objects and loads the genesis/ancestor graph;
+`OpenEpoch` validates existing wrap plans. `app.ArtifactInit` calls
+`repository.Initialize`; `app.artifactSession` embeds the existing
+`repository.Workspace`, and `artifactPin` stores Control, Proof and
+replica state. `pkg/storage.Store` addresses old per-kind revisions
+with Publish/FetchHead/Discover/Delete. These are not the next protocol
+Root/Grant/Anchor/owned-root contracts. Replacing one call or relabeling
+existing receipts would silently activate incompatible semantics.
+
+## Stage 0: resolve and review normative wire
+
+- Confirm candidate signature transcript, signing-key cardinality,
+  canonical decoder bounds/unknown-vs-invalid, card identity continuity
+  and exact Root/Grant paths with spec/model owners. No "test passed"
+  claim from currently skipped non-main hosted CI jobs.
+- Resolve candidate symmetric AEAD framing/domain/nonce and exact HPKE
+  provenance, review old/current generation separation. Candidate fixtures
+  use a proposed format, not a final security contract.
+- Decide the typed dual-content reference transport locator and card
+  fetch provenance. The spec's SHA384 semantic IDs and SHA256 OCI
+  descriptors are distinct; no ambient owner index. A first local-only
+  writer may use the proposed tuple in isolated candidate format,
+  never production signing until normative decision.
+- Approve all unresolved role/recovery/baseline/horizon/deletion
+  semantics separately; keep unknown and review-needed explicit.
+
+## Stage 1: isolated authoring boundary (parallel package, no app activation)
+
+Propose `pkg/artifact/nextrepo` (or equivalent well-named package).
+Keep `nextwire` deterministic canonical records and `nexttrust` pure
+verified-input operations. Do not export caller-asserted booleans for
+authorization, decrypted data or a verified pin.
+
+First deliverable: prepare a synthetic local-only genesis/init plan
+with actual fresh cryptographic randomness, actual device/card and
+threshold, directory workspace ID derived from genesis statement,
+initial emergency Grant/Anchor and exact owned-root objects. Return
+explicit immutable publication plan, no transport write. Verify
+independently with the existing checked fixture reader, not the same
+writer's assumptions. Use existing `pkg/signing`, `pkg/age`, standard
+HPKE/AEAD APIs, `secretmem`; never copy deterministic fixture seeds or
+nonce markers into a production-capable authoring path. Bound input
+sizes and verify exact generated object references. The writer's
+output is untrusted until normal verifier succeeds.
+
+Then independently implement Commit + Changes + material chunk
+authoring against a verified scope/author role and exact Anchor pin.
+Follow with cut builder (replay outcome, Coverage exact applied set,
+Snapshot audit/readback, authority-issued state), then membership
+tree/role changes, staged reader-removal re-encryption and threshold
+Grant handover. Each slice needs read-after-write equivalent
+independent acceptance and negative tests. Avoid broad "all APIs"
+PR ahead of known-good minimum.
+
+## Stage 2: next storage shell
+
+Define next-specific `Put, Get, Publish, Discover, Retire` from
+spec/next rather than adapting old per-kind control listing by name.
+Separate placement, exact content ID and descriptor, immutable
+ownership, logical root, physical manifest and provider version
+identity. Direct blob lookup verifies both hashes and size if
+dual-reference adopted. Keep retained permanent control packs in
+their original known roots; each Snapshot and term carry root owns
+the complete live retained objects required by its lifetime.
+
+Use loopback miniocir/strict HTTP and fresh readback for OCI; local
+and S3 fixtures with explicit owner manifests. Fault injection:
+missing/wrong blob/descriptor/root, stale tags, forked names,
+bounded page/chunk requests, partially completed publication and
+local graph deletion. Provider semantics cannot be inferred from
+mock: GHCR public facts only under current user authorization and
+documented copy fallback; no live account/package write or retirement.
+S3 or local copies must independently own data according to contract.
+No broad list fallback and no global repository object search.
+
+## Stage 3: durable local state / crash recovery
+
+Create a separate next-format state type and namespace:
+- pinned Root and per-scope Anchor exact references, verified role
+  baselines, fork/review status, trusted snapshot/known retained
+  Coverage and bounded cached transport data;
+- pending own Commits/outbox with original signed bytes, local working
+  copy base/version, reviewed import intent and receipt;
+- Authority issuance record persisted before publish, monotonic
+  term/sequence protection, exact pending deletion plan and rekey
+  progress.
+
+Reuse proven short-lock/compare-generation/atomic-file pattern from
+`app/artifact_pin.go` (never hold lock through remote I/O), not the old
+CBOR pin schema. Version and bound state; make crashes between
+prepared/published/readback/pin transitions idempotent. A wrong,
+missing or stale remote object is not an accepted pin, and a newly
+read candidate is not approved until durable state commits. Test
+parallel sessions, restored backups/forks, lost network, partial
+publication, corruption, retired horizon and local write conflict.
+No secret-bearing debug logs or raw plaintext persistence outside
+the approved local encrypted/working-copy boundary.
+
+## Stage 4: shared app service seam and real end-to-end acceptance
+
+Expose next protocol through a new shared app service/provider rather
+than direct legacy `artifactSession.Workspace` coupling. Keep the same
+user-visible operation semantics for CLI, GUI and VS Code with one
+backend: init/join, local files/dotenv, edit/add/delete, pull/push,
+history, members/role transfer, error/review state and recovery.
+First use an explicit isolated local test entry point (e.g. test
+binary or private test harness) and synthetic fixtures; no default
+CLI or desktop behavior changes yet. Stable typed status/errors;
+real GUI operations verify state actually reflected rather than
+brittle screenshot equality. Preserve cross-platform Windows/macOS/Linux
+and existing runner/job constraints.
+
+Acceptance before January beta activation: exact next wire review,
+real authoring/independent verifier with fresh process, durable pin,
+all backend-specific contract outcomes, required CI/independent models
+and tests, actual 60-admission and 1,000-device/3,000-device scenarios,
+separate writes/readback/request/bytes counts and no cap weakening,
+actual native GUI workflow and package smoke. No published beta
+claim before these gates.
+
+The user does not need old protocol compatibility for beta. A new
+format marker/state namespace and explicit new initialization are
+therefore acceptable, but never silently overwrite old user data or
+interpret old pins/objects as new. Do not activate the old
+`pkg/artifact/repository` adapter or default app until the end-to-end
+new protocol gates are met. Decide the final switch only after actual
+implementation evidence and review.
+
+## First actual authoring slice
+
+`nextrepo.PrepareCandidateGenesis` now constructs an isolated one-device
+candidate genesis plan. The caller supplies its owned real composite
+Signer and public age recipient; the function does not generate or
+return a persistable caller identity. It generates cryptographically
+random scope, person, approval, root secret, leaf seed, page key and
+fresh AEAD nonces, standard age and HPKE wraps, and deterministic CBOR
+records. Workspace identity derives from the signed genesis statement,
+not a separately chosen workspace UUID. Existing app identity creation
+currently takes a workspace ID; a later real app integration therefore
+needs staged generation then persistence under this derived workspace,
+rather than writing a different identity namespace before signing.
+
+Output contains only signed public records, public metadata/locators
+and encrypted packs, not raw scope keys, seeds, signer or age identity,
+or plaintext roster labels. The preparation API has no Store, filesystem,
+identity manager or app parameter and performs no publication, persistence
+or pin mutation. A test creates fresh actual software composite signer
+and hybrid age identity, checks two independent fresh plans with the
+same caller device but different scope, workspace, genesis and Anchor,
+and checks that its working directory remains empty and the private
+roster label does not appear in any returned wire object.
+
+The independent nexttrust verifier consumes the actual emitted bytes,
+checks a one-owner threshold, exact directory scope and Root/Grant/
+Anchor signatures, complete initial membership, selected seat/leaf/
+card authorization, actual age/HPKE key path, authenticated empty
+Snapshot, History and Coverage under their own roots. A separate replay
+also checks an empty live set. Wrong identity, invalid recipient,
+cancelled/budget-limited preparation, missing History or Coverage
+reject. This is a candidate-format authoring proof, not an app-visible
+workspace or production wire/security approval.
