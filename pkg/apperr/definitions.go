@@ -54,6 +54,7 @@ var definitions = map[Code]definition{
 	CodeDotenvTooLarge:           {message: "The dotenv editor accepts files up to 64 KiB.", params: []string{}},
 	CodeArtifactTrackingUnsaved:  {message: "The file was saved locally, but enbu could not save its tracking state. Fix the local write issue, then retry the same operation before pushing changes.", params: []string{}},
 	CodeHistoryFull:              {message: "This workspace has recorded nearly as many file updates as one key change can carry. To keep room for an admin to remove devices, enbu stops new saves here, and a key change that no longer fits is refused. Create a new workspace and add the files there.", params: []string{}},
+	CodeLocalChanges:             {message: "{path} has edits on this device that have not been sent. Send them, or move the file somewhere else, then try again.", params: []string{paramPath}},
 	CodeFileTooLarge:             {message: "{path} exceeds the 64 KiB limit for enbu run.", params: []string{paramPath}},
 	CodeUnknownCommand:           {message: "There is no such command. Run '{command} --help' to see the commands.", params: []string{paramCommand}},
 	CodeUnknownCommandSuggestion: {message: "There is no such command. Did you mean '{suggestion}'?", params: []string{paramSuggestion}},

@@ -152,7 +152,9 @@ func (p *artifactOutput) checkLocal(root *os.Root) error {
 		return artifact.ErrConflict
 	}
 	if actual != "" && actual != p.previous.digest && actual != p.digest() {
-		return errFileInTheWay
+		// The file differs from what enbu last wrote: the person edited it
+		// and has not sent the edit, so writing over it would lose it.
+		return apperr.Wrap(apperr.CodeLocalChanges, "", errFileInTheWay, apperr.Params{"path": p.path})
 	}
 	return nil
 }
