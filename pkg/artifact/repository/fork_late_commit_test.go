@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"testing"
@@ -88,6 +89,45 @@ func TestForkResolutionLeavesOutTheRemovedDevicesCommits(t *testing.T) {
 	}
 	if w.AcceptedCommit(dependent) || !slices.Contains(w.OutsideCut(), dependent) {
 		t.Error("a current member's edit based on the late Commit is not offered for recovery")
+	}
+}
+
+// The other branch cut after the removed device replaced a member's file, so
+// its baseline holds only the replacement. The member's version comes back
+// from its original Commit.
+func TestForkResolutionRestoresAVersionReplacedBeforeACut(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, owner := newTestRepo(t)
+	removed, peer, joiner := newTestDevice(t, 1), newTestDevice(t, 2), newTestDevice(t, 3)
+	owner.admit(t, repo, removed)
+	owner.admit(t, repo, peer)
+	start := owner.open(t, repo)
+	removal, err := start.Remove(ctx, owner.signer, owner.key.Identity, removed.Device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := start.Admit(ctx, owner.signer, owner.key.Identity, &joiner.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := peer.branch(t, repo, head)
+	want := bytes.Repeat([]byte{7}, artifact.MaxInlineBytes+1)
+	value := inline(nil)
+	if value.Material, err = view.Stage(ctx, repo.Store, bytes.NewReader(want)); err != nil {
+		t.Fatal(err)
+	}
+	_, original := peer.push(t, view, edit(1, value))
+	removed.push(t, removed.branch(t, repo, head), basedOn(edit(1, inline([]byte("A=late\n"))), original))
+	if _, err := owner.branch(t, repo, head).PreparePrune(ctx, owner.signer, owner.key.Identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.resolve(t, repo, removal); err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
+	if err := owner.open(t, repo).Read(ctx, artifact.Version{Commit: original, Artifact: artifact.ID{1}}, &got); err != nil || !bytes.Equal(got.Bytes(), want) {
+		t.Fatalf("read %d bytes of the member's version: %v", got.Len(), err)
 	}
 }
 

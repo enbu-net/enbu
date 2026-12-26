@@ -68,7 +68,7 @@ func (r *Repository) ResolveControls(ctx context.Context, c *Controls, scope art
 			return artifact.Digest{}, err
 		}
 	}
-	if err := union.finish(merged); err != nil {
+	if err := union.finish(ctx, merged, device, identity); err != nil {
 		return artifact.Digest{}, err
 	}
 	next, err := merged.nextControl()
@@ -172,19 +172,46 @@ func (u *branchUnion) include(from, to *Workspace, barred map[artifact.Digest]bo
 	return nil
 }
 
-func (u *branchUnion) finish(w *Workspace) error {
+func (u *branchUnion) finish(ctx context.Context, w *Workspace, device artifact.Digest, identity agefile.Identity) error {
 	reg, err := artifact.ReplayReceipts(slices.Collect(maps.Values(u.receipts)))
 	if err != nil {
 		return err
 	}
 	for _, a := range reg.IDs() {
 		for _, v := range reg.Heads(a) {
-			if _, ok := w.values[v]; !ok {
-				return artifact.ErrDependency
+			if _, ok := w.values[v]; ok {
+				continue
+			}
+			if err := w.restoreVersion(ctx, v, device, identity); err != nil {
+				return err
 			}
 		}
 	}
 
 	w.register = &reg
 	return nil
+}
+
+// restoreVersion reads a version from its original Commit. A branch's baseline
+// holds only what was live at its cut, so a version that a barred Commit had
+// replaced before that cut is live again without a value.
+func (w *Workspace) restoreVersion(ctx context.Context, v artifact.Version, device artifact.Digest, identity agefile.Identity) error {
+	header, epoch, err := w.historicalCommit(ctx, w.repo.Store, device, identity, v.Commit)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return artifact.ErrDependency
+		}
+		return err
+	}
+	changes, err := epoch.readChanges(ctx, w.repo.Store, header, verification{metadataOnly: true})
+	if err != nil {
+		return err
+	}
+	for i := range changes.Edits {
+		if changes.Edits[i].Artifact == v.Artifact {
+			w.values[v], w.sources[v] = changes.Edits[i].Value, epoch
+			return nil
+		}
+	}
+	return artifact.ErrInvalid
 }
