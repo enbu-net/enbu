@@ -73,14 +73,16 @@ func candidateMembershipData(ctx context.Context, reader candidateObjectReader, 
 	return candidateMembershipDataMode(ctx, reader, old, next, change, loc, keyChanged, b, false)
 }
 func candidateMembershipDataMode(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, next *candidateAuthenticatedScope, change *CandidateMembershipChange, loc *CandidateFixtureCut, keyChanged bool, b CandidateFixtureBudget, multiDirect bool) (*candidateVerifiedCut, []candidateMembershipHistoryPage, error) {
-	s := old.scope
-	prev := s.trust.anchor
-	cut := next.trust.anchor
-
-	records, err := candidateCommitRecords(ctx, reader, s, change.Commits, b)
+	records, err := candidateCommitRecords(ctx, reader, old.scope, change.Commits, b)
 	if err != nil {
 		return nil, nil, err
 	}
+	return candidateMembershipDataRecords(ctx, reader, old, next, records, loc, keyChanged, b, multiDirect)
+}
+func candidateMembershipDataRecords(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, next *candidateAuthenticatedScope, records []*replayRecord, loc *CandidateFixtureCut, keyChanged bool, b CandidateFixtureBudget, multiDirect bool) (*candidateVerifiedCut, []candidateMembershipHistoryPage, error) {
+	s := old.scope
+	prev := s.trust.anchor
+	cut := next.trust.anchor
 	core, err := replayEpochCore(prev, old.snapshot.candidates, records, b.Replay)
 	if err != nil {
 		return nil, nil, err

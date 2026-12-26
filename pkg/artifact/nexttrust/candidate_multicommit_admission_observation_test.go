@@ -103,10 +103,11 @@ func InspectMultiScaleCutHistoryForTest(ctx context.Context, source *CandidateDe
 }
 
 type MultiScaleRecipientForTest struct {
-	Live              []nextwire.VersionID
-	Tombstones        []nextwire.VersionID
-	Material          []CandidateFixtureMaterialObservation
-	HistoryPageDenied bool
+	Live                      []nextwire.VersionID
+	Tombstones                []nextwire.VersionID
+	Material                  []CandidateFixtureMaterialObservation
+	HistoryPageDenied         bool
+	HistorySameAudienceGroups int
 }
 
 // InspectMultiScaleRecipientForTest independently opens current
@@ -114,6 +115,15 @@ type MultiScaleRecipientForTest struct {
 // identity and a public initial trust description plus the exact
 // accepted pin. No authority private identity is accepted.
 func InspectMultiScaleRecipientForTest(ctx context.Context, source *CandidateDeltaFixtureReader, public *CandidateFixtureInput, current *CandidateScaleAuthorityReceipt, device nextwire.DeviceID, identity *agefile.HybridIdentity, versions []nextwire.VersionID, b CandidateFixtureBudget) (*MultiScaleRecipientForTest, error) {
+	return inspectScaleRecipientForTest(ctx, source, public, current, device, identity, versions, b, false)
+}
+
+// InspectOrdinaryScaleRecipientForTest uses the actual continuing non-author
+// recipient identity to open the new same-audience history page.
+func InspectOrdinaryScaleRecipientForTest(ctx context.Context, source *CandidateDeltaFixtureReader, public *CandidateFixtureInput, current *CandidateScaleAuthorityReceipt, device nextwire.DeviceID, identity *agefile.HybridIdentity, versions []nextwire.VersionID, b CandidateFixtureBudget) (*MultiScaleRecipientForTest, error) {
+	return inspectScaleRecipientForTest(ctx, source, public, current, device, identity, versions, b, true)
+}
+func inspectScaleRecipientForTest(ctx context.Context, source *CandidateDeltaFixtureReader, public *CandidateFixtureInput, current *CandidateScaleAuthorityReceipt, device nextwire.DeviceID, identity *agefile.HybridIdentity, versions []nextwire.VersionID, b CandidateFixtureBudget, sameAudience bool) (*MultiScaleRecipientForTest, error) {
 	if source == nil || !current.valid() || public == nil || public.Identity != nil || identity == nil || len(versions) > b.Material.MaxRequests {
 		return nil, artifact.ErrInvalid
 	}
@@ -181,6 +191,23 @@ func InspectMultiScaleRecipientForTest(ctx context.Context, source *CandidateDel
 		page, err := candidateFetchPack(ctx, r, &p.cut.Snapshot, anchor, ids[len(ids)-1], nextwire.HistoryPage, b.MaxPackBytes)
 		if err != nil {
 			return nil, err
+		}
+		if sameAudience {
+			limit := min(b.Payload.MaxBytes, candidateHistoryPageBytes)
+			plain, err := candidateOpenPack(page, scope.key, limit)
+			if err != nil {
+				return nil, err
+			}
+			defer clear(plain)
+			var h candidateFirstHistoryPage
+			if err = artifact.DecodeBounded(plain, &h, limit); err != nil {
+				return nil, err
+			}
+			if p.value.Sequence == 0 || h.Seq != p.value.Sequence || h.Under != p.anchors[p.value.Sequence-1] {
+				return nil, ErrCandidateHistoryMismatch
+			}
+			out.HistorySameAudienceGroups = len(h.Groups)
+			return out, nil
 		}
 		if err = candidateRejectOtherKey(page, scope, b); err != nil {
 			return nil, err

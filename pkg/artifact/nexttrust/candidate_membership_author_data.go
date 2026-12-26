@@ -18,6 +18,10 @@ func candidateAuthorMembershipDataMode(ctx context.Context, reader candidateObje
 	if err != nil {
 		return nil, nil, false, err
 	}
+	return candidateAuthorMembershipRecords(ctx, reader, old, change, records, cut, key, b, multiDirect)
+}
+func candidateAuthorMembershipRecords(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, change *CandidateMembershipChange, records []*replayRecord, cut *nextwire.Anchor, key []byte, b CandidateFirstCutBudget, multiDirect bool) ([][]byte, []byte, bool, error) {
+	s := old.scope
 	core, err := replayEpochCore(s.trust.anchor, old.snapshot.candidates, records, b.Fixture.Replay)
 	if err != nil {
 		return nil, nil, false, err
