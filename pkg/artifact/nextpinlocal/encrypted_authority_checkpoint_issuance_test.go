@@ -2,7 +2,9 @@ package nextpinlocal
 
 import (
 	"bytes"
+	"crypto/sha512"
 	"errors"
+	"github.com/enbu-net/enbu/pkg/artifact"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,9 +25,9 @@ func mustRoutedStage(t *testing.T, s *EncryptedAuthorityCheckpointStore, r *rout
 	}
 	return want
 }
-func checkRoutedPending(t *testing.T, s *EncryptedAuthorityCheckpointStore, want []byte) {
+func checkRoutedPending(t *testing.T, s *EncryptedAuthorityCheckpointStore, card, want []byte) {
 	t.Helper()
-	p, err := s.ReadIssuance(t.Context())
+	p, err := s.ReadIssuance(t.Context(), card)
 	if err != nil || !bytes.Equal(p.Wire(), want) {
 		t.Fatal("pending differs", err)
 	}
@@ -48,10 +50,18 @@ func TestRoutedAuthorityCheckpointIssuanceStageCompleteAndCleanupRetry(t *testin
 	if got, e := s.stageIssuance(ctx, r.pending, r.card, 1, func() error { return stop }); got != nil || !errors.Is(e, stop) {
 		t.Fatal(got, e)
 	}
-	if got, e := s.ReadIssuance(ctx); got != nil || !errors.Is(e, ErrNoCandidateIssuance) {
+	if got, e := s.ReadIssuance(ctx, r.card); got != nil || !errors.Is(e, ErrNoCandidateIssuance) {
 		t.Fatal(got, e)
 	}
 	pending := mustRoutedStage(t, s, &r)
+	recovery, err := s.ReadRecovery(ctx, r.card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.after, err = r.bindAfter(recovery.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if same := mustRoutedStage(t, s, &r); !bytes.Equal(same, pending) {
 		t.Fatal("non-idempotent stage")
 	}
@@ -80,19 +90,19 @@ func TestRoutedAuthorityCheckpointIssuanceStageCompleteAndCleanupRetry(t *testin
 		t.Fatal(got, e)
 	}
 	checkRoutedStore(t, s, r.card, r.before)
-	checkRoutedPending(t, s, pending)
+	checkRoutedPending(t, s, r.card, pending)
 	stop = errors.New("interrupted before signed state replacement")
 	if got, e := s.completeIssuance(ctx, r.next, r.after, r.card, 1, &signedCheckpointHooks{beforeReplace: func() error { return stop }}); got != nil || !errors.Is(e, stop) {
 		t.Fatal(got, e)
 	}
 	checkRoutedStore(t, s, r.card, r.before)
-	checkRoutedPending(t, s, pending)
+	checkRoutedPending(t, s, r.card, pending)
 	stop = errors.New("interrupted after signed state replacement")
 	if got, e := s.completeIssuance(ctx, r.next, r.after, r.card, 1, &signedCheckpointHooks{afterReplace: func() error { return stop }}); got != nil || !errors.Is(e, stop) {
 		t.Fatal(got, e)
 	}
 	checkRoutedStore(t, s, r.card, r.after)
-	checkRoutedPending(t, s, pending)
+	checkRoutedPending(t, s, r.card, pending)
 
 	// Fresh local store from exact durable next state, pending still
 	// present. Actual independent receipt must match, and no new
@@ -107,12 +117,12 @@ func TestRoutedAuthorityCheckpointIssuanceStageCompleteAndCleanupRetry(t *testin
 	if got, e := s.CompleteIssuance(ctx, r.next, nil, r.card, 1); got != nil || !errors.Is(e, nexttrust.ErrCandidatePinGeneration) {
 		t.Fatal(got, e)
 	}
-	checkRoutedPending(t, s, pending)
+	checkRoutedPending(t, s, r.card, pending)
 	got, err := s.CompleteIssuance(ctx, r.next, nil, r.card, 2)
 	if err != nil || !bytes.Equal(routedWire(t, got), routedWire(t, r.after)) {
 		t.Fatal(err)
 	}
-	if got, e := s.ReadIssuance(ctx); got != nil || !errors.Is(e, ErrNoCandidateIssuance) {
+	if got, e := s.ReadIssuance(ctx, r.card); got != nil || !errors.Is(e, ErrNoCandidateIssuance) {
 		t.Fatal(got, e)
 	}
 	got, err = s.CompleteIssuance(ctx, r.next, nil, r.card, 2)
@@ -137,7 +147,7 @@ func TestRoutedAuthorityCheckpointIssuanceWrongOperationPendingNotConsumed(t *te
 		t.Fatal("different signed pending operation consumed", got, e)
 	}
 	checkRoutedStore(t, s, r.card, r.before)
-	checkRoutedPending(t, s, alt.Wire())
+	checkRoutedPending(t, s, r.card, alt.Wire())
 }
 
 const routedIssuanceCrashMode = "ENBU_NEXT_CANDIDATE_ROUTED_ISSUANCE_CRASH"
@@ -154,6 +164,18 @@ func TestRoutedAuthorityCheckpointIssuanceActualProcessInterruption(t *testing.T
 		if e != nil {
 			t.Fatal(e)
 		}
+		priorState, e := r.before.State()
+		if e != nil {
+			t.Fatal(e)
+		}
+		wrapper, e := encodeRoutedPending(pending, routedWire(t, r.before), &priorState)
+		if e != nil {
+			t.Fatal(e)
+		}
+		r.after, e = r.bindAfter(artifact.Digest(sha512.Sum384(wrapper)))
+		if e != nil {
+			t.Fatal(e)
+		}
 		want := r.before
 		if mode == "after" || mode == "cleanup-after" {
 			want = r.after
@@ -162,6 +184,7 @@ func TestRoutedAuthorityCheckpointIssuanceActualProcessInterruption(t *testing.T
 			"test-only-authority-card.cbor":   r.card,
 			"test-only-expected-state.cbor":   routedWire(t, want),
 			"test-only-expected-pending.cbor": pending,
+			"test-only-expected-wrapper.cbor": wrapper,
 		} {
 			if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
 				t.Fatal(err)
@@ -236,11 +259,16 @@ func TestRoutedAuthorityCheckpointIssuanceActualProcessInterruption(t *testing.T
 			t.Fatal(mode, p, e)
 		}
 		if mode == "stage-before" || mode == "cleanup-after" {
-			if p, e := s.ReadIssuance(t.Context()); p != nil || !errors.Is(e, ErrNoCandidateIssuance) {
+			if p, e := s.ReadIssuance(t.Context(), card); p != nil || !errors.Is(e, ErrNoCandidateIssuance) {
 				t.Fatal(mode, p, e)
 			}
 		} else {
-			checkRoutedPending(t, s, pending)
+			checkRoutedPending(t, s, card, pending)
+			wrapper, e := os.ReadFile(filepath.Join(dir, "test-only-expected-wrapper.cbor"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			checkFileUnchanged(t, filepath.Join(dir, issuanceName), wrapper)
 		}
 	}
 }
@@ -255,7 +283,7 @@ func TestRoutedAuthorityCheckpointIssuanceRefusesUnsupportedActualPlan(t *testin
 	if got, e := s.StageIssuance(ctx, r.unsupported, r.card, 1); got != nil || !errors.Is(e, nexttrust.ErrHandoverUnsupported) {
 		t.Fatal("non-scale staged", got, e)
 	}
-	if got, e := s.ReadIssuance(ctx); got != nil || !errors.Is(e, ErrNoCandidateIssuance) {
+	if got, e := s.ReadIssuance(ctx, r.card); got != nil || !errors.Is(e, ErrNoCandidateIssuance) {
 		t.Fatal(got, e)
 	}
 	raw, e := r.unsupported.Wire()
@@ -266,13 +294,13 @@ func TestRoutedAuthorityCheckpointIssuanceRefusesUnsupportedActualPlan(t *testin
 	if e = os.WriteFile(path, raw, 0o600); e != nil {
 		t.Fatal(e)
 	}
-	if got, e := s.ReadIssuance(ctx); got != nil || !errors.Is(e, nexttrust.ErrHandoverUnsupported) {
+	if got, e := s.ReadIssuance(ctx, r.card); got != nil || e == nil {
 		t.Fatal(got, e)
 	}
-	if got, e := s.CompleteIssuance(ctx, r.next, r.after, r.card, 1); got != nil || !errors.Is(e, nexttrust.ErrHandoverUnsupported) {
+	if got, e := s.CompleteIssuance(ctx, r.next, r.after, r.card, 1); got != nil || e == nil {
 		t.Fatal("foreign pending consumed", got, e)
 	}
-	if got, e := s.StageIssuance(ctx, r.pending, r.card, 1); got != nil || !errors.Is(e, nexttrust.ErrCandidateIssuanceConflict) {
+	if got, e := s.StageIssuance(ctx, r.pending, r.card, 1); got != nil || e == nil {
 		t.Fatal("foreign pending overwritten", got, e)
 	}
 	checkFileUnchanged(t, path, raw)

@@ -642,3 +642,89 @@ service reconstructed the new current compact authority and read the
 same actual two-chunk material digest without provider writes. There
 is still no fresh already-next prior-witness format, real native GUI
 or default product registration in this slice.
+
+## Exact staged prior recovery wrapper and signed local v3 binding
+
+The explicit routed administrator store now writes a distinct
+canonical local pending wrapper, in the existing single atomic outbox
+file under the same candidate pin lock. It contains the exact original
+verified v3/v4 application pending wire, exact prior signed/encrypted
+routed checkpoint wire, exact prior pin, and SHA-384 checksums covering
+both byte strings. Length/format/canonical bounds are checked before
+use. Existing v1/plain and signed-own-read formats are unchanged;
+a bare historical routed pending file is not automatically converted,
+consumed or overwritten by this mode. Stage checks the actual signed
+current prior bytes, exact position and generation, and independently
+verified intent before replacement. The wrapper checksums are not a
+disk authentication MAC, and before replacement the user comparison
+and actual independent pending verification remain required.
+
+The next local checkpoint prepared after actual publication has a
+separate version-3 local signer domain
+`enbu.next.local-authority-checkpoint.v3`, signing the canonical
+tuple [3, complete v2 public body, SHA-384(exact canonical staged
+wrapper bytes)]. Its private encrypted payload and own-device age
+recipient stay unchanged. It adds one digest to the existing one
+checkpoint signature, not a second signature or new protocol
+primitive. Existing v2 routed ready/prior checkpoint reads stay
+valid; a v2 already-next checkpoint cannot authorize wrapper cleanup.
+A normal no-outbox pin commit cannot stage a bound v3 checkpoint.
+The signed digest fixes the exact original pending/old local state
+representation across the atomic pin-replacement/cleanup gap.
+The combined service rechecks the exact staged wrapper and local
+prior before publishing, carries that digest into actual checked
+readback/preparation and rechecks it atomically at completion.
+An existing v3 ready checkpoint after exact cleanup merely carries
+its historical signed digest; it is not new pending evidence.
+
+A fresh already-next candidate service may now reconstruct both
+actual current and embedded prior signed/encrypted local checkpoints
+with the known independent own card/identity and intact expected
+pin, using fresh local-only transport and exact prior/current role,
+owner, roster, key, history and descriptor checks. The prior is
+accepted only when the exact pending wrapper matches the signed
+current digest and original prior position/generation. Actual
+explicit Join comparison/selection and independently verified pending
+and full actual readback are still required before cleanup. It neither
+publishes another object nor acquires a new signer. A missing
+required prior object, different valid signed prior/alternate wrapper,
+wrong digest/signature/card/recipient/Join/selection/generation or
+mixed local format fails closed and preserves the exact local files.
+Retaining required old roots until pending cleanup is an explicit
+local fixture/lifecycle assumption, not a remote availability or
+GC guarantee. Whole valid local-state rollback remains outside the
+specification's trust guarantee. No normative wire, production
+registration, actual installed native GUI, live provider or discovery
+behavior is changed.
+
+In the actual synthetic two-chunk service fixture the wrapper was
+4,226,169 bytes: exact pending 4,215,760 bytes, signed/encrypted prior
+9,882 bytes, framing/checksums 527 bytes. The local addition is
+10,409 bytes (about 0.247% of this particular much larger pending
+plan). This is not an upper bound or a general storage optimization
+for all pending sizes. The existing measured same-operation readback
+GET 16/51 -> 9/51 and exact decrypted witness remain unchanged. No
+remote availability assertion is taken from the signed wrapper.
+
+The exact conditional state/pending bytes survive five actual
+child-process interruption boundaries: before and after durable
+stage, before and after atomic checkpoint replacement, and after
+cleanup. Physical power loss is not simulated. Separate actual
+loopback service tests simulate the exact surviving pending wrapper
+after verified replacement, then construct a fresh rooted store and
+independently restore both current and prior. Wrong card, recipient,
+known Join, expected generation, explicit comparison or approval
+selection, missing required predecessor Snapshot and obsolete bare
+pending format do not publish or clean up. The fresh cleanup session
+cannot prepare a newly authorized issuance. Valid alternate
+same-position signed/encrypted prior, recomputed alternate wrapper,
+different actual pending plan, wrong valid v3 signed digest, v2
+already-next and modified digest with old signature all fail closed,
+with exact separate pin/outbox bytes checked after refusal. Correct
+fresh explicit review, re-selection and actual readback clean up
+without another signer acquisition or any provider publication. Same
+session retry remains idempotent; later fresh ready service still
+reads original selected two-chunk material after predecessor
+data retirement. This closes the previous experiment's fresh
+already-next blocker when required actual old roots are available,
+not an independent remote retention or production recovery guarantee.

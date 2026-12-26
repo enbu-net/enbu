@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -22,6 +23,8 @@ type routedStoreTestReceipts struct {
 	before, after                   *nexttrust.CandidateRoutedAuthorityCheckpoint
 	card, wrongCard                 []byte
 	incompatible                    [][]byte
+	bindAfter                       func(artifact.Digest) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error)
+	reissuePrior                    func() (*nexttrust.CandidateRoutedAuthorityCheckpoint, error)
 }
 
 func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
@@ -132,7 +135,13 @@ func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return routedStoreTestReceipts{genesis: f.genesis, next: next, before: before, after: after, card: card, wrongCard: wrongCard, incompatible: [][]byte{ownWire, v1Wire}, pending: pending, alternate: alt, unsupported: f.verified(t, f.authored(t))}
+	bindAfter := func(digest artifact.Digest) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {
+		return nexttrust.PrepareCandidateRoutedAuthorityCheckpointForOutbox(ctx, p1, next, nextAuthority, nextDelta, access, card, f.signer, digest)
+	}
+	reissuePrior := func() (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {
+		return nexttrust.PrepareCandidateRoutedAuthorityCheckpoint(ctx, p0, f.genesis, authority, delta, access, card, f.signer)
+	}
+	return routedStoreTestReceipts{genesis: f.genesis, next: next, before: before, after: after, card: card, wrongCard: wrongCard, incompatible: [][]byte{ownWire, v1Wire}, pending: pending, alternate: alt, unsupported: f.verified(t, f.authored(t)), bindAfter: bindAfter, reissuePrior: reissuePrior}
 }
 func openRoutedTestStore(t *testing.T, dir string) *EncryptedAuthorityCheckpointStore {
 	t.Helper()

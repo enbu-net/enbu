@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha512"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -87,11 +88,28 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 	if got, e := store.Read(ctx, card, &f.state); got == nil || e != nil {
 		t.Fatal(got, e)
 	}
-	pending, err := store.ReadIssuance(ctx)
+	pending, err := store.ReadIssuance(ctx, card)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pendingWire := pending.Wire()
+	wrapperWire, err := os.ReadFile(filepath.Join(dir, "next-candidate-issuance.cbor"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery, err := store.ReadRecovery(ctx, card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorWire, err := recovery.Prior.Wire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(recovery.Pending.Wire(), pendingWire) || recovery.Digest != artifact.Digest(sha512.Sum384(wrapperWire)) {
+		t.Fatal("exact wrapper pending/digest")
+	}
+	t.Logf("actual routed wrapper %d bytes = exact pending %d + signed encrypted prior %d + framing %d", len(wrapperWire), len(pendingWire), len(priorWire), len(wrapperWire)-len(pendingWire)-len(priorWire))
+
 	if err = store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +149,7 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 		t.Fatal(completed, err, provider.calls, provider.closes)
 	}
 	finalWrites := x.r.publicationCounts()
-	if got, e := fresh.ReadIssuance(ctx); got != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
+	if got, e := fresh.ReadIssuance(ctx, card); got != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
 		t.Fatal(got, e)
 	}
 	state := *completed.Pin
@@ -152,11 +170,14 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	if digest, ok := stateRecord.OutboxDigest(); !ok || digest != artifact.Digest(sha512.Sum384(wrapperWire)) {
+		t.Fatal("current checkpoint not bound to exact original wrapper")
+	}
 	stateWire, err := stateRecord.Wire()
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkRoutedServiceAlreadyNext(t, f, fresh, retry, reviewed, known, second.budget, provider, &state, stateWire, pendingWire, dir)
+	checkRoutedServiceAlreadyNext(t, f, fresh, retry, reviewed, known, second.budget, provider, &state, stateWire, pendingWire, wrapperWire, dir)
 	if x.r.publicationCounts() != finalWrites {
 		t.Fatal("already-next cleanup republished")
 	}
@@ -193,60 +214,129 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 	}
 	t.Logf("routed service real partial HEAD/POST/blobPUT/manifestPUT=%d/%d/%d/%d, fresh exact retry=%d/%d/%d/%d, already-next and post-GC status no writes", partial.heads-before.heads, partial.posts-before.posts, partial.blobPuts-before.blobPuts, partial.manifestPuts-before.manifestPuts, finalWrites.heads-partial.heads, finalWrites.posts-partial.posts, finalWrites.blobPuts-partial.blobPuts, finalWrites.manifestPuts-partial.manifestPuts)
 }
-func checkRoutedServiceAlreadyNext(t *testing.T, f *signedLocalCheckpointFixture, store *nextpinlocal.EncryptedAuthorityCheckpointStore, old *nextissuancelocal.ScaleStatusSession, reviewed *nextissuancelocal.ReviewedScaleDeviceIntent, known []nexttrust.CandidateOCIRootBinding, b *nextfixtureoci.LocalFixturePublicationBudget, provider *signedServiceTestProvider, state *nexttrust.CandidatePinState, stateWire, pendingWire []byte, dir string) {
+func checkRoutedServiceAlreadyNext(t *testing.T, f *signedLocalCheckpointFixture, store *nextpinlocal.EncryptedAuthorityCheckpointStore, old *nextissuancelocal.ScaleStatusSession, reviewed *nextissuancelocal.ReviewedScaleDeviceIntent, known []nexttrust.CandidateOCIRootBinding, b *nextfixtureoci.LocalFixturePublicationBudget, provider *signedServiceTestProvider, state *nexttrust.CandidatePinState, stateWire, pendingWire, wrapperWire []byte, dir string) {
 	t.Helper()
 	x := f.x
 	ctx := t.Context()
 	card := x.f.device.wire
-	// Simulate the exact pending bytes surviving interrupted cleanup after
-	// actual verified pin replacement. Lower store tests exercise real
-	// child-process interrupts; this service test exercises the retry.
-	// The directory is supplied by the test, not a production pin path.
 	path := filepath.Join(dir, "next-candidate-issuance.cbor")
+	// Simulate the exact surviving durable wrapper after an independently
+	// checked replacement. A bare previous format must not auto-migrate.
 	if err := os.WriteFile(path, pendingWire, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := x.r.publicationCounts()
-	am0, ab0, ao0 := x.r.counts()
 	probe, err := nextpinlocal.OpenEncryptedAuthorityCheckpoint(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, e := routedCandidateService(t, f, probe, state, known, b, provider); got != nil || !errors.Is(e, nextissuancelocal.ErrRoutedPriorUnavailable) {
-		t.Fatal("fresh already-next fabricated prior proof", got, e)
+	defer func() { _ = probe.Close() }()
+	if got, e := routedCandidateService(t, f, probe, state, known, b, provider); got != nil || e == nil {
+		t.Fatal("bare old pending accepted", got, e)
 	}
-	if got, e := probe.ReadIssuance(ctx); e != nil || !slices.Equal(got.Wire(), pendingWire) {
-		t.Fatal(got, e)
+	assertRoutedServiceFiles(t, probe, card, state, stateWire, path, pendingWire)
+	if err = os.WriteFile(path, wrapperWire, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	local, err := probe.Read(ctx, card, state)
+	// Missing old prior data cannot be inferred from current signed
+	// checkpoint/receipt. Keep the exact wrapper and state on refusal.
+	for _, binding := range f.bindings {
+		if binding.Locator != f.first.Cut.Snapshot {
+			continue
+		}
+		oldPath := "/v2/" + fixtureOCIRepository(&binding.Locator) + "/manifests/sha256:" + hex.EncodeToString(binding.Manifest[:])
+		x.r.mu.Lock()
+		saved, ok := x.r.responses[oldPath]
+		delete(x.r.responses, oldPath)
+		x.r.mu.Unlock()
+		if !ok {
+			t.Fatal("missing predecessor fixture")
+		}
+		got, e := routedCandidateService(t, f, probe, state, known, b, provider)
+		x.r.mu.Lock()
+		x.r.responses[oldPath] = saved
+		x.r.mu.Unlock()
+		if got != nil || e == nil {
+			t.Fatal("missing prior accepted", got, e)
+		}
+		assertRoutedServiceFiles(t, probe, card, state, stateWire, path, wrapperWire)
+	}
+	if x.r.publicationCounts() != before || provider.calls != 1 {
+		t.Fatal("refused cleanup changed provider")
+	}
+	checkRoutedFreshCleanupIdentityRefusal(t, f, probe, state, known, b, provider)
+	assertRoutedServiceFiles(t, probe, card, state, stateWire, path, wrapperWire)
+	provider.deny = true
+	got, err := routedCandidateService(t, f, probe, state, known, b, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phase, err := got.ApprovalRecovery(ctx)
+	if err != nil || phase.Phase != nextissuancelocal.ScaleApprovalPendingCleanupReview || phase.LocalGeneration != state.LocalGeneration {
+		t.Fatal(phase, err)
+	}
+	again := routedReviewedIntent(t, got, &known[0].Locator, reviewed.Selection.Device, reviewed.ComparedNonce, true)
+	if out, e := got.PrepareReviewedDeviceAdmission(ctx, again, x.f.device.signer, x.f.budget, 8192, 16<<20); out != nil || e == nil {
+		t.Fatal("after-replacement recovery session authorized new issuance", out, e)
+	}
+
+	wrong := *again
+	wrong.ComparedNonce[0] ^= 1
+	provider.deny = true
+	if out, e := got.ResumeReviewedDeviceAdmission(ctx, &wrong, 8192, state.LocalGeneration); out != nil || e == nil {
+		t.Fatal("fresh cleanup wrong comparison", out, e)
+	}
+	wrong = *again
+	sel := *again.Selection
+	sel.Approval[0] ^= 1
+	wrong.Selection = &sel
+	if out, e := got.ResumeReviewedDeviceAdmission(ctx, &wrong, 8192, state.LocalGeneration); out != nil || e == nil {
+		t.Fatal("fresh cleanup wrong selection", out, e)
+	}
+	assertRoutedServiceFiles(t, probe, card, state, stateWire, path, wrapperWire)
+	if x.r.publicationCounts() != before || provider.calls != 1 {
+		t.Fatal("invalid fresh cleanup changed provider/signer")
+	}
+	completed, err := got.ResumeReviewedDeviceAdmission(ctx, again, 8192, state.LocalGeneration)
+	if err != nil || *completed.Pin != *state || provider.calls != 1 || provider.closes != 1 {
+		t.Fatal(completed, err, provider.calls, provider.closes)
+	}
+	if p, e := probe.ReadIssuance(ctx, card); p != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
+		t.Fatal(p, e)
+	}
+	if x.r.publicationCounts() != before {
+		t.Fatal("fresh already-next cleanup republished")
+	}
+	// The existing same-session prior path remains safe and idempotent
+	// if exact pending bytes reappear before cleanup durability.
+	if err = os.WriteFile(path, wrapperWire, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	another := routedReviewedIntent(t, old, &known[0].Locator, reviewed.Selection.Device, reviewed.ComparedNonce, true)
+	clean, err := old.ResumeReviewedDeviceAdmission(ctx, another, 8192, state.LocalGeneration)
+	if err != nil || *clean.Pin != *state || provider.calls != 1 || provider.closes != 1 {
+		t.Fatal(clean, err, provider.calls, provider.closes)
+	}
+	if p, e := store.ReadIssuance(ctx, card); p != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
+		t.Fatal(p, e)
+	}
+	if x.r.publicationCounts() != before {
+		t.Fatal("same-session cleanup wrote")
+	}
+}
+func assertRoutedServiceFiles(t *testing.T, store *nextpinlocal.EncryptedAuthorityCheckpointStore, card []byte, state *nexttrust.CandidatePinState, stateWire []byte, path string, pendingWire []byte) {
+	t.Helper()
+	got, e := os.ReadFile(path)
+	if e != nil || !bytes.Equal(got, pendingWire) {
+		t.Fatal("pending wrapper changed", e)
+	}
+	local, err := store.Read(t.Context(), card, state)
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw, err := local.Wire()
 	if err != nil || !bytes.Equal(raw, stateWire) {
-		t.Fatal(err)
-	}
-	am1, ab1, ao1 := x.r.counts()
-	if x.r.publicationCounts() != before || provider.calls != 1 || am1 != am0 || ab1 != ab0 || ao1 != ao0 {
-		t.Fatal("refused fresh cleanup contacted provider or changed state")
-	}
-	if err = probe.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// The same existing session still possesses the exact previously
-	// checked prior, and its old roots have not been retired. No new
-	// signer may be required for independent readback and exact cleanup.
-	provider.deny = true
-	again := routedReviewedIntent(t, old, &known[0].Locator, reviewed.Selection.Device, reviewed.ComparedNonce, true)
-	cleanup, err := old.ResumeReviewedDeviceAdmission(ctx, again, 8192, state.LocalGeneration)
-	if err != nil || *cleanup.Pin != *state || provider.calls != 1 || provider.closes != 1 {
-		t.Fatal(cleanup, err, provider.calls, provider.closes)
-	}
-	if got, e := store.ReadIssuance(ctx); got != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
-		t.Fatal(got, e)
-	}
-	if x.r.publicationCounts() != before {
-		t.Fatal("already-next retry wrote provider")
+		t.Fatal("current pin changed", err)
 	}
 }
 
@@ -304,7 +394,38 @@ func checkRoutedConstructorRefusals(t *testing.T, f *signedLocalCheckpointFixtur
 	if got, err := store.Read(ctx, x.f.device.wire, &f.state); got == nil || err != nil {
 		t.Fatal(got, err)
 	}
-	if got, err := store.ReadIssuance(ctx); got != nil || !errors.Is(err, nextpinlocal.ErrNoCandidateIssuance) {
+	if got, err := store.ReadIssuance(ctx, x.f.device.wire); got != nil || !errors.Is(err, nextpinlocal.ErrNoCandidateIssuance) {
 		t.Fatal(got, err)
+	}
+}
+
+func checkRoutedFreshCleanupIdentityRefusal(t *testing.T, f *signedLocalCheckpointFixture, store *nextpinlocal.EncryptedAuthorityCheckpointStore, state *nexttrust.CandidatePinState, known []nexttrust.CandidateOCIRootBinding, b *nextfixtureoci.LocalFixturePublicationBudget, provider *signedServiceTestProvider) {
+	t.Helper()
+	x := f.x
+	ctx := t.Context()
+	access := f.access
+	access.Identity = nil
+	other, pair := fixtureDeviceSeed(t, 245)
+	req := &nextissuancelocal.RoutedMembershipAccess{Expected: state, Access: access, Card: other.wire, KnownJoins: known}
+	identity := func(context.Context) (*agefile.HybridIdentity, error) { return f.access.Identity, nil }
+	if got, e := nextissuancelocal.NewRoutedMembership(ctx, store, x.host, testControlRepo, testDataRepo, *b, req, x.f.budget.Fixture, identity, provider.get); got != nil || e == nil {
+		t.Fatal("fresh cleanup wrong card", got, e)
+	}
+	req.Card = x.f.device.wire
+	wrong := func(context.Context) (*agefile.HybridIdentity, error) { return pair.Identity, nil }
+	if got, e := nextissuancelocal.NewRoutedMembership(ctx, store, x.host, testControlRepo, testDataRepo, *b, req, x.f.budget.Fixture, wrong, provider.get); got != nil || e == nil {
+		t.Fatal("fresh cleanup wrong recipient identity", got, e)
+	}
+	req.KnownJoins = slices.Clone(known)
+	req.KnownJoins[0].Manifest[0] ^= 1
+	if got, e := nextissuancelocal.NewRoutedMembership(ctx, store, x.host, testControlRepo, testDataRepo, *b, req, x.f.budget.Fixture, identity, provider.get); got != nil || e == nil {
+		t.Fatal("fresh cleanup wrong explicit Join", got, e)
+	}
+	stale := *state
+	stale.LocalGeneration++
+	req.Expected = &stale
+	req.KnownJoins = known
+	if got, e := nextissuancelocal.NewRoutedMembership(ctx, store, x.host, testControlRepo, testDataRepo, *b, req, x.f.budget.Fixture, identity, provider.get); got != nil || e == nil {
+		t.Fatal("fresh cleanup stale pin", got, e)
 	}
 }

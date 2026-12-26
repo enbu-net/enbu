@@ -14,6 +14,7 @@ import (
 type CandidateRoutedCheckpointPreparation struct {
 	Current       *CandidatePinState
 	Expected      uint64
+	OutboxDigest  artifact.Digest
 	AcquireSigner func(context.Context) (signing.Signer, error)
 }
 type CandidateRoutedPublication struct {
@@ -74,7 +75,7 @@ func prepareCandidateRoutedPublishedCheckpoint(ctx context.Context, base *Candid
 	}
 	defer func() { _ = signer.Close() }()
 	access := &CandidatePinnedCheckpointAccess{Genesis: initial.Genesis, Root: initial.Root, Grant: initial.Grant, Device: initial.Device, Identity: initial.Identity}
-	checkpoint, err := prepareCandidateRoutedAuthorityCheckpoint(ctx, next, checked.pin, checked.authority, base, access, checked.cardWire, signer, checked.session)
+	checkpoint, err := prepareCandidateRoutedAuthorityCheckpoint(ctx, next, checked.pin, checked.authority, base, access, checked.cardWire, signer, checked.session, req.OutboxDigest)
 	if err != nil {
 		return nil, err
 	}

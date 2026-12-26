@@ -13,6 +13,24 @@ import (
 
 const candidateRoutedAuthorityVersion = 2
 const candidateRoutedAuthorityDomain = "enbu.next.local-authority-checkpoint.v2"
+const candidateRoutedOutboxVersion = 3
+const candidateRoutedOutboxDomain = "enbu.next.local-authority-checkpoint.v3"
+
+// Version 3 signs the exact staged wrapper digest alongside the
+// complete v2 public body. Private plaintext and encryption are
+// unchanged, and there is no second signature.
+type candidateRoutedOutboxBody struct {
+	_            struct{} `cbor:",toarray"`
+	Version      uint64
+	Body         candidateLocalAuthorityPublic
+	OutboxDigest artifact.Digest
+}
+type candidateRoutedAuthorityDecoded struct {
+	public *candidateLocalAuthorityPublic
+	frame  *candidateLocalAuthorityFrame
+	domain string
+	digest artifact.Digest
+}
 
 type candidateRoutedAuthorityPrivate struct {
 	_        struct{} `cbor:",toarray"`
@@ -26,9 +44,10 @@ type candidateRoutedAuthorityPrivate struct {
 // provenance for a CAS commit. Restoring decrypted authority is a
 // separate actual remote verification operation.
 type CandidateRoutedAuthorityCheckpoint struct {
-	pin      CandidatePinState
-	wire     []byte
-	prepared *CandidatePinReceipt
+	pin          CandidatePinState
+	wire         []byte
+	prepared     *CandidatePinReceipt
+	outboxDigest artifact.Digest
 }
 
 func (c *CandidateRoutedAuthorityCheckpoint) Wire() ([]byte, error) {
@@ -44,12 +63,31 @@ func (c *CandidateRoutedAuthorityCheckpoint) State() (CandidatePinState, error) 
 	return c.pin, nil
 }
 
-func PrepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *CandidatePinState, receipt *CandidatePinReceipt, authority *CandidateScaleAuthorityReceipt, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, cardWire []byte, signer signing.Signer) (*CandidateRoutedAuthorityCheckpoint, error) {
-	return prepareCandidateRoutedAuthorityCheckpoint(ctx, pin, receipt, authority, source, access, cardWire, signer, nil)
+// OutboxDigest is authenticated only when the checkpoint is a valid
+// verified/prepared v3 observation. It is not a publication receipt.
+func (c *CandidateRoutedAuthorityCheckpoint) OutboxDigest() (artifact.Digest, bool) {
+	if c == nil || len(c.wire) == 0 || !c.pin.valid() || c.outboxDigest == (artifact.Digest{}) {
+		return artifact.Digest{}, false
+	}
+	return c.outboxDigest, true
 }
-func prepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *CandidatePinState, receipt *CandidatePinReceipt, authority *CandidateScaleAuthorityReceipt, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, cardWire []byte, signer signing.Signer, session *candidateOCIReadSession) (*CandidateRoutedAuthorityCheckpoint, error) {
+
+func PrepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *CandidatePinState, receipt *CandidatePinReceipt, authority *CandidateScaleAuthorityReceipt, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, cardWire []byte, signer signing.Signer) (*CandidateRoutedAuthorityCheckpoint, error) {
+	return prepareCandidateRoutedAuthorityCheckpoint(ctx, pin, receipt, authority, source, access, cardWire, signer, nil, artifact.Digest{})
+}
+
+// PrepareCandidateRoutedAuthorityCheckpointForOutbox is the explicit
+// separate actual receipt preparation for a staged wrapper. The store
+// must independently require this exact digest before completion.
+func PrepareCandidateRoutedAuthorityCheckpointForOutbox(ctx context.Context, pin *CandidatePinState, receipt *CandidatePinReceipt, authority *CandidateScaleAuthorityReceipt, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, cardWire []byte, signer signing.Signer, digest artifact.Digest) (*CandidateRoutedAuthorityCheckpoint, error) {
+	if digest == (artifact.Digest{}) {
+		return nil, artifact.ErrInvalid
+	}
+	return prepareCandidateRoutedAuthorityCheckpoint(ctx, pin, receipt, authority, source, access, cardWire, signer, nil, digest)
+}
+func prepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *CandidatePinState, receipt *CandidatePinReceipt, authority *CandidateScaleAuthorityReceipt, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, cardWire []byte, signer signing.Signer, session *candidateOCIReadSession, digest artifact.Digest) (*CandidateRoutedAuthorityCheckpoint, error) {
 	if !pin.valid() || !receipt.valid() || !authority.valid() || source == nil || source.source == nil || signer == nil || pin.Value != receipt.value || pin.Value != authority.proof.value ||
-		pin.LocalGeneration != pin.Value.Sequence+1 || receipt.scale != nil && receipt.scale != authority.proof {
+		pin.LocalGeneration != pin.Value.Sequence+1 || digest != (artifact.Digest{}) && pin.Value.Sequence == 0 || receipt.scale != nil && receipt.scale != authority.proof {
 		return nil, artifact.ErrInvalid
 	}
 	p := authority.proof
@@ -86,11 +124,11 @@ func prepareCandidateRoutedAuthorityCheckpoint(ctx context.Context, pin *Candida
 		if err != nil {
 			return nil, err
 		}
-		wire, err := signCandidateRoutedAuthority(body, signer, card)
+		wire, err := signCandidateRoutedAuthority(body, signer, card, digest)
 		if err != nil {
 			return nil, err
 		}
-		return &CandidateRoutedAuthorityCheckpoint{pin: *pin, wire: wire, prepared: receipt}, nil
+		return &CandidateRoutedAuthorityCheckpoint{pin: *pin, wire: wire, prepared: receipt, outboxDigest: digest}, nil
 	})
 }
 func validateCandidateRoutedAuthorityPublic(body *candidateLocalAuthorityPublic) error {
@@ -101,52 +139,72 @@ func validateCandidateRoutedAuthorityPublic(body *candidateLocalAuthorityPublic)
 	shape.Version = candidateLocalAuthorityVersion
 	return validateCandidateLocalAuthorityPublic(&shape)
 }
-func signCandidateRoutedAuthority(body *candidateLocalAuthorityPublic, signer signing.Signer, card *nextwire.DeviceCard) ([]byte, error) {
+func signCandidateRoutedAuthority(body *candidateLocalAuthorityPublic, signer signing.Signer, card *nextwire.DeviceCard, digest artifact.Digest) ([]byte, error) {
 	if err := validateCandidateRoutedAuthorityPublic(body); err != nil {
 		return nil, err
 	}
-	raw, err := artifact.EncodeBounded(body, CandidateLocalAuthorityMaxBytes)
+	var value any = body
+	domain := candidateRoutedAuthorityDomain
+	if digest != (artifact.Digest{}) {
+		if body.Pin.Value.Sequence == 0 {
+			return nil, artifact.ErrInvalid
+		}
+		value = &candidateRoutedOutboxBody{Version: candidateRoutedOutboxVersion, Body: *body, OutboxDigest: digest}
+		domain = candidateRoutedOutboxDomain
+	}
+	raw, err := artifact.EncodeBounded(value, CandidateLocalAuthorityMaxBytes)
 	if err != nil {
 		return nil, err
 	}
-	sig, err := signer.Sign(candidateRoutedAuthorityDomain, raw)
+	sig, err := signer.Sign(domain, raw)
 	if err != nil {
 		return nil, err
 	}
-	if err = signing.Verify(card.Key, candidateRoutedAuthorityDomain, raw, sig); err != nil {
+	if err = signing.Verify(card.Key, domain, raw, sig); err != nil {
 		return nil, err
 	}
 	return artifact.EncodeBounded(candidateLocalAuthorityFrame{Body: raw, Signature: sig}, CandidateLocalAuthorityMaxBytes)
 }
-func decodeCandidateRoutedAuthority(wire []byte) (*candidateLocalAuthorityPublic, *candidateLocalAuthorityFrame, error) {
+func decodeCandidateRoutedAuthority(wire []byte) (*candidateRoutedAuthorityDecoded, error) {
 	var frame candidateLocalAuthorityFrame
 	if err := artifact.DecodeBounded(wire, &frame, CandidateLocalAuthorityMaxBytes); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var body candidateLocalAuthorityPublic
-	if err := artifact.DecodeBounded(frame.Body, &body, CandidateLocalAuthorityMaxBytes); err != nil {
-		return nil, nil, err
+	if err := artifact.DecodeBounded(frame.Body, &body, CandidateLocalAuthorityMaxBytes); err == nil {
+		if e := validateCandidateRoutedAuthorityPublic(&body); e != nil {
+			return nil, e
+		}
+		return &candidateRoutedAuthorityDecoded{public: &body, frame: &frame, domain: candidateRoutedAuthorityDomain}, nil
 	}
-	if err := validateCandidateRoutedAuthorityPublic(&body); err != nil {
-		return nil, nil, err
+	var bound candidateRoutedOutboxBody
+	if err := artifact.DecodeBounded(frame.Body, &bound, CandidateLocalAuthorityMaxBytes); err != nil {
+		return nil, err
 	}
-	return &body, &frame, nil
+	if bound.Version != candidateRoutedOutboxVersion || bound.OutboxDigest == (artifact.Digest{}) || bound.Body.Pin.Value.Sequence == 0 {
+		return nil, artifact.ErrInvalid
+	}
+	if err := validateCandidateRoutedAuthorityPublic(&bound.Body); err != nil {
+		return nil, err
+	}
+	return &candidateRoutedAuthorityDecoded{public: &bound.Body, frame: &frame, domain: candidateRoutedOutboxDomain, digest: bound.OutboxDigest}, nil
 }
 
 // Verify authenticates the local signed observation against an actual
 // independently established card. No authority or monotonicity is
 // inferred from this encrypted byte envelope.
 func VerifyCandidateRoutedAuthorityCheckpoint(wire, cardWire []byte, expected *CandidatePinState) (*CandidateRoutedAuthorityCheckpoint, error) {
-	body, frame, err := decodeCandidateRoutedAuthority(wire)
+	decoded, err := decodeCandidateRoutedAuthority(wire)
 	if err != nil {
 		return nil, err
 	}
-	if err = verifyCandidateRoutedAuthorityFrame(body, frame, cardWire, expected); err != nil {
+	if err = verifyCandidateRoutedAuthorityFrame(decoded, cardWire, expected); err != nil {
 		return nil, err
 	}
-	return &CandidateRoutedAuthorityCheckpoint{pin: body.Pin, wire: bytes.Clone(wire)}, nil
+	return &CandidateRoutedAuthorityCheckpoint{pin: decoded.public.Pin, wire: bytes.Clone(wire), outboxDigest: decoded.digest}, nil
 }
-func verifyCandidateRoutedAuthorityFrame(body *candidateLocalAuthorityPublic, frame *candidateLocalAuthorityFrame, cardWire []byte, expected *CandidatePinState) error {
+func verifyCandidateRoutedAuthorityFrame(decoded *candidateRoutedAuthorityDecoded, cardWire []byte, expected *CandidatePinState) error {
+	body := decoded.public
 	if expected != nil && (!expected.valid() || *expected != body.Pin) {
 		return ErrCandidatePinIdentity
 	}
@@ -157,7 +215,7 @@ func verifyCandidateRoutedAuthorityFrame(body *candidateLocalAuthorityPublic, fr
 	if device != body.Pin.Value.Device {
 		return artifact.ErrAuthority
 	}
-	return signing.Verify(card.Key, candidateRoutedAuthorityDomain, frame.Body, frame.Signature)
+	return signing.Verify(card.Key, decoded.domain, decoded.frame.Body, decoded.frame.Signature)
 }
 func CheckCandidateRoutedAuthorityCheckpointCommit(c *CandidateRoutedAuthorityCheckpoint, receipt *CandidatePinReceipt, next *CandidatePinState) error {
 	if c == nil || !receipt.valid() || !next.valid() || c.prepared != receipt || c.pin != *next || next.Value != receipt.value {
@@ -183,14 +241,15 @@ func RestoreCandidateRoutedAuthorityCheckpoint(ctx context.Context, transport Ca
 	if transport == nil || access == nil || access.Identity == nil || !expected.valid() {
 		return nil, artifact.ErrInvalid
 	}
-	public, frame, err := decodeCandidateRoutedAuthority(wire)
+	decoded, err := decodeCandidateRoutedAuthority(wire)
 	if err != nil {
 		return nil, err
 	}
+	public := decoded.public
 	if public.Pin != *expected || access.Genesis != expected.Value.Root || access.Device != expected.Value.Device {
 		return nil, ErrCandidatePinIdentity
 	}
-	if err = verifyCandidateRoutedAuthorityFrame(public, frame, cardWire, expected); err != nil {
+	if err = verifyCandidateRoutedAuthorityFrame(decoded, cardWire, expected); err != nil {
 		return nil, err
 	}
 	return secretmem.Run(func() (*CandidateRoutedAuthorityReopen, error) {
@@ -210,10 +269,11 @@ func RestoreCandidateRoutedAuthorityCheckpoint(ctx context.Context, transport Ca
 		if err != nil {
 			return nil, err
 		}
-		return verifyCandidateRoutedAuthorityData(ctx, source, access, public, frame, &payload.Baseline, cardWire, b)
+		return verifyCandidateRoutedAuthorityData(ctx, source, access, decoded, &payload.Baseline, cardWire, b)
 	})
 }
-func verifyCandidateRoutedAuthorityData(ctx context.Context, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, public *candidateLocalAuthorityPublic, frame *candidateLocalAuthorityFrame, payload *candidateLocalAuthorityPrivate, cardWire []byte, b CandidateFixtureBudget) (*CandidateRoutedAuthorityReopen, error) {
+func verifyCandidateRoutedAuthorityData(ctx context.Context, source *CandidateDeltaFixtureReader, access *CandidatePinnedCheckpointAccess, decoded *candidateRoutedAuthorityDecoded, payload *candidateLocalAuthorityPrivate, cardWire []byte, b CandidateFixtureBudget) (*CandidateRoutedAuthorityReopen, error) {
+	public := decoded.public
 	base, err := source.source.candidateOperation()
 	if err != nil {
 		return nil, err
@@ -226,7 +286,7 @@ func verifyCandidateRoutedAuthorityData(ctx context.Context, source *CandidateDe
 	if !bytes.Equal(cardWire, trust.cardWire) {
 		return nil, artifact.ErrAuthority
 	}
-	if err = verifyCandidateLocalAuthorityCardDomain(ctx, base, trust, access, &public.Pin.Value, frame, b, candidateRoutedAuthorityDomain); err != nil {
+	if err = verifyCandidateLocalAuthorityCardDomain(ctx, base, trust, access, &public.Pin.Value, decoded.frame, b, decoded.domain); err != nil {
 		return nil, err
 	}
 	state, ready, err := candidateLocalAuthorityStateFromPrivate(public, payload, trust)

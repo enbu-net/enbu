@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/enbu-net/enbu/pkg/artifact"
 	"os"
 
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
@@ -53,6 +54,9 @@ func (s *EncryptedAuthorityCheckpointStore) Commit(ctx context.Context, receipt 
 	return s.commit(ctx, receipt, prepared, card, expected, nil)
 }
 func (s *EncryptedAuthorityCheckpointStore) commit(ctx context.Context, receipt *nexttrust.CandidatePinReceipt, prepared *nexttrust.CandidateRoutedAuthorityCheckpoint, card []byte, expected uint64, hooks *signedCheckpointHooks) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {
+	if _, bound := prepared.OutboxDigest(); bound {
+		return nil, artifact.ErrInvalid
+	}
 	lock, err := s.store.lock(ctx)
 	if err != nil {
 		return nil, err

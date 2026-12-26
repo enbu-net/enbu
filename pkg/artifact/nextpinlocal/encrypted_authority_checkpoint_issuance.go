@@ -10,15 +10,12 @@ import (
 // ReadIssuance returns untrusted persisted pending bytes. The caller
 // must re-establish actual checked intent/publication readback; this
 // local store never contacts the provider or infers success.
-func (s *EncryptedAuthorityCheckpointStore) ReadIssuance(ctx context.Context) (*nexttrust.CandidateIssuance, error) {
-	pending, err := s.store.ReadIssuance(ctx)
+func (s *EncryptedAuthorityCheckpointStore) ReadIssuance(ctx context.Context, card []byte) (*nexttrust.CandidateIssuance, error) {
+	recovery, err := s.ReadRecovery(ctx, card)
 	if err != nil {
 		return nil, err
 	}
-	if !pending.IsScaleAdmission() {
-		return nil, nexttrust.ErrHandoverUnsupported
-	}
-	return pending, nil
+	return recovery.Pending, nil
 }
 
 // StageIssuance stages the exact verified candidate intent before any
@@ -58,7 +55,7 @@ func (s *EncryptedAuthorityCheckpointStore) stageIssuance(ctx context.Context, p
 	if state.Value != prior {
 		return nil, nexttrust.ErrCandidatePinLink
 	}
-	return s.store.stageCheckpointPendingLocked(ctx, lock, pending, raw, beforeReplace)
+	return s.stageRoutedPendingLocked(ctx, lock, current, pending, card, raw, beforeReplace)
 }
 
 // CompleteIssuance requires actual independently verified publication
@@ -75,32 +72,45 @@ func (s *EncryptedAuthorityCheckpointStore) completeIssuance(ctx context.Context
 		return nil, err
 	}
 	defer func() { _ = lock.Close() }()
-	pending, err := s.store.readIssuanceLocked()
+	pending, err := s.readRoutedPendingLocked(card)
 	if errors.Is(err, ErrNoCandidateIssuance) {
 		return s.completedEncryptedIssuance(receipt, card, expected)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if !pending.IsScaleAdmission() {
-		return nil, nexttrust.ErrHandoverUnsupported
-	}
-	if !nexttrust.MatchesCandidateIssuance(pending, receipt) {
+	if !nexttrust.MatchesCandidateIssuance(pending.pending, receipt) {
 		return nil, nexttrust.ErrCandidateIssuanceConflict
+	}
+	current, err := s.readLocked(card, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err = validateRoutedPendingPosition(current, pending); err != nil {
+		return nil, err
+	}
+	state, err := current.State()
+	if err != nil {
+		return nil, err
+	}
+	prior, next := pending.pending.Positions()
+	if state.Value == prior {
+		if digest, ok := prepared.OutboxDigest(); !ok || digest != pending.digest {
+			return nil, nexttrust.ErrCandidateIssuanceConflict
+		}
 	}
 	got, err := s.commitLocked(ctx, lock, receipt, prepared, card, expected, hooks)
 	if err != nil {
 		return nil, err
 	}
-	state, err := got.State()
+	state, err = got.State()
 	if err != nil {
 		return nil, err
 	}
-	_, next := pending.Positions()
-	if state.Value != next {
+	if digest, ok := got.OutboxDigest(); !ok || digest != pending.digest || state.Value != next {
 		return nil, ErrReadbackMismatch
 	}
-	if err = s.store.removeCheckpointPendingLocked(ctx, lock, pending); err != nil {
+	if err = s.removeRoutedPendingLocked(ctx, lock, pending, card); err != nil {
 		return nil, err
 	}
 	return got, nil

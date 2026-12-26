@@ -55,7 +55,7 @@ func TestCandidateRoutedAuthorityOutboxActualV4FreshRestart(t *testing.T) {
 	if got, e := store.Read(ctx, card, &f.state); got == nil || e != nil {
 		t.Fatal(got, e)
 	}
-	if got, e := store.ReadIssuance(ctx); e != nil || !slices.Equal(got.Wire(), exact) {
+	if got, e := store.ReadIssuance(ctx, card); e != nil || !slices.Equal(got.Wire(), exact) {
 		t.Fatal(got, e)
 	}
 	if err = store.Close(); err != nil {
@@ -82,7 +82,7 @@ func TestCandidateRoutedAuthorityOutboxActualV4FreshRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending, err = fresh.ReadIssuance(ctx)
+	pending, err = fresh.ReadIssuance(ctx, card)
 	if err != nil || !slices.Equal(exact, pending.Wire()) {
 		t.Fatal(pending, err)
 	}
@@ -125,7 +125,11 @@ func TestCandidateRoutedAuthorityOutboxActualV4FreshRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	completion := checkRoutedSameOperationPreparation(t, f, prior, delta, &input, &plan.Cut, pub.Bindings)
+	recovery, err := fresh.ReadRecovery(ctx, card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completion := checkRoutedSameOperationPreparation(t, f, prior, delta, &input, &plan.Cut, pub.Bindings, recovery.Digest)
 	receipt, prepared := completion.Receipt, completion.Checkpoint
 	next, changed, err := nexttrust.ApplyCandidatePin(&f.state, receipt, 2)
 	if err != nil || !changed {
@@ -142,7 +146,7 @@ func TestCandidateRoutedAuthorityOutboxActualV4FreshRestart(t *testing.T) {
 	if err != nil || state != *next || state.Value.Sequence != 2 || state.LocalGeneration != 3 {
 		t.Fatal(state, err)
 	}
-	if got, e := fresh.ReadIssuance(ctx); got != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
+	if got, e := fresh.ReadIssuance(ctx, card); got != nil || !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
 		t.Fatal(got, e)
 	}
 	if x.r.publicationCounts() != afterWrites {
@@ -193,7 +197,7 @@ func TestCandidateRoutedAuthorityOutboxActualV4FreshRestart(t *testing.T) {
 	t.Logf("routed v4 partial HEAD/POST/blobPUT/manifestPUT=%d/%d/%d/%d, exact retry=%d/%d/%d/%d, final selected read GET %d/%d", partialWrites.heads-beforeWrites.heads, partialWrites.posts-beforeWrites.posts, partialWrites.blobPuts-beforeWrites.blobPuts, partialWrites.manifestPuts-beforeWrites.manifestPuts, afterWrites.heads-partialWrites.heads, afterWrites.posts-partialWrites.posts, afterWrites.blobPuts-partialWrites.blobPuts, afterWrites.manifestPuts-partialWrites.manifestPuts, m1-m0, b1-b0)
 }
 
-func checkRoutedSameOperationPreparation(t *testing.T, f *signedLocalCheckpointFixture, prior *nexttrust.CandidateRoutedAuthorityReopen, source *nexttrust.CandidateDeltaFixtureReader, input *nexttrust.CandidateScaleDeviceAdmissionInput, cut *nexttrust.CandidateFixtureCut, bindings []nexttrust.CandidateOCIRootBinding) *nexttrust.CandidateRoutedPublication {
+func checkRoutedSameOperationPreparation(t *testing.T, f *signedLocalCheckpointFixture, prior *nexttrust.CandidateRoutedAuthorityReopen, source *nexttrust.CandidateDeltaFixtureReader, input *nexttrust.CandidateScaleDeviceAdmissionInput, cut *nexttrust.CandidateFixtureCut, bindings []nexttrust.CandidateOCIRootBinding, digest artifact.Digest) *nexttrust.CandidateRoutedPublication {
 	t.Helper()
 	ctx := t.Context()
 	x := f.x
@@ -208,7 +212,7 @@ func checkRoutedSameOperationPreparation(t *testing.T, f *signedLocalCheckpointF
 	if err != nil || !changed {
 		t.Fatal(next, changed, err)
 	}
-	baseline, err := nexttrust.PrepareCandidateRoutedAuthorityCheckpoint(ctx, next, receipt, authority, source, &f.access, card, x.f.device.signer)
+	baseline, err := nexttrust.PrepareCandidateRoutedAuthorityCheckpointForOutbox(ctx, next, receipt, authority, source, &f.access, card, x.f.device.signer, digest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +221,7 @@ func checkRoutedSameOperationPreparation(t *testing.T, f *signedLocalCheckpointF
 		t.Fatal("baseline wrote")
 	}
 	provider := &signedServiceTestProvider{key: x.f.device.signer}
-	req := &nexttrust.CandidateRoutedCheckpointPreparation{Current: &f.state, Expected: 2, AcquireSigner: provider.get}
+	req := &nexttrust.CandidateRoutedCheckpointPreparation{Current: &f.state, Expected: 2, OutboxDigest: digest, AcquireSigner: provider.get}
 	stale := *req
 	stale.Expected = 1
 	sm0, sb0, so0 := x.r.counts()
@@ -291,6 +295,9 @@ func routedPrivateForComparison(t *testing.T, f *signedLocalCheckpointFixture, w
 	t.Helper()
 	frame := routedRaw[[][]byte](t, wire)
 	body := routedRaw[[]cbor.RawMessage](t, frame[0])
+	if len(body) == 3 {
+		body = routedRaw[[]cbor.RawMessage](t, body[1])
+	}
 	ciphertext := routedRaw[[]byte](t, body[6])
 	raw, err := enbuage.Decrypt(ciphertext, f.access.Identity)
 	if err != nil {
