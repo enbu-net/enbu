@@ -34,8 +34,8 @@ derives node IDs from actual recipient parent-seal path evidence and
 checks the exact projected next index, binding unchanged refs and the
 changed page. It does not accept a caller-supplied path assertion.
 
-Empty-subtree ordinal holes and depth-growth migration are not specified
-by this slice; explicitly fail closed. Existing legacy direct/sparse
+Empty-subtree ordinal holes remain unsupported; explicitly fail closed.
+A bounded single-depth growth proof is described below. Existing legacy direct/sparse
 candidate paths remain distinct until their other service operations
 are ported. No current-app registration, durable positional mode,
 automatic recovery/shard/discovery migration, production latency
@@ -61,3 +61,46 @@ dependent, no writes). The 64→65 page append is independently
 verified, as is 1000→1001 within one page. All newly introduced
 control objects consumed by readback; incorrect selection and retained
 routes fail closed.
+
+
+## Full old-capacity boundary: single depth growth
+
+This independent extension accepts exactly one level of growth at the
+old four-ary capacity, with complete authenticated dense prior ordinal
+cardinality and exact prior signed references. Arbitrary depth jumps,
+missing ordinals and overflow remain unsupported. The existing
+independent tree-growth verifier checks the promoted old root, its
+previous root child seals and the fresh target chain. The positional
+verifier then derives the promoted ID from the actual checked new root
+slot 0 and the target IDs from the authenticated recipient path. The
+author instead derives the same IDs from the actual introduced tree
+node bytes and exact coordinates, generation and authority.
+
+For depth 1→2 and 2→3, the previous root page is rewritten with the new
+root and promoted old root; old child rows move one level deeper.
+At depth 3→4 the old root page becomes page 0 of the new level with
+only its root ref replaced by the promoted node; add a new page 1.
+At depth 4→5 and higher, existing page payloads and their exact IDs are
+unchanged; prepend the new upper row, shift prior upper rows and append
+the next contiguous page. This does not assert storage availability of
+retained roots or authorize GC, and the immutable prior arrays are
+not mutated.
+
+Actual synthetic loopback OCI publication and independent authority,
+recipient and continuing reader readback, with old roots preseeded:
+
+| Admission | Depth | New control objects | HEAD/POST/blob PUT each | Manifest PUT | Total independent readback GET manifest/blob |
+| --- | --- | ---: | ---: | ---: | --- |
+| 4→5 | 1→2 | 12 | 18 | 3 | 16/82 |
+| 16→17 | 2→3 | 13 | 19 | 3 | 16/101 |
+| 64→65 | 3→4 | 15 | 21 | 3 | 16/156 |
+| 256→257 | 4→5 | 17 | 23 | 3 | 16/104 |
+
+All four have exact live/history 1/1 and all introduced control
+objects independently consumed. Separate pure projections depth 1–5
+assert expected rows, retained page IDs, old-root mismatch, immutable
+prior wire and hole/capacity/overflow rejection. Wrong Join nonce,
+explicit leaf, identity, and missing prior routes fail closed. These
+are individual local synthetic fixture counts, not real provider
+latency or a whole-lifecycle performance target. No product
+activation, durable positional membership or provider writes.

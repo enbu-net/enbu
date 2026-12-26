@@ -214,6 +214,13 @@ func candidatePositionalPacks(s *candidateAuthenticatedScope, prior nextwire.Pat
 	return [][]byte{pageWire, indexWire}, indexID, nil
 }
 func candidateAuthorPositionalAdmission(ctx context.Context, r candidateObjectReader, s *candidateAuthenticatedScope, tree *candidateTreePathPlan, slot uint64, b CandidateFixtureBudget) ([][]byte, nextwire.ObjectID, error) {
+	if tree.depth != s.root.Level {
+		ids, promoted, err := candidateAuthoredGrowthIDs(s, tree, slot, b)
+		if err != nil {
+			return nil, nextwire.ObjectID{}, err
+		}
+		return candidateGrowthPacks(ctx, r, s, tree.root, promoted, slot, ids, b)
+	}
 	ids, err := candidateAuthoredPositionalIDs(s, tree, slot, b)
 	if err != nil {
 		return nil, nextwire.ObjectID{}, err
@@ -225,18 +232,28 @@ func candidateAuthorPositionalAdmission(ctx context.Context, r candidateObjectRe
 	return candidatePositionalPacks(s, prior, tree.root, slot, ids, b)
 }
 func candidateVerifyPositionalAdmission(ctx context.Context, r candidateObjectReader, s, next *candidateAuthenticatedScope, slot uint64, device nextwire.DeviceID, b CandidateFixtureBudget) error {
-	if next.root.Level != s.root.Level {
-		return ErrHandoverUnsupported
-	}
 	role := next.roles[device]
 	if role == nil || role.person.Leaf == nil || *role.person.Leaf != slot || uint64(len(role.positionalPath)) != next.root.Level-1 {
 		return ErrReference
 	}
-	prior, err := candidatePriorPositionalPage(ctx, r, s, slot, b)
-	if err != nil {
-		return err
+	var expected nextwire.ObjectID
+	var err error
+	if next.root.Level != s.root.Level {
+		if next.root.Level != s.root.Level+1 {
+			return ErrHandoverUnsupported
+		}
+		left := candidateOptionalTreeSeal(next.root.Seals, 0)
+		if left == nil {
+			return ErrReference
+		}
+		_, expected, err = candidateGrowthPacks(ctx, r, s, next.trust.anchor.body.Keys.Tree, left.Child, slot, role.positionalPath, b)
+	} else {
+		prior, readErr := candidatePriorPositionalPage(ctx, r, s, slot, b)
+		if readErr != nil {
+			return readErr
+		}
+		_, expected, err = candidatePositionalPacks(s, prior, next.trust.anchor.body.Keys.Tree, slot, role.positionalPath, b)
 	}
-	_, expected, err := candidatePositionalPacks(s, prior, next.trust.anchor.body.Keys.Tree, slot, role.positionalPath, b)
 	if err != nil {
 		return err
 	}

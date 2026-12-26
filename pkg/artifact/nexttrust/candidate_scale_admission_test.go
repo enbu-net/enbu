@@ -14,11 +14,12 @@ import (
 
 func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fixtureMember, b nexttrust.CandidateFixtureBudget) {
 	t.Helper()
-	checkIntegratedAdmissionAt(t, f, members, b, 1000, 6, 2, false)
+	checkIntegratedAdmissionAt(t, f, members, b, 1000, 6, 2, 0)
 }
-func checkIntegratedAdmissionAt(t *testing.T, f candidateBuilt, members []fixtureMember, b nexttrust.CandidateFixtureBudget, slot uint64, treeObjects, rosterChanged int, positional bool) {
+func checkIntegratedAdmissionAt(t *testing.T, f candidateBuilt, members []fixtureMember, b nexttrust.CandidateFixtureBudget, slot uint64, treeObjects, rosterChanged, positionalPacks int) {
 	t.Helper()
 	ctx := t.Context()
+	positional := positionalPacks > 0
 	owner := &members[0]
 	initial := treeEditInitial(f, owner)
 	if positional {
@@ -48,8 +49,11 @@ func checkIntegratedAdmissionAt(t *testing.T, f candidateBuilt, members []fixtur
 	}
 	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "synthetic integrated member"}, Slot: slot, Person: nextwire.PersonID{}, Commits: f.in.Commits[:1]}
 	plan, err := nexttrust.CandidateAuthorScaleAdmissionForTest(ctx, source, in, owner.device.signer, nexttrust.CandidateFirstCutBudget{Fixture: b, MaxMaterialBytes: 8 << 20, MaxChunks: 2, MaxPlanBytes: 16 << 20})
-	if err != nil || plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != treeObjects || plan.RosterChanged != rosterChanged {
-		t.Fatal(plan, err)
+	if err != nil || plan == nil {
+		t.Fatal("author", err)
+	}
+	if plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != treeObjects || plan.RosterChanged != rosterChanged {
+		t.Fatal("unexpected author result", plan.Generation, plan.Participant, plan.TreeIntroduced, plan.RosterChanged)
 	}
 	pre, bindings := fixtureOCIRegistryFor(t, &candidateBuilt{bundles: bundles, locators: locs}, fixtureOCIOptions{})
 	r := newPublishingRegistry()
@@ -90,8 +94,8 @@ func checkIntegratedAdmissionAt(t *testing.T, f candidateBuilt, members []fixtur
 			pathPacks++
 		}
 	}
-	if positional && pathPacks != 2 {
-		t.Fatal("expected one changed positional page and index", pathPacks)
+	if positional && pathPacks != positionalPacks {
+		t.Fatal("unexpected changed positional packs", pathPacks, positionalPacks)
 	}
 	c := r.publicationCounts()
 	m, bg, other := r.counts()
@@ -255,7 +259,26 @@ func TestCandidatePositionalActualScaleAuthor1000AndPageBoundary(t *testing.T) {
 			f := buildMultiFixtureWithMembers(t, opt, members)
 			b := candidateBudget
 			b.Payload.MaxBytes = 1 << 20
-			checkIntegratedAdmissionAt(t, f, members, b, uint64(c.count), c.tree, c.roster, true)
+			checkIntegratedAdmissionAt(t, f, members, b, uint64(c.count), c.tree, c.roster, 2)
+		})
+	}
+}
+
+func TestCandidatePositionalActualGrowth(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		count         int
+		depth         uint64
+		roster, packs int
+	}{{4, 1, 1, 2}, {16, 2, 1, 2}, {64, 3, 1, 3}, {256, 4, 2, 2}} {
+		t.Run(fmt.Sprint(c.count), func(t *testing.T) {
+			t.Parallel()
+			opt := multiFixtureOptions{depth: c.depth, count: c.count, positional: true}
+			members := multiMembers(t, opt)
+			f := buildMultiFixtureWithMembers(t, opt, members)
+			b := candidateBudget
+			b.Payload.MaxBytes = 1 << 20
+			checkIntegratedAdmissionAt(t, f, members, b, uint64(c.count), int(c.depth)+3, c.roster, c.packs)
 		})
 	}
 }
