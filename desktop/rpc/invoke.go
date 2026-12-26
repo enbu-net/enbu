@@ -13,7 +13,7 @@ import (
 // trailing params are zero values, as an omitted argument is in the bindings.
 func decodeParams(t reflect.Type, raw json.RawMessage) ([]reflect.Value, error) {
 	var params []json.RawMessage
-	if len(raw) > 0 && string(raw) != "null" {
+	if len(raw) > 0 && string(raw) != jsonNull {
 		if err := json.Unmarshal(raw, &params); err != nil {
 			return nil, errors.New("params must be an array")
 		}

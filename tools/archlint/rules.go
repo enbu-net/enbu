@@ -1,10 +1,17 @@
 package main
 
 const (
-	artifactPkg       = "pkg/artifact"
-	artifactRepoPkg   = artifactPkg + "/repository"
-	artifactCausalPkg = artifactPkg + "/internal/causal"
-	storagePkg        = "pkg/storage"
+	artifactPkg               = "pkg/artifact"
+	artifactRepoPkg           = artifactPkg + "/repository"
+	artifactCausalPkg         = artifactPkg + "/internal/causal"
+	artifactNextWirePkg       = artifactPkg + "/nextwire"
+	artifactNextCandidatePkg  = artifactPkg + "/internal/nextcandidate"
+	artifactNextTrustPkg      = artifactPkg + "/nexttrust"
+	artifactNextRepoPkg       = artifactPkg + "/nextrepo"
+	artifactNextPinLocalPkg   = artifactPkg + "/nextpinlocal"
+	artifactNextIssuePkg      = artifactPkg + "/nextissuancelocal"
+	artifactNextFixtureOCIPkg = artifactPkg + "/nextfixtureoci"
+	storagePkg                = "pkg/storage"
 )
 
 // graph pins the module's package graph: for each package (a directory
@@ -14,7 +21,7 @@ const (
 // (rank).
 var graph = map[string][]string{
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},
-	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/git", storagePkg, "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge"},
+	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, artifactNextIssuePkg, artifactNextTrustPkg, artifactNextWirePkg, "pkg/signing", "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/git", storagePkg, "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge"},
 	"app/apptest":             {"pkg/fsutil", "pkg/identity", "pkg/signing"},
 	"assets":                  {},
 	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/apperr", artifactPkg, "pkg/auth", "pkg/clock", "pkg/fsutil", "pkg/identity", "pkg/runenv", "pkg/winbridge"},
@@ -24,6 +31,13 @@ var graph = map[string][]string{
 	"pkg/age":                 {"pkg/secretmem"},
 	"pkg/apperr":              {},
 	artifactCausalPkg:         {},
+	artifactNextWirePkg:       {"pkg/age", artifactPkg, "pkg/signing"},
+	artifactNextTrustPkg:      {artifactPkg, artifactNextWirePkg, artifactNextCandidatePkg, "pkg/signing", "pkg/age", "pkg/secretmem"},
+	artifactNextFixtureOCIPkg: {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg},
+	artifactNextRepoPkg:       {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg, artifactNextCandidatePkg, "pkg/age", "pkg/secretmem", "pkg/signing"},
+	artifactNextCandidatePkg:  {artifactPkg, artifactNextWirePkg},
+	artifactNextPinLocalPkg:   {artifactPkg, artifactNextTrustPkg, "pkg/clock", "pkg/fsutil"},
+	artifactNextIssuePkg:      {artifactPkg, artifactNextTrustPkg, artifactNextPinLocalPkg, artifactNextFixtureOCIPkg, "pkg/signing", artifactNextWirePkg},
 	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},
 	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
@@ -82,6 +96,10 @@ var pure = []string{
 	artifactPkg,
 	artifactRepoPkg,
 	artifactCausalPkg,
+	artifactNextWirePkg,
+	artifactNextCandidatePkg,
+	artifactNextTrustPkg,
+	artifactNextRepoPkg,
 	"pkg/age",
 	"pkg/apperr",
 	"pkg/dotenv",
