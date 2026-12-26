@@ -27,6 +27,7 @@ type candidateIssuanceStore interface {
 type Service struct {
 	store               candidateIssuanceStore
 	signed              bool
+	routed              *routedMembershipStore
 	publisher           *nextfixtureoci.LocalFixturePublisher
 	host, control, data string
 	base                []nexttrust.CandidateOCIRootBinding
@@ -105,7 +106,7 @@ func (s *Service) begin(ctx context.Context, plan *nexttrust.VerifiedCandidateIs
 	if s == nil || len(s.base) != step.baseRoots {
 		return nil, artifact.ErrInvalid
 	}
-	if s.signed && !step.scale {
+	if (s.signed && !step.scale) || (s.routed != nil && step.routed == nil) {
 		return nil, nexttrust.ErrHandoverUnsupported
 	}
 	prior, _, err := plan.Positions()
@@ -149,7 +150,7 @@ func (s *Service) readAndResume(ctx context.Context, step issuanceStep, expected
 	if s == nil || len(s.base) != step.baseRoots {
 		return nil, artifact.ErrInvalid
 	}
-	if s.signed && !step.scale {
+	if (s.signed && !step.scale) || (s.routed != nil && step.routed == nil) {
 		return nil, nexttrust.ErrHandoverUnsupported
 	}
 	pending, err := s.store.ReadIssuance(ctx)
@@ -159,7 +160,7 @@ func (s *Service) readAndResume(ctx context.Context, step issuanceStep, expected
 	return s.resume(ctx, pending, step, expected)
 }
 func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuance, step issuanceStep, expected uint64) (*CandidateIssuanceCompletion, error) {
-	if s.signed && !step.scale {
+	if (s.signed && !step.scale) || (s.routed != nil && step.routed == nil) {
 		return nil, nexttrust.ErrHandoverUnsupported
 	}
 	current, err := s.store.Read(ctx)
@@ -199,15 +200,41 @@ func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuan
 	if err != nil {
 		return nil, err
 	}
-	receipt, err := step.pin(ctx, reader, &plan.Cut)
-	if err != nil {
-		return nil, err
-	}
-	state, err := s.store.CompleteIssuance(ctx, receipt, expected)
+	state, receipt, err := s.completeActualReadback(ctx, current, &prior, reader, &plan.Cut, step, expected)
 	if err != nil {
 		return nil, err
 	}
 	return &CandidateIssuanceCompletion{Pin: state, Receipt: receipt, verifiedBindings: slices.Clone(all), cut: plan.Cut}, nil
+}
+
+// The routed store must receive its exact combined publication and
+// prepared checkpoint before it may advance the durable pin. Existing
+// v1/signed and already-next cleanup use the unchanged plain readback.
+func (s *Service) completeActualReadback(ctx context.Context, current *nexttrust.CandidatePinState, prior *nexttrust.CandidatePinValue, reader *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut, step issuanceStep, expected uint64) (*nexttrust.CandidatePinState, *nexttrust.CandidatePinReceipt, error) {
+	if s.routed != nil && current.Value == *prior {
+		req := &nexttrust.CandidateRoutedCheckpointPreparation{Current: current, Expected: expected, AcquireSigner: s.routed.signer}
+		verified, err := step.routed(ctx, reader, cut, req)
+		if err != nil {
+			return nil, nil, err
+		}
+		if verified == nil || verified.Receipt == nil || verified.Checkpoint == nil {
+			return nil, nil, artifact.ErrInvalid
+		}
+		state, err := s.routed.completeChecked(ctx, verified.Receipt, verified.Checkpoint, expected)
+		if err != nil {
+			return nil, nil, err
+		}
+		return state, verified.Receipt, nil
+	}
+	receipt, err := step.pin(ctx, reader, cut)
+	if err != nil {
+		return nil, nil, err
+	}
+	state, err := s.store.CompleteIssuance(ctx, receipt, expected)
+	if err != nil {
+		return nil, nil, err
+	}
+	return state, receipt, nil
 }
 func (s *Service) reader(bindings []nexttrust.CandidateOCIRootBinding) (*nexttrust.CandidateFixtureOCIReader, error) {
 	return nextfixtureoci.NewLocalReader(s.host, s.control, s.data, bindings, s.publication.Roots)

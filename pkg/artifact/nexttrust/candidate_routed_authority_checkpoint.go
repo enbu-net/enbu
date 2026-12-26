@@ -172,6 +172,8 @@ func CheckCandidateRoutedAuthorityCheckpointCommit(c *CandidateRoutedAuthorityCh
 type CandidateRoutedAuthorityReopen struct {
 	Authority *CandidateScaleAuthorityReceipt
 	Reader    *CandidateDeltaFixtureReader
+	proof     *candidateScaleAuthorityReceipt
+	source    *CandidateDeltaFixtureReader
 }
 
 // A fresh process needs only the actual pinned local card, intact pin,
@@ -244,5 +246,5 @@ func verifyCandidateRoutedAuthorityData(ctx context.Context, source *CandidateDe
 	if err = restoreCandidateLocalAuthorityData(ctx, source, trust, access, state, ready, b); err != nil {
 		return nil, err
 	}
-	return &CandidateRoutedAuthorityReopen{Authority: &CandidateScaleAuthorityReceipt{proof: state}, Reader: source}, nil
+	return &CandidateRoutedAuthorityReopen{Authority: &CandidateScaleAuthorityReceipt{proof: state}, Reader: source, proof: state, source: source}, nil
 }

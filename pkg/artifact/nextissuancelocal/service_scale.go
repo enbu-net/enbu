@@ -111,8 +111,7 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, device *nexttrus
 			return nexttrust.VerifyRecoveredCandidateScaleAdmissionIssuance(ctx, delta, &initial, proof, &admission, pending, retained, b)
 		},
 		pin: func(ctx context.Context, r *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut) (*nexttrust.CandidatePinReceipt, error) {
-			all := append(slices.Clone(routes), nexttrust.CandidateDeltaControlBinding{Full: cut.Anchor, Owned: cut.Anchor, Retained: retained})
-			delta, err := nexttrust.NewCandidateDeltaFixtureReader(r, all, maxRoutes)
+			delta, err := candidateScaleReadbackDelta(r, routes, retained, cut, maxRoutes)
 			if err != nil {
 				return nil, err
 			}
@@ -122,5 +121,19 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, device *nexttrus
 			}
 			receipt, _, err := nexttrust.VerifyCandidatePublishedScaleAdmission(ctx, delta, &initial, proof, &admission, cut, b)
 			return receipt, err
+		},
+		routed: func(ctx context.Context, r *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut, req *nexttrust.CandidateRoutedCheckpointPreparation) (*nexttrust.CandidateRoutedPublication, error) {
+			delta, err := candidateScaleReadbackDelta(r, routes, retained, cut, maxRoutes)
+			if err != nil {
+				return nil, err
+			}
+			if device != nil {
+				return nexttrust.VerifyAndPrepareCandidateRoutedScaleDeviceAdmission(ctx, delta, &initial, proof, device, cut, b, req)
+			}
+			return nexttrust.VerifyAndPrepareCandidateRoutedScaleAdmission(ctx, delta, &initial, proof, &admission, cut, b, req)
 		}}, nil
+}
+func candidateScaleReadbackDelta(r *nexttrust.CandidateFixtureOCIReader, routes []nexttrust.CandidateDeltaControlBinding, retained nexttrust.CandidateScaleRetainedRoutes, cut *nexttrust.CandidateFixtureCut, maxRoutes int) (*nexttrust.CandidateDeltaFixtureReader, error) {
+	all := append(slices.Clone(routes), nexttrust.CandidateDeltaControlBinding{Full: cut.Anchor, Owned: cut.Anchor, Retained: retained})
+	return nexttrust.NewCandidateDeltaFixtureReader(r, all, maxRoutes)
 }

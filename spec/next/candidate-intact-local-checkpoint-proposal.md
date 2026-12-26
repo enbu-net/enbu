@@ -569,3 +569,76 @@ plaintext digest, no provider writes during restore or cleanup.
 The candidate is not the existing app's registered service, actual
 native GUI or production owner discovery. No normative CDDL or live
 GHCR behavior is changed.
+
+## Routed shared candidate membership service experiment
+
+The existing candidate service now has an explicitly selected routed
+mode. The original v1, signed-own-read mode and currently shipped
+application registration are unchanged. Its constructor requires the
+intact expected local pin, independently known actual own card/identity
+and known root/Grant access, and a bounded internal set of explicit
+known Join root bindings. It verifies the signed/encrypted local
+checkpoint, reconstructs actual current authority and immutable
+resolver through a fresh loopback read-only transport, and projects
+only that checked authority/reader pair into the existing typed
+service/ScaleStatusSession. It requires actual Join review, selection
+and comparison still; an incoming root provides no automatic approval.
+Wrong expected pin/card/recipient/manifest or missing pending evidence
+fails closed. No caller historical recipe or retained-route map is
+necessary for this candidate constructor.
+
+The existing ordered publication service independently reverifies the
+exact pending bytes before mutation. In routed mode, exact actual
+publication readback uses D8's same-operation descriptor check and
+operation-owned signer only after verification; the new encrypted
+routed checkpoint then completes the exact outbox CAS/cleanup. Existing
+plain/signed paths retain their existing readback and completion.
+When actual independent prior evidence is still in the old session,
+already-next cleanup uses fresh actual plain readback, no publication
+and no new signature. New ready sessions keep only current retained
+routes and current Snapshot/Coverage, permanent owners and unanswered
+known Join roots. This does not mutate old session evidence or delete
+any provider object.
+
+Important bounded recovery limitation: if a process dies after the
+atomic state replacement and before pending cleanup, a fresh process
+has only the new signed local envelope. Pending bytes cannot recreate
+the old independently verified authority/selection proof. The new
+constructor explicitly refuses this fresh already-next cleanup
+condition and preserves exact pin/outbox. Existing in-process prior
+proof permits actual independent retry while required old roots remain
+available. A future separate local encrypted prior-witness outbox
+format and retention contract is required for generalized fresh
+after-replacement cleanup. No automatic previous-proof assumption,
+premature GC, durable remote locator discovery, normative protocol
+change or product startup/CLI/GUI registration is added. This service
+constructor currently builds the existing same-person v4 review port;
+the separate lower v3 routed outbox/combined verifier is tested but a
+new-person application submission/recovery port is outside this slice.
+
+Actual loopback shared-service regression: a v4 operation failed after
+partial publication (HEAD/POST/blobPUT/manifestPUT 6/2/2/1), retained
+the prior signed/encrypted state and exact pending, then restarted from
+a fresh rooted encrypted store and compact current resolver after old
+initial data retirement. Explicit actual Join comparison and existing
+approval selection were rechecked; wrong nonce or altered approval,
+wrong pin/card/identity or known manifest did not publish or acquire the
+completion signer. Fresh exact retry (18/10/10/3) completed seq2/gen3,
+and the immediate compact next session read the same live version
+and original selected plaintext digest. These counts use the shared
+ordered publisher, not the earlier manual loopback ordering or a
+provider/scale performance comparison.
+
+The exact surviving pending bytes were then reintroduced in the test
+to simulate interrupted cleanup after the independently verified
+replacement (actual child-process interruption is separately tested
+at the lower store). A new rooted service handle refused without any
+provider read/write, preserving exact state/pending bytes. The same
+old session retained independently checked prior authority and required
+old roots, explicitly reviewed again, and performed actual independent
+readback with no new signer and no republish before exact cleanup.
+After predecessor data and answered Join retirement, the fresh ready
+service reconstructed the new current compact authority and read the
+same actual two-chunk material digest without provider writes. There
+is still no fresh already-next prior-witness format, real native GUI
+or default product registration in this slice.

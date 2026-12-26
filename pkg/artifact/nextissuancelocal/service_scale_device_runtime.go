@@ -139,6 +139,17 @@ func (s *ScaleStatusSession) completeDeviceRuntime(req *ScaleDeviceAdmissionCont
 	access.Prior = proof
 	access.PriorRoutes = append(slices.Clone(req.Base.PriorRoutes), nexttrust.CandidateDeltaControlBinding{Full: result.cut.Anchor, Owned: result.cut.Anchor, Retained: req.Base.Retained})
 	access.MaxRoutes = req.Base.MaxRoutes
+	if newService.routed != nil {
+		// The compact routed checkpoint has current retained lookup only.
+		// Keep the old session immutable for independently checked cleanup;
+		// the new ready session needs only permanent owners/current data and
+		// explicit unanswered Join candidates, not previous data/route maps.
+		newService.base = compactRoutedRuntimeBindings(newService.base, &result.cut, &req.Admission.Admission.Approval.Join)
+		for i := range len(access.PriorRoutes) - 1 {
+			access.PriorRoutes[i].Retained = nil
+		}
+		access.MaxRoutes = len(req.Base.Retained)
+	}
 	return &ScaleDeviceRuntimeCompletion{CandidateIssuanceCompletion: result, Next: &ScaleStatusSession{service: &newService, access: access, budget: s.budget, identity: s.identity}}, nil
 }
 func (s *ScaleStatusSession) BeginDeviceAdmission(ctx context.Context, p *PreparedScaleDeviceAdmission, maxRetained int, expected uint64) (*ScaleDeviceRuntimeCompletion, error) {
@@ -189,4 +200,21 @@ func (s *ScaleStatusSession) ResumeDeviceAdmission(ctx context.Context, input *n
 		return nil, err
 	}
 	return s.completeDeviceRuntime(req, result)
+}
+
+func compactRoutedRuntimeBindings(bindings []nexttrust.CandidateOCIRootBinding, cut *nexttrust.CandidateFixtureCut, answered *nexttrust.CandidateFixtureLocator) []nexttrust.CandidateOCIRootBinding {
+	return slices.DeleteFunc(bindings, func(binding nexttrust.CandidateOCIRootBinding) bool {
+		loc := binding.Locator
+		switch loc.Role {
+		case nexttrust.CandidateFixtureSnapshotRoot:
+			return loc != cut.Snapshot
+		case nexttrust.CandidateFixtureCoverageRoot:
+			return loc != cut.Coverage
+		case nexttrust.CandidateFixtureJoinRequest:
+			return loc == *answered
+		case nexttrust.CandidateFixtureRootRecord, nexttrust.CandidateFixtureGrantRecord, nexttrust.CandidateFixtureAnchorControl, nexttrust.CandidateFixtureCommitRoot, nexttrust.CandidateFixtureCoverageCarry:
+			return false
+		}
+		return false
+	})
 }

@@ -13,6 +13,7 @@ type issuanceStep struct {
 	baseRoots  int
 	reverify   func(context.Context, *nexttrust.CandidateFixtureOCIReader, *nexttrust.CandidateIssuance) (*nexttrust.VerifiedCandidateIssuance, error)
 	pin        func(context.Context, *nexttrust.CandidateFixtureOCIReader, *nexttrust.CandidateFixtureCut) (*nexttrust.CandidatePinReceipt, error)
+	routed     func(context.Context, *nexttrust.CandidateFixtureOCIReader, *nexttrust.CandidateFixtureCut, *nexttrust.CandidateRoutedCheckpointPreparation) (*nexttrust.CandidateRoutedPublication, error)
 }
 
 func firstStep(input *nexttrust.CandidateFirstCutInput, b nexttrust.CandidateFixtureBudget) issuanceStep {
