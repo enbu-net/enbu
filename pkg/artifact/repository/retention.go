@@ -247,7 +247,10 @@ func (w *Workspace) verifyRetirement(ctx context.Context, c *Checkpoint, jobs []
 		}
 	}
 	for _, job := range jobs {
-		if live[job] {
+		// Deleting a Commit is safe only while its receipts keep the edits
+		// based on it verifiable. One without receipts was never accepted
+		// here: it may be waiting for recovery on some device.
+		if live[job] || job.Kind == storage.ArtifactCommit && !w.register.Applied(job.ID) {
 			return artifact.ErrInvalid
 		}
 	}

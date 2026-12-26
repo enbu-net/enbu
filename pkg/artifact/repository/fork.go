@@ -2,12 +2,14 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 // Branch returns a detached snapshot for review.
@@ -28,8 +30,9 @@ func (c *Controls) Branch(id artifact.Digest) (*Control, error) {
 }
 
 // ResolveControls uses the explicitly selected branch's membership, policy
-// and grants. A fresh cut covers the causal union of all reviewed branches.
-// Each parent's policy must allow the complete transition.
+// and grants. A fresh cut covers the causal union of all reviewed branches,
+// without what a device that may not write on the selected one published only
+// on another. Each parent's policy must allow the complete transition.
 func (r *Repository) ResolveControls(ctx context.Context, c *Controls, scope artifact.ID, selected artifact.Digest, reviewed []artifact.Digest, manager signing.Signer, identity agefile.Identity) (artifact.Digest, error) {
 	heads := c.Heads()
 	if len(heads) < 2 || !slices.Equal(heads, reviewed) || !slices.Contains(heads, selected) {
@@ -40,24 +43,28 @@ func (r *Repository) ResolveControls(ctx context.Context, c *Controls, scope art
 		return artifact.Digest{}, err
 	}
 	merged := &Workspace{repo: r, controls: c.withHead(selected), values: map[artifact.Version]*artifact.Artifact{}, sources: map[artifact.Version]*Epoch{}}
+	base, err := merged.openBranch(ctx, selected, scope, device, identity)
+	if err != nil {
+		return artifact.Digest{}, err
+	}
+	merged.epoch = base.epoch
 	union := newUnion()
+	if err := union.include(base, merged, nil); err != nil {
+		return artifact.Digest{}, err
+	}
 	for _, id := range heads {
-		branch := c.withHead(id)
-		epoch, err := r.OpenEpoch(ctx, branch, scope, device, identity)
-		if err != nil {
-			return artifact.Digest{}, err
-		}
-		w, pending, err := r.OpenWorkspace(ctx, branch, epoch)
-		if err != nil {
-			return artifact.Digest{}, err
-		}
-		if len(pending) != 0 {
-			return artifact.Digest{}, artifact.ErrDependency
-		}
 		if id == selected {
-			merged.epoch = epoch
+			continue
 		}
-		if err := union.include(w, merged); err != nil {
+		w, err := merged.openBranch(ctx, id, scope, device, identity)
+		if err != nil {
+			return artifact.Digest{}, err
+		}
+		barred, err := w.barredCommits(ctx, base)
+		if err != nil {
+			return artifact.Digest{}, err
+		}
+		if err := union.include(w, merged, barred); err != nil {
 			return artifact.Digest{}, err
 		}
 	}
@@ -72,6 +79,64 @@ func (r *Repository) ResolveControls(ctx context.Context, c *Controls, scope art
 	return merged.rotate(ctx, manager, identity, next, nil)
 }
 
+// openBranch loads one head of the fork. A Commit that stays pending blocks
+// the resolution unless its author may not write under the selected head:
+// such a device could otherwise keep the fork open for good.
+func (w *Workspace) openBranch(ctx context.Context, id artifact.Digest, scope artifact.ID, device artifact.Digest, identity agefile.Identity) (*Workspace, error) {
+	branch := w.controls.withHead(id)
+	epoch, err := w.repo.OpenEpoch(ctx, branch, scope, device, identity)
+	if err != nil {
+		return nil, err
+	}
+	view, pending, err := w.repo.OpenWorkspace(ctx, branch, epoch)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range pending {
+		_, header, err := view.verifiedHeader(ctx, w.repo.Store, id)
+		if err != nil {
+			return nil, artifact.ErrDependency
+		}
+		if _, err := w.controls.Head.Writer(scope, header.Author); err == nil {
+			return nil, artifact.ErrDependency
+		}
+	}
+	return view, nil
+}
+
+// barredCommits returns the Commits of this branch that the selected one does
+// not already carry and whose author may not write there. A device removed on
+// the selected branch still holds this branch's key, and could publish under
+// it until the fork is resolved.
+func (w *Workspace) barredCommits(ctx context.Context, selected *Workspace) (map[artifact.Digest]bool, error) {
+	origin, err := w.controls.epochOrigin(w.epoch.Scope, w.epoch.Keys)
+	if err != nil {
+		return nil, err
+	}
+	barred := map[artifact.Digest]bool{}
+	for id := range w.register.Commits() {
+		if selected.register.Applied(id) {
+			continue
+		}
+		_, header, err := w.verifiedHeader(ctx, w.repo.Store, id)
+		if errors.Is(err, storage.ErrNotFound) && !w.current[id] {
+			// Pruned on this branch. Only its last cut still vouches for the
+			// Commit, so its author must hold write access in its place.
+			if _, err := selected.controls.Head.Writer(w.epoch.Scope, origin.control.Author); err != nil {
+				return nil, artifact.ErrDependency
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if _, err := selected.controls.Head.Writer(w.epoch.Scope, header.Author); err != nil {
+			barred[id] = true
+		}
+	}
+	return barred, nil
+}
+
 type branchUnion struct {
 	receipts map[artifact.Version]artifact.Receipt
 	proofs   map[artifact.Digest]artifact.Digest
@@ -81,14 +146,16 @@ func newUnion() *branchUnion {
 	return &branchUnion{receipts: map[artifact.Version]artifact.Receipt{}, proofs: map[artifact.Digest]artifact.Digest{}}
 }
 
-func (u *branchUnion) include(from, to *Workspace) error {
+// include adds a branch without the barred Commits and the edits based on
+// them, which stay outside the new cut like any other late edit.
+func (u *branchUnion) include(from, to *Workspace, barred map[artifact.Digest]bool) error {
 	for _, p := range from.Proofs() {
 		if prior, ok := u.proofs[p.Commit]; ok && prior != p.Shape {
 			return artifact.ErrIncompleteCut
 		}
 		u.proofs[p.Commit] = p.Shape
 	}
-	for _, r := range from.register.Receipts() {
+	for _, r := range from.register.ReceiptsWithout(barred) {
 		u.receipts[r.Version] = r
 	}
 

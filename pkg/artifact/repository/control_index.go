@@ -74,15 +74,44 @@ func (c *Controls) withHead(id artifact.Digest) *Controls {
 }
 
 func (c *Controls) approvedGrant(id artifact.Digest, g *historyGrant) bool {
+	return len(c.grantApprovals(id, g)) > 0
+}
+
+func (c *Controls) grantApprovals(id artifact.Digest, g *historyGrant) map[artifact.Digest]bool {
+	approvals := map[artifact.Digest]bool{}
 	for _, v := range c.grantChildren[g.Control] {
 		if v.control.Author != g.Author {
 			continue
 		}
 		if _, found := slices.BinarySearchFunc(v.control.Grants, id, artifact.CompareDigest); found {
-			return true
+			approvals[v.id] = true
 		}
 	}
-	return false
+	return approvals
+}
+
+// lapsedGrant reports whether the device left the workspace after the grant
+// was approved. A removal ends its grants: approving the device again must not
+// bring them back. The grant stands while some line of Controls from the head
+// to an approval keeps the device a member, so a removal on a branch that a
+// fork resolution did not select does not end it.
+func (c *Controls) lapsedGrant(id artifact.Digest, g *historyGrant) bool {
+	approvals := c.grantApprovals(id, g)
+	seen := map[artifact.Digest]bool{}
+	path := []artifact.Digest{c.Head.id}
+	for len(path) > 0 {
+		v := c.records[path[len(path)-1]]
+		path = path[:len(path)-1]
+		if v == nil || seen[v.id] || v.control.principal(g.Wrap.Device) == nil {
+			continue
+		}
+		if approvals[v.id] {
+			return false
+		}
+		seen[v.id] = true
+		path = append(path, v.control.Parents...)
+	}
+	return true
 }
 
 func (c *Controls) epochOrigin(scope artifact.ID, key artifact.Digest) (*VerifiedControl, error) {

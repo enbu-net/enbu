@@ -1,0 +1,181 @@
+package repository
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/storage"
+)
+
+// branch opens one head of a fork as d sees it.
+func (d *testDevice) branch(t *testing.T, repo *Repository, head artifact.Digest) *Workspace {
+	t.Helper()
+	graph, err := repo.ControlGraph(t.Context(), head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := graph.withHead(head)
+	epoch, err := repo.OpenEpoch(t.Context(), view, artifact.ID{2}, d.Device, d.key.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _, err := repo.OpenWorkspace(t.Context(), view, epoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func (d *testDevice) resolve(t *testing.T, repo *Repository, selected artifact.Digest) error {
+	t.Helper()
+	graph, err := repo.ControlGraph(t.Context(), selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = repo.ResolveControls(t.Context(), graph, artifact.ID{2}, selected, graph.Heads(), d.signer, d.key.Identity)
+	return err
+}
+
+func basedOn(e artifact.Change, parent artifact.Digest) artifact.Change {
+	e.Observed = []artifact.Version{{Commit: parent, Artifact: e.Artifact}}
+	return e
+}
+
+// Two processes of the founder change the roster at once: one removes a
+// device, the other admits one. Until the fork is resolved, the removed
+// device still holds the key of the branch that kept it. What it writes there
+// must not enter through the resolution that selects its removal.
+func TestForkResolutionLeavesOutTheRemovedDevicesCommits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, owner := newTestRepo(t)
+	removed, joiner, peer := newTestDevice(t, 1), newTestDevice(t, 2), newTestDevice(t, 3)
+	owner.admit(t, repo, removed)
+	owner.admit(t, repo, peer)
+	_, base := owner.push(t, owner.open(t, repo), edit(1, inline([]byte("A=1\n"))))
+	_, early := removed.push(t, removed.open(t, repo), edit(2, inline([]byte("B=1\n"))))
+	start := owner.open(t, repo)
+	removal, err := start.Remove(ctx, owner.signer, owner.key.Identity, removed.Device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission, err := start.Admit(ctx, owner.signer, owner.key.Identity, &joiner.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := removed.branch(t, repo, admission)
+	_, late := removed.push(t, other, basedOn(edit(1, inline([]byte("A=late\n"))), base))
+	// One that can never apply must not keep the fork open either.
+	removed.push(t, other, basedOn(edit(5, inline([]byte("E=1\n"))), artifact.Digest{0xee}))
+	peerView := peer.branch(t, repo, admission)
+	_, kept := peer.push(t, peerView, edit(3, inline([]byte("C=1\n"))))
+	_, dependent := peer.push(t, peerView, basedOn(edit(1, inline([]byte("A=2\n"))), late))
+
+	if err := owner.resolve(t, repo, removal); err != nil {
+		t.Fatal(err)
+	}
+	w := owner.open(t, repo)
+	if w.AcceptedCommit(late) || slices.Contains(w.OutsideCut(), late) {
+		t.Error("the removed device's Commit entered through the fork")
+	}
+	if !w.register.Live(artifact.Version{Commit: base, Artifact: artifact.ID{1}}) {
+		t.Error("the removed device's Commit replaced a file")
+	}
+	if !w.AcceptedCommit(early) || !w.AcceptedCommit(kept) {
+		t.Error("lost a Commit from before the removal or from a current member")
+	}
+	if w.AcceptedCommit(dependent) || !slices.Contains(w.OutsideCut(), dependent) {
+		t.Error("a current member's edit based on the late Commit is not offered for recovery")
+	}
+}
+
+// After a branch pruned a Commit, only the author of its cut vouches for it.
+func TestForkResolutionNeedsAVouchedCutForPrunedCommits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		removes func(admin, peer *testDevice) *testDevice
+		want    error
+	}{
+		{"the pruning administrator stays", func(_, peer *testDevice) *testDevice { return peer }, nil},
+		{"the pruning administrator is removed", func(admin, _ *testDevice) *testDevice { return admin }, artifact.ErrDependency},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			repo, owner := newTestRepo(t)
+			admin, peer, joiner := newTestDevice(t, 1), newTestDevice(t, 2), newTestDevice(t, 3)
+			owner.admit(t, repo, admin)
+			owner.admit(t, repo, peer)
+			promote(t, repo, owner, admin)
+			start, view := owner.open(t, repo), admin.open(t, repo)
+			removal, err := start.Remove(ctx, owner.signer, owner.key.Identity, tc.removes(admin, peer).Device)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head, err := view.Admit(ctx, admin.signer, admin.key.Identity, &joiner.Principal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, pruned := admin.push(t, admin.branch(t, repo, head), edit(1, inline([]byte("A=1\n"))))
+			plan, err := admin.branch(t, repo, head).PreparePrune(ctx, admin.signer, admin.key.Identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := admin.branch(t, repo, plan).PruneAt(ctx, admin.signer.Public(), admin.key.Identity, plan); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := repo.Store.FetchHead(ctx, storage.ArtifactCommit, address(pruned)); !errors.Is(err, storage.ErrNotFound) {
+				t.Fatalf("the Commit was not pruned: %v", err)
+			}
+			if err := owner.resolve(t, repo, removal); !errors.Is(err, tc.want) {
+				t.Fatalf("resolution: %v, want %v", err, tc.want)
+			}
+			if tc.want == nil && !owner.open(t, repo).AcceptedCommit(pruned) {
+				t.Error("lost a pruned Commit the other branch still vouches for")
+			}
+		})
+	}
+}
+
+// promote makes a member an administrator, which leaves the epoch unchanged.
+func promote(t *testing.T, repo *Repository, by, device *testDevice) {
+	t.Helper()
+	next, err := by.open(t, repo).nextControl()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Bindings = append(next.Bindings, Binding{Device: device.Device, Role: "admin"})
+	slices.SortFunc(next.Bindings, compareBinding)
+	persistControl(t, repo.Store, next, by.signer)
+}
+
+// A removal on a branch that the resolution did not select ends no grant.
+func TestHistoryGrantSurvivesAnUnselectedRemoval(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, owner := newTestRepo(t)
+	first := owner.open(t, repo)
+	_, old := owner.push(t, first, edit(1, inline([]byte("A=1\n"))))
+	device, joiner := newTestDevice(t, 1), newTestDevice(t, 2)
+	owner.admit(t, repo, device)
+	if _, err := owner.open(t, repo).GrantEarlierEpoch(ctx, owner.signer, owner.key.Identity, device.Device, first.KeysID()); err != nil {
+		t.Fatal(err)
+	}
+	start := owner.open(t, repo)
+	if _, err := start.Remove(ctx, owner.signer, owner.key.Identity, device.Device); err != nil {
+		t.Fatal(err)
+	}
+	admission, err := start.Admit(ctx, owner.signer, owner.key.Identity, &joiner.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.resolve(t, repo, admission); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := device.open(t, repo).historicalCommit(ctx, repo.Store, device.Device, device.key.Identity, old); err != nil {
+		t.Fatalf("the grant ended with a removal nobody selected: %v", err)
+	}
+}

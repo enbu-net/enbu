@@ -152,3 +152,29 @@ func (r *Register) Receipts() []Receipt {
 	slices.SortFunc(out, func(a, b Receipt) int { return CompareVersions(a.Version, b.Version) })
 	return out
 }
+
+// ReceiptsWithout is Receipts without the dropped Commits and every Commit
+// that depends on one of them, so the rest still replays as a whole.
+func (r *Register) ReceiptsWithout(drop map[Digest]bool) []Receipt {
+	receipts := r.Receipts()
+	if len(drop) == 0 {
+		return receipts
+	}
+	children := make(map[Digest][]Digest)
+	for i := range receipts {
+		for _, parent := range receipts[i].Observed {
+			children[parent.Commit] = append(children[parent.Commit], receipts[i].Version.Commit)
+		}
+	}
+	gone := make(map[Digest]bool, len(drop))
+	path := slices.Collect(maps.Keys(drop))
+	for len(path) > 0 {
+		id := path[len(path)-1]
+		path = path[:len(path)-1]
+		if !gone[id] {
+			gone[id] = true
+			path = append(path, children[id]...)
+		}
+	}
+	return slices.DeleteFunc(receipts, func(v Receipt) bool { return gone[v.Version.Commit] })
+}
