@@ -18,6 +18,7 @@ type fixturePublishingRegistry struct {
 	serial                                         int
 	heads, posts, blobPuts, manifestPuts, accepted int
 	dropNextBlob                                   bool
+	errorAfterManifestAccepted                     bool
 }
 
 func newPublishingRegistry() *fixturePublishingRegistry {
@@ -146,6 +147,13 @@ func (r *fixturePublishingRegistry) putManifest(w http.ResponseWriter, req *http
 	path := prefix + "/manifests/" + d.String()
 	r.responses[path] = fixtureOCIResponse{body: raw, media: ocispec.MediaTypeImageManifest, digest: d}
 	r.accepted++
+	if r.errorAfterManifestAccepted {
+		// Test-only response failure after actual exact immutable
+		// manifest acceptance. Caller must independently read back;
+		// this does not simulate a process crash or a lost connection.
+		http.Error(w, "synthetic post-accept response failure", http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Location", path)
 	w.Header().Set("Docker-Content-Digest", d.String())
 	w.WriteHeader(http.StatusCreated)

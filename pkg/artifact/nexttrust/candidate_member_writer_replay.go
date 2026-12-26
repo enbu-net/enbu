@@ -127,7 +127,10 @@ func candidateMemberSingleBase(core *replayCoreResult, e *CandidateMemberEdit) (
 	return match, nil
 }
 func candidateCheckMemberWriterBases(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, w *candidateMemberWriterReplay, edits []CandidateMemberEdit, b CandidateFixtureMaterialBudget) error {
-	material := &candidateMaterialContext{reader: reader, budget: b}
+	return candidateCheckMemberWriterBasesWithContext(ctx, scope, w, edits, &candidateMaterialContext{reader: reader, budget: b})
+}
+
+func candidateCheckMemberWriterBasesWithContext(ctx context.Context, scope *candidateAuthenticatedScope, w *candidateMemberWriterReplay, edits []CandidateMemberEdit, material *candidateMaterialContext) error {
 	for i := range edits {
 		e := &edits[i]
 		if e.Kind == CandidateMemberCreate {

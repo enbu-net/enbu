@@ -101,20 +101,27 @@ func PrepareCandidateScaleMemberCommit(ctx context.Context, source *CandidateDel
 		if err != nil {
 			return nil, err
 		}
-		public := &CandidateFixtureInput{Genesis: in.Genesis, Root: in.Root, Grant: in.Grant, Anchor: w.anchor, Snapshot: w.snapshot, Device: in.Device, PathMode: w.mode}
-		trust, err := checkCandidatePublicTrustAtSequence(ctx, reader, public, w.position.Sequence, b.Fixture)
-		if err != nil {
-			return nil, err
-		}
-		p := &w.position
-		if trust.anchor.ref != p.Anchor || trust.grant.ref != p.Grant || trust.grant.root.ref != p.Root || trust.grant.body.Term != p.Term || trust.grant.body.Authority != p.Device || trust.anchor.body.Workspace != p.Workspace || trust.anchor.body.Scope != p.Scope {
-			return nil, ErrCandidatePinIdentity
-		}
-		scope, err := candidateOpenTransitionScope(ctx, reader, trust, in.Identity, b.Fixture)
+		scope, err := candidateOpenScaleMemberScope(ctx, reader, in, b.Fixture)
 		if err != nil {
 			return nil, err
 		}
 		defer scope.close()
 		return candidateAuthorMemberCurrent(ctx, reader, scope, &w.snapshot, in.Selected, in.Edits, signer, b)
 	})
+}
+
+// Reopen actual current member scope only after the caller validated
+// its own exact accepted witness/position. Never asserts an authority.
+func candidateOpenScaleMemberScope(ctx context.Context, reader candidateObjectReader, in *CandidateScaleMemberWriterInput, b CandidateFixtureBudget) (*candidateAuthenticatedScope, error) {
+	w := in.Witness
+	public := &CandidateFixtureInput{Genesis: in.Genesis, Root: in.Root, Grant: in.Grant, Anchor: w.anchor, Snapshot: w.snapshot, Device: in.Device, PathMode: w.mode}
+	trust, err := checkCandidatePublicTrustAtSequence(ctx, reader, public, w.position.Sequence, b)
+	if err != nil {
+		return nil, err
+	}
+	p := &w.position
+	if trust.anchor.ref != p.Anchor || trust.grant.ref != p.Grant || trust.grant.root.ref != p.Root || trust.grant.body.Term != p.Term || trust.grant.body.Authority != p.Device || trust.anchor.body.Workspace != p.Workspace || trust.anchor.body.Scope != p.Scope {
+		return nil, ErrCandidatePinIdentity
+	}
+	return candidateOpenTransitionScope(ctx, reader, trust, in.Identity, b)
 }
