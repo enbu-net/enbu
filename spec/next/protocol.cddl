@@ -1,0 +1,609 @@
+; Next protocol wire records (draft). spec/next/README.md gives the rules
+; that CDDL cannot express: who may sign, how each record is verified and
+; which state transitions are allowed. Every record uses deterministic CBOR
+; (RFC 8949 section 4.2.1).
+
+object = signed-record / pack / device-card
+
+digest = bstr .size 32              ; SHA-256
+id = bstr .size 16                  ; random
+pack-ref = digest                   ; object ID of a pack
+
+; A statement is what signers sign. Its ID is SHA-256 of the body bytes;
+; the object ID is SHA-256 of the whole signed record. Two signature sets
+; over one body are one statement: forks are judged by statement ID.
+record-ref = [
+  statement: digest,
+  object: digest,
+]
+
+signed-record = [
+  body: bstr .cbor statement,
+  signatures: [+ signature],
+]
+
+; Signing and verifying use pkg/signing as it is:
+; Signer.Sign("enbu.sig.v1", tagged-body) and signing.Verify with the same
+; domain and bytes. tagged-body is deterministic CBOR of [kind, body], with
+; kind the statement's first field and body its exact bytes, so a signature
+; never moves between kinds. pkg/signing joins domain and message with NUL,
+; and each composite half signs
+; "enbu.composite-signature.v1" || NUL || alg || NUL || "enbu.sig.v1" ||
+; NUL || tagged-body (ML-DSA context "enbu", P-256 as fixed-width r || s).
+tagged-body = [kind: tstr, body: bstr]
+signature = [
+  signer: device-id,
+  value: bstr,
+]
+
+statement = root / grant / anchor / commit / join-request
+
+; pkg/signing's PublicKey as deterministic CBOR: ML-DSA-87 (2,592 bytes)
+; followed by Ed25519 (32) or compressed P-256 (33), checked by
+; PublicKey.Validate. It appears only inside a device-card.
+public-key = {
+  "alg": "mldsa87-ed25519",
+  "key": bstr .size 2624,
+} / {
+  "alg": "mldsa87-p256",
+  "key": bstr .size 2625,
+}
+
+; The one identifier of a device, and of a Recovery Code key: SHA-256 of
+; its device-card's deterministic CBOR encoding (the card's object ID).
+; Every record that names a signer, an author, an Authority, a seat or a
+; seal recipient uses it; a verifier fetches the card by it (cached
+; forever) for the key and the recipient.
+device-id = digest
+
+; age hybrid recipient: "age1pq1..." (ML-KEM-768 + X25519) or
+; "age1tagpq1..." (ML-KEM-768 + P-256 hardware).
+recipient = tstr
+
+; The genesis Root has no previous and no workspace: the workspace ID is
+; the first 16 bytes of its statement ID. Every later record names it.
+root = [
+  kind: "enbu.root",
+  version: 1,                       ; record format, not the update number
+  number: uint,                     ; 0 in genesis, previous number + 1;
+                                    ; storage name r-{number}
+  workspace: id / null,             ; null only in the genesis Root
+  previous: record-ref / null,      ; null only in the genesis Root
+  threshold: uint,                  ; 1 <= threshold <= number of device-signers
+                                    ; (Recovery Code keys do not count), so device
+                                    ; keys alone can act and there is always an admin
+  signers: [+ root-signer],         ; no two cards (device or Recovery Code)
+                                    ; with the same signing public key
+  directory: id,                    ; the scope whose artifacts list every scope
+  recovery: recovery-progress / null,
+  grants: [* record-ref],           ; each scope's Grant that stays active under
+                                    ; this Root (historically valid under an older
+                                    ; one); a scope left out waits for a Grant under
+                                    ; this Root. Empty in genesis.
+]
+
+; Present while a Recovery Code replacement is under way: the old code
+; stays a signer, and a recipient of scopes not moved yet, until every
+; scope the old code reads has its current data key wrapped to the new
+; code and not to the old one; the Root update that removes it sets null.
+; The new code's recovery-signer carries the old code's scopes.
+; Root update A fixes `scopes`: the scopes its `grants` carry that the old
+; code reads. Later updates only remove moved scopes; a scope registered
+; meanwhile under the current Root starts with the new code only, and one
+; registered under an older Root is held (directory-entry) and never added.
+; Root update B (recovery null) is valid only when this list is empty.
+recovery-progress = [
+  old-key: device-id,                 ; the Recovery Code key being replaced
+  scopes: [* id],                   ; scopes the old code reads not moved yet, sorted
+]
+
+; The Root carries its signers' cards whole, so it verifies on its own.
+root-signer = device-signer / recovery-signer
+device-signer = [
+  card: device-card,
+  recovery: false,
+]
+; A Recovery Code key also names the scopes whose tree root must be sealed
+; to it (null: every scope).
+recovery-signer = [
+  card: device-card,
+  recovery: true,
+  scopes: [* id] / null,
+]
+
+grant = [
+  kind: "enbu.grant",
+  version: 1,
+  workspace: id,
+  scope: id,
+  root: record-ref,
+  previous: record-ref / null,      ; the Grant this term follows
+  term: uint,                       ; greater than every term it follows
+  authority: device-id,
+  base: record-ref / null,          ; null: emergency, membership re-approved
+  membership: digest / null,        ; emergency only: the roster commitment
+                                    ; (below) the first Anchor must carry
+]
+
+; seq starts at 0 in every term. The first Anchor of a term has
+; previous = null (emergency) or, normally, the Grant's base or an Anchor
+; of the base's Grant descending from it: the base is a lower bound, and
+; the new Authority continues from the newest old-term Anchor it finds
+; after publishing the Grant.
+; Two Anchors with the same grant and seq are an equivocation.
+anchor = [
+  kind: "enbu.anchor",
+  version: 1,
+  workspace: id,
+  scope: id,
+  grant: record-ref,
+  seq: uint,
+  previous: record-ref / null,
+  horizon: record-ref / null,       ; oldest Anchor on this Anchor's previous chain
+                                    ; (any term) whose coverage pack is kept; null
+                                    ; means this Anchor itself (when nothing before
+                                    ; is known), which no record-ref can name
+  snapshot: pack-ref,               ; encrypted; in its own Snapshot root
+  snapshot-digest: digest,          ; HMAC-SHA-256 of the Snapshot's audit view
+                                    ; (below), keyed from this Anchor's data key
+  history: pack-ref,                ; encrypted: bounded display history index; in
+                                    ; the Snapshot root (next_display_history)
+  coverage: pack-ref,               ; encrypted; in its own root c-{scope}-{term}-{seq},
+                                    ; never referenced by the Anchor's root, deleted
+                                    ; once the horizon passes this Anchor
+  deletions: pack-ref / null,       ; encrypted; in its own root d-{scope}-{term}-{seq};
+                                    ; unfinished deletion plan; run as
+                                    ; soon as this Anchor is published
+  keys: keys-head,                  ; membership and key distribution (keys.md)
+]
+
+; The edit itself, its observed versions and its origin live in the
+; encrypted changes pack. Only the author and the Anchor are public.
+commit = [
+  kind: "enbu.commit",
+  version: 1,
+  workspace: id,
+  scope: id,
+  anchor: record-ref,
+  author: device-id,                ; the signer, an active device of a person
+                                    ; with "write" in the Anchor's roster
+  changes: pack-ref,
+]
+
+pack = [
+  kind: "enbu.pack",
+  version: 1,
+  workspace: id,
+  scope: id,
+  content: pack-kind,
+  payload: bstr,                    ; key-tree kinds: plaintext;
+                                    ; material: one chunk encrypted under its
+                                    ; version's DEK; roster-page: AES-256-GCM
+                                    ; under its page key (roster-ref.key);
+                                    ; every other kind (roster-index
+                                    ; included): AES-256-GCM under the
+                                    ; scope data key. See pack-aead.
+]
+
+; pack-aead: every encrypted payload is nonce (12 random bytes) || ciphertext
+; with tag, AES-256-GCM, key = the DEK (material), the page key
+; (roster-page) or the scope data key (every other encrypted kind), and
+; AAD = deterministic CBOR of [kind, version, workspace, scope, content]
+; from this pack, so a payload cannot move to another pack kind or scope.
+; age is not used here: it has no recipient for a raw 32-byte key.
+
+pack-kind = "snapshot" / "coverage" / "deletions" /
+            "changes" / "material" / "history-index" / "history-page" /
+            roster-kind / key-tree-kind
+
+; keys.md: the roster is encrypted, the tree and the seats are not.
+roster-kind = "roster-index" / "roster-page"
+key-tree-kind = "seat-index" / "seat-page" / "tree-root" / "tree-node" /
+                "tree-leaf" / "path-index" / "path-page"
+
+; ---- Pack payloads (after decryption) ----
+
+version-id = [
+  commit: digest,                   ; statement ID of the Commit
+  artifact: id,
+]
+
+changes = [
+  observed-anchor: record-ref,
+  origin: origin / null,
+  edits: [+ edit],
+]
+
+; An auto-import names the Commit it republishes (itself possibly an
+; import) and the author of the original edit. Every reader accepts it by
+; the same rule as any Commit: the signer and `author` are writers of this
+; Anchor, observed versions are known, the shape is valid. No reader
+; fetches the source. Whether the source is done is the Authority's
+; decision, certified in the next Anchor's coverage pack (`handles`).
+; A reviewed recovery (reviewed = true) is the author's own new edit: its
+; observed versions are the ones the person reviewed, and `commit` is
+; audit information only (it need not be stored).
+origin = [
+  commit: record-ref,               ; the source Commit
+  author: device-id,                ; signer of the original edit
+  reviewed: bool,                   ; true only when this Commit is signed by
+                                    ; `author`: a person's choice, which may keep
+                                    ; a creation whose Anchor is behind the horizon
+]
+
+edit = [
+  artifact: id,
+  create: creation / null,          ; set when observed is empty, unless the
+                                    ; artifact already exists for the verifier
+                                    ; (an import whose base a cut replaced)
+  observed: [* version-id],
+  base: version-id / null,          ; merge hint only: the version the edit started
+                                    ; from (an import keeps its original edit's, even
+                                    ; when its observed list was cut down); replaces
+                                    ; nothing and authorizes nothing
+  value: artifact / null,           ; null deletes (a tombstone)
+]
+
+; artifact = SHA-256("enbu.artifact.v1" || anchor statement ID || nonce)[0:16].
+; The anchor is the Commit's own, or for an import one before the import's
+; Anchor whose next Anchor is at or after the verifier's horizon (so the
+; creation's Coverage status is known; any, if origin.reviewed).
+creation = [
+  anchor: record-ref,
+  nonce: bstr .size 16,
+]
+
+artifact = [
+  metadata: metadata,
+  material: material,
+]
+
+metadata = [
+  name: tstr,
+  media-type: tstr,
+  merge: "opaque" / "text" / "dotenv",
+  tags: [* tstr],
+  annotations: { * tstr => tstr },
+]
+
+material = inline-material / blob-material
+inline-material = [0, data: bstr]
+
+; Large values are split into fixed 4 MiB plaintext chunks, each encrypted
+; with the per-version data key as its own blob. The Commit's root holds
+; the chunks it introduced; Snapshot roots hold the chunks of every value
+; they keep. A chunk is found by its object ID, never by a root, so a
+; record never names the root that contains it. A range read fetches
+; chunks offset / CHUNK_SIZE to (offset + length - 1) / CHUNK_SIZE.
+blob-material = [
+  1,
+  size: uint,
+  sha256: digest,                   ; plaintext identity
+  dek: bstr,                        ; per-version data key
+  chunks: [+ digest],               ; object IDs of the encrypted chunks, in order
+]
+
+; Candidates are sorted by version (artifact, then commit, bytewise) and
+; appear once, so every device that derives the same Snapshot encodes the
+; same bytes.
+snapshot = [* candidate]
+candidate = [
+  version: version-id,
+  value: artifact / null,
+  author: device-id,                ; the signer, or origin.author when the
+                                    ; Authority certified the import's source at
+                                    ; this cut (it is in this Anchor's handles);
+                                    ; display only, named through the roster; a
+                                    ; device no roster page lists shows as a
+                                    ; former member
+  previous: [version: version-id, value: artifact] / null,
+                                    ; text and dotenv only: the version this candidate
+                                    ; replaced, kept (with its material) while the
+                                    ; candidate stands, as a three-way merge base;
+                                    ; null in an Anchor that adds a reader; later only
+                                    ; set to a version current in that Anchor's
+                                    ; Snapshot or accepted after it
+]
+
+; The audit view is the snapshot with every blob-material replaced by
+; its plaintext identity [size, sha256], in the same order. dek and chunks
+; are left out: they change when a reader removal encrypts the values
+; again, and a wrong one is caught when the value is read (sha256).
+;   key    = HKDF-SHA-256(ikm = data key of this Anchor's generation,
+;                         salt = scope, info = "enbu.snapshot.digest.v1", 32)
+;   digest = HMAC-SHA-256(key, deterministic CBOR of the audit view)
+; The Authority checks its stored pack against the digest before publishing
+; the Anchor, and every device that fetches the pack checks it before use.
+; Only readers can compute it; storage sees an opaque value that repeats
+; only when the same generation holds the same state.
+audit-identity = [size: uint, sha256: digest]
+
+; `covered`: the Commits this Anchor applied. `handles`: stored late
+; Commits the Authority read and found carried by a covered Commit (an
+; import with the same values whose observed versions are a subset, a
+; reviewed recovery by the same author, or an import identical to one of
+; those), down the Origin chain. Pruning deletes a late Commit only when an
+; Anchor it keeps lists it. Both lists are kept back to the horizon like
+; the rest of the pack; nothing carries over between Anchors.
+coverage = [
+  covered: [* digest],              ; sorted statement IDs
+  handles: [* digest],              ; sorted statement IDs
+]
+
+; The current key opens only the index of opaque ciphertext object IDs.
+; Do not put activity metadata, even truncation flags or deletion counts, in
+; it. The page is encrypted with the key of the Anchor whose Commits it
+; describes, NOT the new Anchor's key. Carry the ciphertext on rekey.
+history-index = [
+  pages: [0*64 pack-ref],            ; oldest first; display order lives in pages
+]
+history-page = [
+  covered-under: record-ref,        ; accepted edit context (previous Anchor)
+  term: uint,                       ; cut that sealed this page
+  seq: uint,
+  previous-audience-page: pack-ref / null,
+  accepted-at: uint / null,         ; optional issuer-reported UTC Unix seconds
+  omitted-groups: uint,             ; canonical prefix omitted from this cut
+  groups: [1*64 history-group],
+]
+
+; An optional explicit grant is a sealed copy, not a storage record or a
+; key change. The recipient gets only the selected summary. The issuer
+; signs grant-body in the ordinary signature domain; age encrypts the
+; entire copy to the target's card recipient. The copy stays outside normal sync.
+history-copy = [
+  grant-body: bstr .cbor history-grant,
+  approval: signature,             ; current Authority, also a prior page reader
+  summary: bstr .cbor history-page,
+]
+history-grant = [
+  kind: "enbu.history-grant",
+  version: 1,
+  workspace: id,
+  scope: id,
+  approval-anchor: record-ref,
+  target: device-id,                ; a current reader's device
+  source-page: pack-ref,
+  summary-digest: digest,           ; SHA-256 of exact plaintext summary CBOR
+]
+
+history-group = [
+  commit: digest,                   ; covered Commit statement (not handles)
+  author: device-id,                ; signer, or original author if certified
+  origin: [source: digest, reviewed: bool] / null,
+  edit-count: uint,
+  edits: [1*1024 history-edit] / null, ; null: whole group's detail omitted
+]
+history-edit = [
+  artifact: id,
+  operation: "set" / "delete",      ; CBOR list position is the edit ordinal
+]
+
+deletions = [* digest]              ; exact object IDs still to delete
+
+; The directory scope is an ordinary scope (readable by every member):
+; each other scope is one artifact there, created, renamed and removed by
+; ordinary Commits, whose value must decode as a directory-entry (receivers
+; refuse a Commit whose value does not). Its Snapshot is an ordinary
+; snapshot pack.
+;
+; The registration is accepted once its first Grant (`grant`) was ever
+; active: signed under the then current Root (`root`), or carried by a later
+; Root. An accepted scope is active exactly when its current Grant (the
+; newest of its succession) is active; handovers never change the entry.
+; An entry whose first Grant no Root carried is held: no Grant of it is
+; active, nobody writes into it, and no recovery gate counts it, until a
+; Root update after recovery carries a new Grant (whose first Anchor seals
+; the tree root to the current code keys).
+directory-entry = [
+  scope: id,
+  name: tstr,
+  root: record-ref,                 ; the Root the registering device saw
+  grant: record-ref,                ; the scope's first Grant, under that Root
+]
+
+; ---- Recovery Kit (printed, never stored by enbu) ----
+
+recovery-kit = [
+  kind: "enbu.recovery-kit",
+  version: 1,
+  suite: "enbu.recovery.v1",
+  salt: bstr .size 32,              ; random, public
+  genesis: record-ref,
+  storage: tstr,
+]
+
+; ---- Membership and key distribution (keys.md) ----
+;
+; Every Anchor names a keys-head. Only the roster (index and pages) is
+; encrypted under the scope data key; the tree, path index and seat index
+; are plaintext, because a device must reach its leaf before it holds that
+; key. Writers are the active devices of persons with "write" (a writer
+; always reads); readers are the persons with "read", one leaf each.
+
+; Roster commitment, for an emergency Grant's `membership` digest: SHA-256 of
+; the deterministic CBOR encoding (RFC 8949 section 4.2.1) of every
+; person of the first Anchor's roster, in page order, as one array
+; of decrypted payloads. Page keys and the index are left out, so the
+; digest depends on membership only; a verifier decrypts the pages and
+; compares before it accepts the Anchor.
+roster-commitment = [* person]
+
+; `root` is the newest Root the publisher knew: the Root the Anchor's
+; Grant names or a later one on the same chain (a carried Grant may name
+; an older Root than the code keys in force). A verifier fetches Roots up
+; to it if it is behind. `recovery` has one seal per recovery-signer of
+; that Root whose scopes include this scope; while that Root's `recovery`
+; names an old code key, the seal to that key is optional (a moved scope
+; has dropped it), every other one is required. Two checks apply:
+; - history: a keys-head on the device's verified chain stays valid
+;   history, even sealed to a code key a later Root removed;
+; - activation: the keys-head of the Anchor a device pins and uses must not
+;   seal to a code key that any Root up to max(its Root pin, `root`)
+;   removed, so a removed code key is excluded monotonically and is never
+;   required again. A device never seals new data to such a key.
+keys-head = [
+  root: record-ref,                 ; newest Root the publisher knew
+  recovery: [* recovery-seal],      ; current tree root sealed to the code keys
+  roster: pack-ref,                 ; roster-index pack (encrypted)
+  seats: pack-ref,                  ; seat-index pack (plaintext)
+  tree: pack-ref,                   ; tree-root pack (plaintext)
+  paths: pack-ref,                  ; path-index pack (plaintext)
+  generation: uint,                 ; tree generation; +1 on every refresh
+  skips: [* record-ref],            ; Anchors at seq - 1, - 2, - 4, ... in this term
+]
+
+recovery-seal = [
+  to: device-id,                    ; the recovery-signer; sealed to its card's
+                                    ; recipient
+  enc: bstr,                        ; HPKE encapsulated key; info as for child-seal
+                                    ; with level = 0 and index = 0
+  ct: bstr,                         ; sealed tree root secret
+]
+
+; The immutable public part of a device (or a Recovery Code key): what
+; its join request carried. Its object ID is the device-id. It names no
+; workspace, so the genesis Root can carry its signers' cards; a device's
+; keys are made for one workspace anyway.
+device-card = [
+  kind: "enbu.device-card",
+  version: 1,
+  key: public-key,
+  recipient: recipient,
+]
+
+roster-index = [* roster-ref]       ; ordered by first person, ascending
+roster-ref = [
+  first: id,                        ; lowest person id on the page
+  page: pack-ref,                   ; roster-page pack
+  key: bstr,                        ; the page key, AES-256-GCM under the
+                                    ; current data key (nonce || ct), AAD =
+                                    ; "enbu.roster.v1" || workspace || scope
+                                    ; || generation (8 bytes big-endian) ||
+                                    ; page digest
+]
+roster-page = [* person]            ; at most 64 persons, sorted by person id
+
+person = [
+  id: id,
+  name: tstr,
+  rights: [+ right],                ; in this order, each at most once:
+                                    ; ["read"] or ["read", "write"]
+  leaf: uint / null,                ; position in the tree; null while the person
+                                    ; has no active device (keys.md, Suspending)
+  devices: [+ roster-device],
+]
+
+; The rights a person holds in the scope (README, Trust plane). A writer
+; always also reads, so "write" never appears without "read"; losing
+; "read" takes "write" with it. Administration is not a right here: it
+; belongs to Root signers and the scope's Authority.
+right = "read" / "write"
+
+roster-device = [
+  device: device-id,
+  approval: bstr .size 16,          ; drawn at random at each (re)approval, so a
+                                    ; device that pinned a revocation sees an
+                                    ; explicit re-approval as a new value
+  state: "active" / "suspended",
+]
+
+; Plaintext tree records. Seals are HPKE (RFC 9180) base mode, KEM
+; MLKEM768X25519 (X-Wing), HKDF-SHA256, AES-256-GCM, with
+; info = "enbu.tree.v1" || workspace || scope || generation || level ||
+; index || slot (each integer as 8 bytes big-endian), where generation is
+; the record's own: unchanged subtrees are shared across Anchors and keep
+; the generation they were sealed in.
+tree-root = [
+  generation: uint,                 ; equals the keys-head generation
+  level: uint,                      ; tree depth
+  seals: [* child-seal],            ; the root secret to each present child
+  made-by: device-id,               ; device that drew the root secret
+]
+
+tree-node = [
+  generation: uint,                 ; the generation it was sealed in
+  level: uint,
+  index: uint,
+  public: bstr,                     ; HPKE public key derived from the node secret
+  seals: [* child-seal],            ; the node secret to each present child
+  made-by: device-id,
+]
+
+child-seal = [
+  slot: uint .le 3,                 ; child position (4-ary)
+  child: pack-ref,                  ; tree-node or tree-leaf the seal opens to
+  enc: bstr,                        ; HPKE encapsulated key
+  ct: bstr,                         ; sealed 32-byte secret
+]
+
+tree-leaf = [
+  index: uint,
+  person: id,
+  public: bstr,                     ; HPKE public key of the person seed
+  wraps: [+ seed-wrap],             ; the person seed, age-wrapped per active device
+  made-by: device-id,
+]
+
+seed-wrap = [device: device-id, wrap: bstr]
+
+; Where each device of the scope sits, so a device that holds no current
+; data key (first sync, or back after a refresh) finds its leaf: it picks
+; the page whose fence is the greatest one not above its own device-id,
+; and finds itself there. Reveals nothing the tree leaves do not, except
+; which devices are suspended (keys.md, Threat model).
+seat-index = [* seat-ref]           ; ordered by first device, ascending
+seat-ref = [
+  first: bstr .size 16,             ; first 16 bytes of the lowest device-id on
+                                    ; the page (a fence only orders)
+  page: pack-ref,                   ; seat-page pack
+]
+seat-page = [* seat]                ; at most 64 seats, sorted by device-id (keys.md)
+seat = [
+  device: device-id,
+  leaf: uint / null,                ; its person's leaf; null while suspended
+  pause: bstr .size 16 / null,      ; drawn at random by the Authority when
+                                    ; it suspends the device (a reference to
+                                    ; the suspending Anchor would be circular);
+                                    ; copied unchanged by later Anchors, null
+                                    ; once resumed (only with leaf = null)
+]
+
+; The tree's node references: every level between the root and the roots
+; of the 64-leaf subtrees (empty up to depth 3 below the root), then the
+; subtrees, split by pages (the nodes three levels above the leaves, in
+; index order), so a device reads the index and one page, then fetches its
+; whole path in one parallel batch at any depth; a change rewrites the
+; index and one page.
+path-index = [
+  upper: [* [* pack-ref / null]],   ; per level below the root, node refs in index order
+  pages: [* pack-ref],              ; path-page packs, one per 64-leaf subtree
+]
+path-page = [* [* pack-ref / null]] ; per level of that subtree, node refs in index order
+
+; Inbox record, signed by the device (a statement kind of its own, never
+; valid as another kind): the one way a device asks for a scope, whether it
+; is new (pause null) or suspended (pause set). It carries no secret, so a
+; device that holds no current key can make it. One request per scope it
+; asks for, tagged j-{scope}-{device-id} in the Inbox repository; the
+; scope's Authority answers by an Anchor (the roster lists the device, or
+; it declines), and the next deletion plan of that scope removes it. The
+; approving app groups one device's requests across the scopes it manages
+; into one card.
+join-request = [
+  kind: "enbu.join",
+  version: 1,
+  workspace: id,
+  scope: id,
+  card: device-card,                ; inline, so the request verifies alone;
+                                    ; device-id = SHA-256 of it
+  name: bstr,                       ; self-declared name, age-encrypted to the
+                                    ; recipient of the Authority the scope's
+                                    ; current Grant names; display only (the
+                                    ; final name is the roster's)
+  pause: bstr .size 16 / null,      ; null for a new device; for a suspended
+                                    ; one the seat's `pause` as it read it,
+                                    ; approved only while the current seat
+                                    ; still holds the same value
+  nonce: bstr .size 16,             ; shown as the comparison code on both sides
+]

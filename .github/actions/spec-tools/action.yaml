@@ -1,5 +1,5 @@
 name: Install the protocol model tools
-description: Unpack Quint, Apalache, Tamarin and Maude from a verified GHCR bundle, or download them when there is none
+description: Unpack Quint, Apalache, Tamarin, Maude and cddl from a verified GHCR bundle, or download them when there is none
 
 # Quint came from npm with unpinned dependencies and fetched its evaluator and
 # an Apalache through the GitHub API, which shared runner addresses run out
@@ -32,5 +32,6 @@ runs:
           echo "$dir/apalache/bin"
           echo "$dir/tamarin"
           echo "$dir/maude"
+          echo "$dir/cddl/bin"
         } >> "$GITHUB_PATH"
         echo "QUINT_HOME=$dir/home" >> "$GITHUB_ENV"

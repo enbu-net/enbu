@@ -1,0 +1,88 @@
+/*
+ * Handing a scope to a new Authority, symbolically, for unbounded
+ * sessions: the Root's admin key appoints an Authority with a Grant of a
+ * term (README, Trust plane); a device accepts an Anchor of a term only
+ * when it is signed by the Authority that a Grant it accepted names for
+ * that term. Every Authority key and the admin key may leak; storage is
+ * the attacker.
+ *
+ * Abstracted away: bases and previous links (next_authority and
+ * next_catchup), Recovery-only Grants (next_root), thresholds
+ * (next_threshold).
+ */
+theory next_handover
+begin
+
+builtins: signing, hashing
+
+restriction Equal:
+  "All x y #i. Eq(x, y) @ i ==> x = y"
+
+rule Genesis:
+  let root = <'root', pk(~admin)>
+  in
+  [ Fr(~admin), Fr(~dev) ]
+--[ Genesis(root) ]->
+  [ Out(root), !Admin(~admin, h(root)), !PinRoot(~dev, h(root), pk(~admin)), !AdminKey(~admin) ]
+
+// The admin appoints a fresh Authority device for a term.
+rule Appoint:
+  let g = <'grant', hr, t, pk(~auth)>
+  in
+  [ !Admin(admin, hr), Fr(~auth), Fr(t) ]
+--[ Appointed(g, pk(~auth)) ]->
+  [ Out(<g, sign(g, admin)>), !Authority(~auth, h(g)), !AuthKey(~auth) ]
+
+rule SignAnchor:
+  let x = <'anchor', hg, ~body>
+  in
+  [ !Authority(auth, hg), Fr(~body) ]
+--[ Issued(x, pk(auth)) ]->
+  [ Out(<x, sign(x, auth)>) ]
+
+rule LeakAdmin:
+  [ !AdminKey(k) ] --[ LeakAdmin() ]-> [ Out(k) ]
+
+rule LeakAuthority:
+  [ !AuthKey(k) ] --[ LeakAuth(pk(k)) ]-> [ Out(k) ]
+
+rule AcceptGrant:
+  let g = <'grant', hr, t, ka>
+  in
+  [ !PinRoot(dev, hr, kadmin), In(<g, s>) ]
+--[ Eq(verify(s, g, kadmin), true), AcceptGrant(dev, g) ]->
+  [ !PinGrant(dev, h(g), ka) ]
+
+rule AcceptAnchor:
+  let x = <'anchor', hg, b>
+  in
+  [ !PinGrant(dev, hg, ka), In(<x, s>) ]
+--[ Eq(verify(s, x, ka), true), AcceptAnchor(dev, x, ka) ]->
+  [ ]
+
+// An accepted Anchor was issued by the Authority its Grant names, unless
+// that Authority's key leaked or the admin key leaked (a forged Grant).
+lemma anchor_authentic:
+  "All dev x ka #i. AcceptAnchor(dev, x, ka) @ i
+    ==> (Ex #j. Issued(x, ka) @ j) | (Ex #j. LeakAuth(ka) @ j) | (Ex #j. LeakAdmin() @ j)"
+
+// An Anchor that an honest Authority issued is accepted only under the
+// Grant that named that Authority: an earlier term's Authority, still
+// signing after its Grant ended, never has its Anchors taken for the
+// new term's.
+lemma ended_authority_powerless:
+  "All dev x ka kold #i #j. AcceptAnchor(dev, x, ka) @ i & Issued(x, kold) @ j
+    ==> kold = ka"
+
+// Every accepted Grant was made by the admin, unless its key leaked.
+lemma grant_authentic:
+  "All dev g #i. AcceptGrant(dev, g) @ i
+    ==> (Ex ka #j. Appointed(g, ka) @ j) | (Ex #j. LeakAdmin() @ j)"
+
+// Sanity: a handover to a second Authority is accepted with nothing leaked.
+lemma handover_reachable:
+  exists-trace
+  "Ex dev x ka #i. AcceptAnchor(dev, x, ka) @ i & not (Ex #j. LeakAdmin() @ j)
+    & not (Ex k #j. LeakAuth(k) @ j)"
+
+end
