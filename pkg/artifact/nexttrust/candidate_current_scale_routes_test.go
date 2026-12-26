@@ -28,6 +28,7 @@ type routeComparisonStep struct {
 type routeComparison struct {
 	s                   *publicPositionalSeries
 	steps               []routeComparisonStep
+	transport           nexttrust.CandidateOCITransport
 	fullGET, compactGET [2]int
 }
 
@@ -40,7 +41,10 @@ func routeEntryCount(routes []nexttrust.CandidateDeltaControlBinding) int {
 }
 func (s *routeComparison) delta(t *testing.T, routes []nexttrust.CandidateDeltaControlBinding) *nexttrust.CandidateDeltaFixtureReader {
 	t.Helper()
-	reader, err := nextfixtureoci.NewLocalReader(s.s.x.host, testControlRepo, testDataRepo, s.s.bindings, s.s.budget.Roots)
+	if s.transport == nil {
+		s.transport = newRouteComparisonReadTransport(t, s.s.x.host)
+	}
+	reader, err := nexttrust.NewCandidateFixtureOCIReader(s.transport, s.s.bindings, s.s.budget.Roots)
 	if err != nil {
 		t.Fatal(err)
 	}

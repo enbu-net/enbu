@@ -23,7 +23,12 @@ import (
 
 type localTransport struct {
 	repos map[nexttrust.CandidateFixturePlacement]*remote.Repository
+	base  *http.Transport
 }
+
+// CloseIdleConnections releases the loopback HTTP pool without touching
+// an in-flight operation or any independently verified object state.
+func (t *localTransport) CloseIdleConnections() { t.base.CloseIdleConnections() }
 
 var ErrReadOnly = errors.New("candidate OCI fixture accepts loopback GET/HEAD only")
 
@@ -95,7 +100,7 @@ func NewLocalReadTransport(host, control, data string) (nexttrust.CandidateOCITr
 	if err != nil {
 		return nil, err
 	}
-	source := &localTransport{repos: map[nexttrust.CandidateFixturePlacement]*remote.Repository{nexttrust.CandidateFixtureControl: c, nexttrust.CandidateFixtureData: d}}
+	source := &localTransport{base: transport, repos: map[nexttrust.CandidateFixturePlacement]*remote.Repository{nexttrust.CandidateFixtureControl: c, nexttrust.CandidateFixtureData: d}}
 	return source, nil
 }
 
