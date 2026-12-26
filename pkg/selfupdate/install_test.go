@@ -401,3 +401,33 @@ func TestInstallWindowsTreatsOtherObstructionsAsErrors(t *testing.T) {
 		t.Errorf("target = %q, want old", got)
 	}
 }
+
+// A folder that refuses the lock or the staging copy is reported as not
+// writable, so the setup program can ask for another folder.
+func TestInstallExecutableReportsAnUnwritableFolder(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory modes do not stop this user from writing")
+	}
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{"lock", 0o300},
+		{"staging", 0o500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.Chmod(dir, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			target := filepath.Join(dir, "enbu")
+			err := InstallExecutable(target, strings.NewReader("new"))
+			if !errors.Is(err, ErrNotWritable) || !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("InstallExecutable() = %v, want ErrNotWritable and its cause", err)
+			}
+		})
+	}
+}
