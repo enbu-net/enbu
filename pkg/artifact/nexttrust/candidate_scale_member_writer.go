@@ -69,13 +69,20 @@ type CandidateScaleMemberWriterInput struct {
 	Edits       []CandidateMemberEdit
 }
 
-func (in *CandidateScaleMemberWriterInput) check(b CandidateCreationBudget) error {
+func (in *CandidateScaleMemberWriterInput) checkPosition() error {
 	if in == nil || !in.Witness.valid() || in.Identity == nil || in.Device == (nextwire.DeviceID{}) || in.Device == in.Witness.position.Device {
 		return artifact.ErrInvalid
 	}
 	p := &in.Witness.position
 	if in.Expected != *p || in.Genesis != p.Root || !candidateScaleReceiptLocator(&in.Root, p.Root, CandidateFixtureRootRecord) || !candidateScaleReceiptLocator(&in.Grant, p.Grant, CandidateFixtureGrantRecord) {
 		return ErrCandidatePinIdentity
+	}
+	return nil
+}
+
+func (in *CandidateScaleMemberWriterInput) check(b CandidateCreationBudget) error {
+	if err := in.checkPosition(); err != nil {
+		return err
 	}
 	return candidateMemberPlanInput(in.Selected, in.Edits, b)
 }

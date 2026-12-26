@@ -108,6 +108,13 @@ func candidateMemberPlanInput(selected []CandidateFixtureLocator, edits []Candid
 	if len(edits) == 0 {
 		return artifact.ErrInvalid
 	}
+	if err := candidateMemberSelectedRoots(selected); err != nil {
+		return err
+	}
+	return candidateMemberEditInput(edits, b)
+}
+
+func candidateMemberSelectedRoots(selected []CandidateFixtureLocator) error {
 	seen := make(map[nextwire.StatementID]bool, len(selected))
 	for i := range selected {
 		loc := &selected[i]
@@ -116,7 +123,7 @@ func candidateMemberPlanInput(selected []CandidateFixtureLocator, edits []Candid
 		}
 		seen[loc.Owner.Statement] = true
 	}
-	return candidateMemberEditInput(edits, b)
+	return nil
 }
 func candidateMemberEditInput(edits []CandidateMemberEdit, b CandidateCreationBudget) error {
 	seen := make(map[nextwire.ArtifactID]bool, len(edits))
