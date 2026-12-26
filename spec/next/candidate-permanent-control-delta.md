@@ -1,5 +1,11 @@
 # Permanent-control delta fixture: actual #932 lifetime boundary
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 The #932 Storage description requires permanent Anchor roots to hold
 only introduced roster/seat/tree/path packs and device cards. Earlier
 Anchor roots are never retired. It requires each data Snapshot to

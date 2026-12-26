@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"slices"
@@ -196,7 +196,7 @@ func TestCandidateLocalAuthorityActualRemovalPendingAndRekeyRecovery(t *testing.
 		t.Fatal(err)
 	}
 	view, err := nexttrust.ReadCandidateSignedLocalCheckpoint(ctx, rekeyed.delta, &f.access, next, readWire, &x.f.creation.Version, x.f.budget.Fixture)
-	if err != nil || view.Material == nil || view.Material.Digest != artifact.Digest(sha512.Sum384(x.f.data)) || view.Material.FetchedChunks != 2 {
+	if err != nil || view.Material == nil || view.Material.Digest != nextwire.Digest(sha256.Sum256(x.f.data)) || view.Material.FetchedChunks != 2 {
 		t.Fatal(view, err)
 	}
 

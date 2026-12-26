@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -120,10 +120,10 @@ func checkBoundedObservation(t *testing.T, f *boundedTestContext, in *nexttrust.
 			t.Fatal(i, h)
 		}
 	}
-	if len(got.Material) == 0 || got.Material[0].Digest != artifact.Digest(sha512.Sum384(f.first.data)) {
+	if len(got.Material) == 0 || got.Material[0].Digest != nextwire.Digest(sha256.Sum256(f.first.data)) {
 		t.Fatal(got.Material)
 	}
-	if n > 1 && (len(got.Material) != 2 || got.Material[1].Digest != artifact.Digest(sha512.Sum384([]byte(fmt.Sprintf("cut-%d", n))))) {
+	if n > 1 && (len(got.Material) != 2 || got.Material[1].Digest != nextwire.Digest(sha256.Sum256([]byte(fmt.Sprintf("cut-%d", n))))) {
 		t.Fatal(got.Material)
 	}
 }

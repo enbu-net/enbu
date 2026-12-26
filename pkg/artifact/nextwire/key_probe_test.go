@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/sha512"
+	"crypto/sha256"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -141,7 +141,7 @@ func TestDeviceCardHashIncludesRecipient(t *testing.T) {
 	first, other := *fs[0].card, *fs[1].card
 	first.Recipient = other.Recipient
 	wire, id, err := cardWire(&first, limit)
-	if err != nil || id == fs[0].id || id != DeviceID(sha512.Sum384(wire)) || !first.Key.Equal(fs[0].card.Key) {
+	if err != nil || id == fs[0].id || id != DeviceID(sha256.Sum256(wire)) || !first.Key.Equal(fs[0].card.Key) {
 		t.Fatal("wrong card identity", err)
 	}
 }

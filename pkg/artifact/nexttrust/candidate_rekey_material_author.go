@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -35,8 +35,8 @@ func candidateAuthorRekeyMaterial(ctx context.Context, reader candidateObjectRea
 			clear(dek)
 		}
 	}()
-	out := &nextwire.BlobMaterial{Size: old.Size, SHA384: old.SHA384, DEK: dek, Chunks: make([]nextwire.ObjectID, 0, len(old.Chunks))}
-	h := sha512.New384()
+	out := &nextwire.BlobMaterial{Size: old.Size, SHA256: old.SHA256, DEK: dek, Chunks: make([]nextwire.ObjectID, 0, len(old.Chunks))}
+	h := sha256.New()
 	chunks := make([][]byte, 0, len(old.Chunks))
 	remaining := b.MaxPlanBytes
 	for i := range old.Chunks {
@@ -57,7 +57,7 @@ func candidateAuthorRekeyMaterial(ctx context.Context, reader candidateObjectRea
 		chunks = append(chunks, raw)
 		out.Chunks = append(out.Chunks, id)
 	}
-	if !bytes.Equal(h.Sum(nil), old.SHA384[:]) {
+	if !bytes.Equal(h.Sum(nil), old.SHA256[:]) {
 		return nil, nil, ErrCandidateMaterialDigest
 	}
 	if !candidateRekeyRepresentation(old, out) {
@@ -68,7 +68,7 @@ func candidateAuthorRekeyMaterial(ctx context.Context, reader candidateObjectRea
 }
 
 func candidateRekeyRepresentation(a, z *nextwire.BlobMaterial) bool {
-	if a == nil || z == nil || a.Size == 0 || a.Size != z.Size || a.SHA384 != z.SHA384 || len(a.DEK) != 32 || len(z.DEK) != 32 || bytes.Equal(a.DEK, z.DEK) ||
+	if a == nil || z == nil || a.Size == 0 || a.Size != z.Size || a.SHA256 != z.SHA256 || len(a.DEK) != 32 || len(z.DEK) != 32 || bytes.Equal(a.DEK, z.DEK) ||
 		uint64(len(a.Chunks)) != 1+(a.Size-1)/nextwire.MaterialChunkBytes || len(z.Chunks) != len(a.Chunks) {
 		return false
 	}

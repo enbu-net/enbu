@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -44,7 +44,7 @@ func horizonCut(t *testing.T, r *nexttrust.RootProof, g *nexttrust.GrantProof, a
 	if err != nil {
 		t.Fatal(err)
 	}
-	marker := sha512.Sum384(sp)
+	marker := sha256.Sum256(sp)
 	snapshotPack, sid, err := nextwire.EncodePack(r.Workspace(), scope, nextwire.Snapshot, marker[:], limit)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func horizonCut(t *testing.T, r *nexttrust.RootProof, g *nexttrust.GrantProof, a
 	if err != nil {
 		t.Fatal(err)
 	}
-	marker = sha512.Sum384(cp)
+	marker = sha256.Sum256(cp)
 	coveragePack, cid, err := nextwire.EncodePack(r.Workspace(), scope, nextwire.Coverage, marker[:], limit)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func horizonCut(t *testing.T, r *nexttrust.RootProof, g *nexttrust.GrantProof, a
 		if err != nil {
 			t.Fatal(err)
 		}
-		marker = sha512.Sum384(dp)
+		marker = sha256.Sum256(dp)
 		var id nextwire.ObjectID
 		deletionPack, id, err = nextwire.EncodePack(r.Workspace(), scope, nextwire.Deletions, marker[:], limit)
 		if err != nil {

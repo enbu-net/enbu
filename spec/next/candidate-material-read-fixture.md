@@ -1,5 +1,11 @@
 # Candidate fixture selected material verification
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 This is an isolated read-only test lane under the nonnormative XChaCha
 candidate format, not a product read or migration. Routine authenticated
 replay validates the signed/decrypted material descriptors and their

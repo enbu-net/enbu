@@ -3,7 +3,7 @@ package nexttrust
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 	"sort"
 
@@ -23,7 +23,7 @@ type candidateAuthenticatedScope struct {
 	roles                            map[nextwire.DeviceID]*candidateRole
 	bootstrapPages, rolePages        int
 	roleTreeObjects, readerHPKEOpens int
-	rootFingerprint                  [48]byte
+	rootFingerprint                  [32]byte
 	membership                       *candidateRosterMembership
 }
 type candidateRole struct {
@@ -52,7 +52,7 @@ func candidateDeriveScope(ctx context.Context, reader candidateObjectReader, t *
 	if err != nil {
 		return nil, nil, err
 	}
-	scope := &candidateAuthenticatedScope{trust: t, key: key, root: root, roles: make(map[nextwire.DeviceID]*candidateRole), readerHPKEOpens: opens, rootFingerprint: sha512.Sum384(secret)}
+	scope := &candidateAuthenticatedScope{trust: t, key: key, root: root, roles: make(map[nextwire.DeviceID]*candidateRole), readerHPKEOpens: opens, rootFingerprint: sha256.Sum256(secret)}
 	return scope, found, nil
 }
 

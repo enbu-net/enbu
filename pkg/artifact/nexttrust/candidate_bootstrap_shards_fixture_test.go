@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/sha512"
-	"encoding/hex"
 	"encoding/json"
 	"slices"
 
@@ -45,7 +43,7 @@ type CandidateBootstrapShardFixtureForTest struct {
 
 func candidateBootstrapOrdinal(id nextwire.ObjectID, groups uint8) uint8 { return id[0] % groups }
 func candidateBootstrapShardRoot(owner nextwire.RecordRef, groups, ordinal uint8) CandidateFixtureRootID {
-	h := sha512.New384()
+	h := sha256.New()
 	_, _ = h.Write([]byte(bootstrapShardDomain))
 	_, _ = h.Write(owner.Statement[:])
 	_, _ = h.Write(owner.Object[:])
@@ -60,7 +58,7 @@ func candidateBootstrapDescriptors(objects [][]byte) ([]candidateFixtureDescript
 		if len(raw) == 0 {
 			return nil, artifact.ErrInvalid
 		}
-		items = append(items, candidateFixtureDescriptor{Object: sha512.Sum384(raw), Descriptor: sha256.Sum256(raw), Bytes: uint64(len(raw))})
+		items = append(items, candidateFixtureDescriptor{Object: sha256.Sum256(raw), Bytes: uint64(len(raw))})
 	}
 	slices.SortFunc(items, func(a, b candidateFixtureDescriptor) int { return bytes.Compare(a.Object[:], b.Object[:]) })
 	for i := 1; i < len(items); i++ {
@@ -100,8 +98,7 @@ func candidateEncodeBootstrapShard(logical CandidateFixtureLocator, groups, ordi
 	m := ocispec.Manifest{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageManifest, Config: config, Annotations: candidateFixtureOCIAnnotations(&loc)}
 	blobs := make([]CandidateOCIFixtureBlob, 0, len(objects))
 	for _, raw := range objects {
-		id := sha512.Sum384(raw)
-		d := ocispec.Descriptor{MediaType: candidateObjectMedia, Digest: digest.FromBytes(raw), Size: int64(len(raw)), Annotations: map[string]string{candidateObjectAnnotation: hex.EncodeToString(id[:])}}
+		d := ocispec.Descriptor{MediaType: candidateObjectMedia, Digest: digest.FromBytes(raw), Size: int64(len(raw))}
 		m.Layers = append(m.Layers, d)
 		blobs = append(blobs, CandidateOCIFixtureBlob{Descriptor: d, Bytes: raw})
 	}
@@ -127,7 +124,7 @@ func BuildCandidateBootstrapShardsForTest(bundle *CandidateFixtureBundle, logica
 	}
 	parts := make([][][]byte, groups)
 	for _, raw := range bundle.Objects {
-		i := candidateBootstrapOrdinal(sha512.Sum384(raw), groups)
+		i := candidateBootstrapOrdinal(sha256.Sum256(raw), groups)
 		parts[i] = append(parts[i], raw)
 	}
 	dir := candidateBootstrapShardDirectory{Logical: logical, Groups: groups, Refs: make([]candidateBootstrapShardRef, groups)}
@@ -159,7 +156,7 @@ func BuildCandidateBootstrapShardsForTest(bundle *CandidateFixtureBundle, logica
 		return nil, err
 	}
 	out.Roots = append(out.Roots, root)
-	out.Directory, out.DirectoryObject = root.Binding, sha512.Sum384(wire)
+	out.Directory, out.DirectoryObject = root.Binding, sha256.Sum256(wire)
 	out.ManifestBytes += len(root.ManifestBytes)
 	return out, nil
 }
@@ -198,7 +195,7 @@ func (s *candidateBootstrapShardSession) get(ctx context.Context, ref CandidateO
 	if err = candidateCheckDescriptor(raw, &d, maxBytes); err != nil {
 		return nil, err
 	}
-	if nextwire.ObjectID(sha512.Sum384(raw)) != id {
+	if nextwire.ObjectID(sha256.Sum256(raw)) != id {
 		return nil, ErrReference
 	}
 	return raw, nil

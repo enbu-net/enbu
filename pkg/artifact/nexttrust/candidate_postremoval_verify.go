@@ -3,7 +3,7 @@ package nexttrust
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 
 	agefile "filippo.io/age"
@@ -21,7 +21,7 @@ type CandidateAuthoredRekeyObservation struct {
 	Removal                        CandidateAuthoredRemovalObservation
 	Reencrypted                    CandidateFixtureMaterialObservation
 	NewVersion                     nextwire.VersionID
-	NewDigest                      artifact.Digest
+	NewDigest                      nextwire.Digest
 	NewChangesDenied, OldDEKDenied bool
 	History                        CandidateVerifiedHistoryEntry
 }
@@ -83,7 +83,7 @@ func candidateVerifyPostRemoval(ctx context.Context, reader candidateObjectReade
 	if newV == nil || newV.Value == nil || newV.Value.Material.Blob != nil {
 		return nil, ErrCandidateMembershipTransition
 	}
-	return &CandidateAuthoredRekeyObservation{Removal: *immediate, Reencrypted: *material, NewVersion: newID, NewDigest: artifact.Digest(sha512.Sum384(newV.Value.Material.Inline)), NewChangesDenied: true, OldDEKDenied: true, History: *history}, nil
+	return &CandidateAuthoredRekeyObservation{Removal: *immediate, Reencrypted: *material, NewVersion: newID, NewDigest: nextwire.Digest(sha256.Sum256(newV.Value.Material.Inline)), NewChangesDenied: true, OldDEKDenied: true, History: *history}, nil
 }
 func candidateVerifyPostRemovalProjection(ctx context.Context, reader candidateObjectReader, base *candidatePostRemovalBase, in *CandidateAuthoredRekeyInput, core *replayCoreResult, version nextwire.VersionID, cut *AnchorProof, b CandidateFixtureBudget) (*candidateAuthenticatedSnapshot, *CandidateFixtureMaterialObservation, error) {
 	s := base.checked.scope

@@ -2,11 +2,10 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
-	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
@@ -116,7 +115,7 @@ func TestCandidateActualSecondCutLocalOCIHistoryAndVersions(t *testing.T) {
 				t.Fatal(err)
 			}
 			first, err := nexttrust.CheckCandidateFirstCut(ctx, reader, &f.first.input, &f.previous.Cut, f.budget.Fixture)
-			if err != nil || first.Material.Digest != artifact.Digest(sha512.Sum384(f.first.data)) {
+			if err != nil || first.Material.Digest != nextwire.Digest(sha256.Sum256(f.first.data)) {
 				t.Fatal(first, err)
 			}
 		}
@@ -139,7 +138,7 @@ func checkSecondCutObservation(t *testing.T, f *actualSecondCutFixture, plan *ne
 	t.Helper()
 	if err != nil || obs == nil || obs.Anchor != plan.Cut.Anchor.Owner || obs.HistoryPages != 2 ||
 		obs.Covered != f.update.Commit.Statement || obs.Old.Version != f.first.creation.Version || obs.Updated.Version != f.update.Version ||
-		obs.Old.Digest != artifact.Digest(sha512.Sum384(f.first.data)) || obs.Updated.Digest != artifact.Digest(sha512.Sum384(f.data)) ||
+		obs.Old.Digest != nextwire.Digest(sha256.Sum256(f.first.data)) || obs.Updated.Digest != nextwire.Digest(sha256.Sum256(f.data)) ||
 		obs.Old.VerifiedBytes != uint64(len(f.first.data)) || obs.Updated.VerifiedBytes != uint64(len(f.data)) {
 		t.Fatal(obs, err)
 	}

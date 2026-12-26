@@ -75,7 +75,7 @@ func candidateApprovalInteractive(cmd *cobra.Command, w *app.NextCandidateApprov
 	if w == nil || !interactive(cmd) {
 		return candidateApprovalCLIInvalid()
 	}
-	var id [48]byte
+	var id [32]byte
 	if len(join) != hex.EncodedLen(len(id)) {
 		return candidateApprovalCLIInvalid()
 	}
@@ -146,54 +146,54 @@ func candidateApprovalCLIRequest(cmd *cobra.Command, w *app.NextCandidateApprova
 	return app.NextCandidateApprovalRequest{ReviewToken: review.Token, SelectionToken: selection.Token, ComparedCode: comparison, DisplayName: review.DisplayName, LocalGeneration: review.LocalGeneration}, nil
 }
 
-func candidateApprovalCLIChoose(cmd *cobra.Command, w *app.NextCandidateApprovalWorkspace, pending bool, generation uint64) ([48]byte, error) {
+func candidateApprovalCLIChoose(cmd *cobra.Command, w *app.NextCandidateApprovalWorkspace, pending bool, generation uint64) ([32]byte, error) {
 	page := 0
 	for {
 		view, err := w.RosterPage(cmd.Context(), page, pending)
 		if err != nil {
-			return [48]byte{}, err
+			return [32]byte{}, err
 		}
 		if view.LocalGeneration != generation || view.Page != page || view.TotalPages <= page {
-			return [48]byte{}, candidateApprovalCLIConflict()
+			return [32]byte{}, candidateApprovalCLIConflict()
 		}
 		devices, err := candidateApprovalCLIPrintPage(cmd.ErrOrStderr(), &view)
 		if err != nil {
-			return [48]byte{}, err
+			return [32]byte{}, err
 		}
 
 		line, err := candidateApprovalCLIRead(cmd, 64)
 		if err != nil {
-			return [48]byte{}, err
+			return [32]byte{}, err
 		}
 		switch strings.ToLower(line) {
 		case "n":
 			if page+1 >= view.TotalPages {
-				return [48]byte{}, candidateApprovalCLIInvalid()
+				return [32]byte{}, candidateApprovalCLIInvalid()
 			}
 			page++
 			continue
 		case "p":
 			if page == 0 {
-				return [48]byte{}, candidateApprovalCLIInvalid()
+				return [32]byte{}, candidateApprovalCLIInvalid()
 			}
 			page--
 			continue
 		case "q", "":
-			return [48]byte{}, candidateApprovalCLIInvalid()
+			return [32]byte{}, candidateApprovalCLIInvalid()
 		}
 		i, err := strconv.Atoi(line)
 		if err != nil || i < 1 || i > len(devices) {
-			return [48]byte{}, candidateApprovalCLIInvalid()
+			return [32]byte{}, candidateApprovalCLIInvalid()
 		}
 		return devices[i-1], nil
 	}
 }
 
-func candidateApprovalCLIPrintPage(out io.Writer, view *app.NextCandidateRosterPage) ([][48]byte, error) {
+func candidateApprovalCLIPrintPage(out io.Writer, view *app.NextCandidateRosterPage) ([][32]byte, error) {
 	if _, err := fmt.Fprintf(out, "Existing devices (page %d/%d):\n", view.Page+1, view.TotalPages); err != nil {
 		return nil, err
 	}
-	devices := make([][48]byte, 0)
+	devices := make([][32]byte, 0)
 	for _, row := range view.Choices {
 		right := "read"
 		if row.Writer {

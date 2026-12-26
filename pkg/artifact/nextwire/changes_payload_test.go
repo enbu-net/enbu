@@ -13,11 +13,11 @@ import (
 func TestChangesIndependentCreationAndCanonicalOrder(t *testing.T) {
 	t.Parallel()
 	var create nextwire.Creation
-	copy(create.Anchor.Statement[:], bytes.Repeat([]byte{0x11}, 48))
-	copy(create.Anchor.Object[:], bytes.Repeat([]byte{0x12}, 48))
+	copy(create.Anchor.Statement[:], bytes.Repeat([]byte{0x11}, 32))
+	copy(create.Anchor.Object[:], bytes.Repeat([]byte{0x12}, 32))
 	copy(create.Nonce[:], bytes.Repeat([]byte{0x22}, 16))
 	id := nextwire.CreatedArtifactID(create)
-	if hex.EncodeToString(id[:]) != "96b9ad8614da1aaedbf388ed62863d41" {
+	if hex.EncodeToString(id[:]) != "a1abc28f49420aa091b55e42a835633b" {
 		t.Fatal(id)
 	}
 	alt := create
@@ -30,7 +30,7 @@ func TestChangesIndependentCreationAndCanonicalOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref := "825830" + hex.EncodeToString(create.Anchor.Statement[:]) + "5830" + hex.EncodeToString(create.Anchor.Object[:])
+	ref := "825820" + hex.EncodeToString(create.Anchor.Statement[:]) + "5820" + hex.EncodeToString(create.Anchor.Object[:])
 	want := "83" + ref + "f6818550" + hex.EncodeToString(id[:]) + "82" + ref + "50" + hex.EncodeToString(create.Nonce[:]) + "80f6f6"
 	if hex.EncodeToString(wire) != want {
 		t.Fatalf("got %x want %s", wire, want)

@@ -43,7 +43,7 @@ func candidateOpenParent(t *candidateInitialTrust, step *candidateTreeStep, secr
 	}
 	a := t.anchor
 	info := candidateHPKEInfo(a.body.Workspace, a.body.Scope, step.generation, step.level, step.index, step.seal.Slot)
-	recipient, err := hpke.NewRecipient(step.seal.Enc, priv, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	recipient, err := hpke.NewRecipient(step.seal.Enc, priv, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 	if err != nil {
 		return nil, err
 	}

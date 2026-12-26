@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -50,7 +50,7 @@ func TestCandidateScaleRosterChoicesSelectedPageOnly(t *testing.T) {
 	// complete prior bootstrap. Reading page 2 must not enumerate it.
 	var path string
 	for _, raw := range f.bundles[2].Objects {
-		if nextwire.ObjectID(sha512.Sum384(raw)) == pages[1] {
+		if nextwire.ObjectID(sha256.Sum256(raw)) == pages[1] {
 			path = "/v2/" + testControlRepo + "/blobs/" + digest.FromBytes(raw).String()
 			break
 		}

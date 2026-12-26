@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -10,6 +10,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
 type actualRemovalAuthorFixture struct {
@@ -109,7 +110,7 @@ func checkActualImmediateRemoval(t *testing.T, a *authoredAdmissionFixture, got 
 	if err != nil || got == nil || got.OldGeneration != 2 || got.NewGeneration != 3 || !got.RekeyPending || !got.RemovedRosterSeatDenied || !got.RemovedLeafDenied || !got.OldSnapshotDenied || !got.OldCoverageDenied || !got.OldHistoryIndexDenied {
 		t.Fatal(got, err)
 	}
-	digest := artifact.Digest(sha512.Sum384(a.first.data))
+	digest := nextwire.Digest(sha256.Sum256(a.first.data))
 	if got.OldMaterial.Version != a.first.creation.Version || got.RetainedMaterial.Version != a.first.creation.Version || got.OldMaterial.Digest != digest || got.RetainedMaterial.Digest != digest {
 		t.Fatal(got)
 	}

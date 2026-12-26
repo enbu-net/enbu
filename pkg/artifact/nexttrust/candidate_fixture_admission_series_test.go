@@ -3,7 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"crypto/hpke"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"math/bits"
@@ -126,7 +126,7 @@ func seriesSeal(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, ch
 	for _, n := range []uint64{gen, h, index, slot} {
 		info = binary.BigEndian.AppendUint64(info, n)
 	}
-	enc, sender, err := hpke.NewSender(child.pub, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	enc, sender, err := hpke.NewSender(child.pub, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ type seriesAdmissionFixture struct {
 	input      nexttrust.CandidateFixtureAdmissionSeriesInput
 	newObjects []int
 	version    nextwire.VersionID
-	digest     artifact.Digest
+	digest     nextwire.Digest
 }
 type seriesFixtureSetup struct {
 	root              *nexttrust.RootProof
@@ -237,7 +237,7 @@ func (s *seriesFixtureSetup) countObjects(bundles []nexttrust.CandidateFixtureBu
 	n := 0
 	for i := range bundles {
 		for _, raw := range bundles[i].Objects {
-			id := nextwire.ObjectID(sha512.Sum384(raw))
+			id := nextwire.ObjectID(sha256.Sum256(raw))
 			if !s.unique[id] {
 				s.unique[id] = true
 				n++
@@ -257,7 +257,7 @@ func (s *seriesFixtureSetup) step(t *testing.T, i int) {
 		pack, id := fixtureMaterialPack(t, s.root, s.generation.scope, dek, raw, 96)
 		s.materialPacks = [][]byte{pack}
 		value := replayValue("stable existing binary")
-		value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(raw)), SHA384: artifact.Digest(sha512.Sum384(raw)), DEK: dek, Chunks: []nextwire.ObjectID{id}}}
+		value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(raw)), SHA256: nextwire.Digest(sha256.Sum256(raw)), DEK: dek, Chunks: []nextwire.ObjectID{id}}}
 		edit := nextwire.Edit{Artifact: nextwire.CreatedArtifactID(creation), Create: &creation, Observed: []nextwire.VersionID{}, Value: value}
 		commit, ref := fixtureWrite(t, s.root, s.generation.scope, prev, s.authority.device, s.generation.key, 93, edit)
 		commit.Objects = append(commit.Objects, s.materialPacks...)
@@ -320,7 +320,7 @@ func buildSeriesAdmissionFault(t *testing.T, n, badSkipStep int) seriesAdmission
 		p := &s.participants[i]
 		in.Admissions = append(in.Admissions, nexttrust.CandidateFixtureReaderAdmission{Participant: p.device.id, Identity: p.pair.Identity, Commits: commits, Cut: nexttrust.CandidateFixtureCut{Anchor: loc[start], Snapshot: loc[start+1], Coverage: loc[start+2]}})
 	}
-	return seriesAdmissionFixture{fixture: candidateBuilt{reader: store, bundles: s.bundles, locators: loc}, input: in, newObjects: s.newObjects, version: s.candidate.Version, digest: s.candidate.Value.Material.Blob.SHA384}
+	return seriesAdmissionFixture{fixture: candidateBuilt{reader: store, bundles: s.bundles, locators: loc}, input: in, newObjects: s.newObjects, version: s.candidate.Version, digest: s.candidate.Value.Material.Blob.SHA256}
 }
 func TestCandidateActualAdmissionSeriesLocalReads(t *testing.T) {
 	t.Parallel()

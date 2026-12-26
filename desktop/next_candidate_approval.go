@@ -44,15 +44,15 @@ func nextCandidateApprovalInputError() error {
 	return apperr.New(apperr.CodeInvalidArgument, "candidate approval input invalid", nil)
 }
 
-// IDs are exact 48-byte protocol statement/device digests. Validate
+// IDs are exact 32-byte protocol statement/device digests. Validate
 // before decoding so malformed or very long hex cannot allocate or panic.
-func candidateApprovalDigest(s string) ([48]byte, error) {
-	var digest [48]byte
+func candidateApprovalDigest(s string) ([32]byte, error) {
+	var digest [32]byte
 	if len(s) != hex.EncodedLen(len(digest)) {
 		return digest, nextCandidateApprovalInputError()
 	}
 	if n, err := hex.Decode(digest[:], []byte(s)); err != nil || n != len(digest) {
-		return [48]byte{}, nextCandidateApprovalInputError()
+		return [32]byte{}, nextCandidateApprovalInputError()
 	}
 	return digest, nil
 }

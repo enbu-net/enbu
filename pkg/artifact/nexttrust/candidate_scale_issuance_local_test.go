@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"maps"
 	"testing"
@@ -77,10 +77,10 @@ func buildActualScaleOutboxMaterialFixture(t *testing.T, blob bool) *actualScale
 func (x *actualScaleOutboxFixture) retainedFor(plan *nexttrust.CandidateCutPlan) map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator {
 	out := make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator)
 	for _, raw := range x.f.bundles[2].Objects {
-		out[nextwire.ObjectID(sha512.Sum384(raw))] = x.f.input.Initial.Anchor
+		out[nextwire.ObjectID(sha256.Sum256(raw))] = x.f.input.Initial.Anchor
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		delete(out, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(out, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	return out
 }

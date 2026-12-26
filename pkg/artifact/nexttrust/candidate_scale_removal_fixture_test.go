@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 
@@ -163,7 +163,7 @@ func candidateActualScaleRemovalForTest(ctx context.Context, delta *CandidateDel
 	next := checked.context
 	defer next.scope.close()
 	for _, raw := range plan.Bundles[0].Objects {
-		if !seen.seen[nextwire.ObjectID(sha512.Sum384(raw))] {
+		if !seen.seen[nextwire.ObjectID(sha256.Sum256(raw))] {
 			return nil, ErrReference
 		}
 	}

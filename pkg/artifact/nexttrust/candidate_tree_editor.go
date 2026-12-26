@@ -191,7 +191,7 @@ func (e *candidateTreePathEditor) seals(children []candidateTreeAuthorChild, lev
 	seals := make([]candidateChildSeal, 0, len(children))
 	for _, c := range children {
 		info := candidateHPKEInfo(a.body.Workspace, a.body.Scope, e.generation, level, index, c.slot)
-		enc, sender, err := hpke.NewSender(c.pub, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+		enc, sender, err := hpke.NewSender(c.pub, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 		if err != nil {
 			return nil, err
 		}

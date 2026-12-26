@@ -97,7 +97,7 @@ type routedLocalStart struct {
 	raw        []byte
 	priorState *nexttrust.CandidatePinState
 	priorRaw   []byte
-	digest     artifact.Digest
+	digest     nexttrust.CandidateLocalDigest
 }
 
 func readRoutedLocalStart(ctx context.Context, store *nextpinlocal.EncryptedAuthorityCheckpointStore, card []byte, expected *nexttrust.CandidatePinState, knownCount int) (*routedLocalStart, error) {

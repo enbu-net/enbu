@@ -34,11 +34,14 @@ func TestSuppliedApprovalClassification(t *testing.T) {
 	assert(&p, d[0].id, nextwire.ReadRight, &baseline, nexttrust.ApprovalUnchanged)
 	assert(&p, d[0].id, nextwire.WriteRight, &baseline, nexttrust.RightAbsent)
 	assert(&p, d[0].id, nextwire.ReadRight, nil, nexttrust.BaselineUnknown)
+	leaf := p.Leaf
+	p.Leaf = nil
 	p.Devices[0].State = nextwire.SuspendedDevice
 	p.Devices[0].Approval[0] ^= 1
 	assert(&p, d[0].id, nextwire.ReadRight, &baseline, nexttrust.DeviceSuspended)
 	assert(&p, d[0].id, nextwire.WriteRight, &baseline, nexttrust.DeviceSuspended)
 	p.Devices[0].State = nextwire.ActiveDevice
+	p.Leaf = leaf
 	assert(&p, d[0].id, nextwire.ReadRight, &baseline, nexttrust.ApprovalChanged)
 	assert(&p, d[0].id, nextwire.WriteRight, &baseline, nexttrust.RightAbsent)
 	p.Rights = append(p.Rights, nextwire.WriteRight)

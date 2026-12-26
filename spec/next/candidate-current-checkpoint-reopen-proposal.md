@@ -1,5 +1,11 @@
 # Candidate current-checkpoint reopen after GC (design proposal)
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 This is a non-normative implementation plan, not a new wire format, current
 acceptance proof, or production activation. The existing bounded cold
 historical-witness experiment remains useful for auditing a fully retained

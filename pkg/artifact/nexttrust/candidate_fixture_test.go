@@ -3,9 +3,11 @@ package nexttrust_test
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/hpke"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"sort"
@@ -16,7 +18,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 	"github.com/enbu-net/enbu/pkg/signing"
-	"golang.org/x/crypto/chacha20poly1305"
 )
 
 var candidateBudget = nexttrust.CandidateFixtureBudget{MaxRecordBytes: limit, MaxPackBytes: limit, MaxTreeDepth: 32, Payload: replayPayloadBudget, Replay: replayWorkBudget}
@@ -36,26 +37,36 @@ type candidateBuilt struct {
 	digest                      nextwire.SnapshotDigest
 	pending                     nextwire.StatementID
 	materialVersion             nextwire.VersionID
-	materialFull, materialRange artifact.Digest
+	materialFull, materialRange nextwire.Digest
 	materialSize                uint64
 	sequence                    *nexttrust.CandidateFixtureSequenceInput
 }
 
 func fixtureKey(t *testing.T, ikm, info []byte) []byte {
 	t.Helper()
-	k, err := hkdf.Key(sha512.New384, ikm, nil, string(info), 32)
+	k, err := hkdf.Key(sha256.New, ikm, nil, string(info), 32)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return k
 }
-func fixtureXSeal(t *testing.T, key, aad, plain []byte, marker byte) []byte {
+func fixtureGCMSeal(t *testing.T, key, aad, plain []byte, marker byte) []byte {
 	t.Helper()
-	aead, err := chacha20poly1305.NewX(key)
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nonce := bytes.Repeat([]byte{marker}, 24)
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Synthetic fixture-only deterministic nonce. Include AAD and plaintext to
+	// distinguish different messages sharing one key and reused fixture marker.
+	h := sha256.New()
+	h.Write([]byte{marker})
+	h.Write(aad)
+	h.Write(plain)
+	nonce := h.Sum(nil)[:aead.NonceSize()]
 	return aead.Seal(append([]byte(nil), nonce...), nonce, plain, aad)
 }
 func fixtureEncode(t *testing.T, v any) []byte {
@@ -73,8 +84,7 @@ func fixturePack(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, k
 func fixtureSealedPack(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, kind nextwire.ContentKind, base, plain []byte, marker byte) ([]byte, nextwire.ObjectID) {
 	t.Helper()
 	aad := fixtureEncode(t, []any{"enbu.pack", uint64(1), r.Workspace(), scope, kind})
-	key := fixtureKey(t, base, append([]byte("enbu.pack.xchacha.v1"), aad...))
-	return fixturePack(t, r, scope, kind, fixtureXSeal(t, key, aad, plain, marker))
+	return fixturePack(t, r, scope, kind, fixtureGCMSeal(t, base, aad, plain, marker))
 }
 func fixtureDevice(t *testing.T) (testDevice, *age.KeyPair) {
 	t.Helper()
@@ -124,7 +134,7 @@ func fixtureTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, d
 	for _, n := range []uint64{gen, 1, 0, 0} {
 		info = binary.BigEndian.AppendUint64(info, n)
 	}
-	enc, sender, err := hpke.NewSender(priv.PublicKey(), hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	enc, sender, err := hpke.NewSender(priv.PublicKey(), hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,14 +188,14 @@ func fixtureRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID,
 	wrapContext := append([]byte{}, workspace[:]...)
 	wrapContext = append(wrapContext, scope[:]...)
 	wrapContext = binary.BigEndian.AppendUint64(wrapContext, gen)
-	wrapKey := fixtureKey(t, scopeKey, append([]byte("enbu.roster.wrap.xchacha.v1"), wrapContext...))
+	wrapKey := scopeKey
 	id := pageID
 	if opt.wrongWrapAAD {
 		id[0] ^= 1
 	}
 	aad := append([]byte("enbu.roster.v1"), wrapContext...)
 	aad = append(aad, id[:]...)
-	wrapped := fixtureXSeal(t, wrapKey, aad, pageKey, 2)
+	wrapped := fixtureGCMSeal(t, wrapKey, aad, pageKey, 2)
 	indexPlain, err := nextwire.EncodeRosterIndex([]nextwire.RosterRef{{First: person, Page: pageID, Key: wrapped}}, limit)
 	if err != nil {
 		t.Fatal(err)
@@ -390,7 +400,7 @@ func TestCandidateFixtureExactRootLocator(t *testing.T) {
 func TestCandidateReaderImmutableRootLocalOwnership(t *testing.T) {
 	t.Parallel()
 	raw := []byte("public synthetic object")
-	id := nextwire.ObjectID(sha512.Sum384(raw))
+	id := nextwire.ObjectID(sha256.Sum256(raw))
 	shared := bytes.Clone(raw)
 	roots := []nexttrust.CandidateFixtureBundle{
 		{Role: nexttrust.CandidateFixtureCommitRoot, Owner: nextwire.RecordRef{Statement: nextwire.StatementID{1}}, Objects: [][]byte{raw}},

@@ -41,7 +41,7 @@ func admissionTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID,
 		for _, n := range []uint64{gen, 1, 0, m.slot} {
 			info = binary.BigEndian.AppendUint64(info, n)
 		}
-		enc, sender, err := hpke.NewSender(leaf.public, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+		enc, sender, err := hpke.NewSender(leaf.public, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +94,7 @@ func admissionRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 	wrapContext := append([]byte{}, ws[:]...)
 	wrapContext = append(wrapContext, scope[:]...)
 	wrapContext = binary.BigEndian.AppendUint64(wrapContext, gen)
-	wrapKey := fixtureKey(t, dataKey, append([]byte("enbu.roster.wrap.xchacha.v1"), wrapContext...))
+	wrapKey := dataKey
 	for i, p := range people {
 		plain, err := nextwire.EncodeRosterPage(p, limit)
 		if err != nil {
@@ -125,7 +125,7 @@ func admissionRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 		if len(previous) > 0 {
 			nonce += byte(10 + gen*3)
 		}
-		wrap := fixtureXSeal(t, wrapKey, aad, key, nonce)
+		wrap := fixtureGCMSeal(t, wrapKey, aad, key, nonce)
 		refs = append(refs, nextwire.RosterRef{First: page.first, Page: page.id, Key: wrap})
 		out.pages = append(out.pages, page)
 		out.objects = append(out.objects, page.raw)

@@ -13,14 +13,14 @@ import (
 func TestCoverageDeltaIndependentVector(t *testing.T) {
 	t.Parallel()
 	var a, b nextwire.StatementID
-	copy(a[:], bytes.Repeat([]byte{1}, 48))
-	copy(b[:], bytes.Repeat([]byte{2}, 48))
+	copy(a[:], bytes.Repeat([]byte{1}, 32))
+	copy(b[:], bytes.Repeat([]byte{2}, 32))
 	d := &nextwire.CoverageDelta{Covered: []nextwire.StatementID{a}, Handles: []nextwire.StatementID{b}}
 	wire, err := nextwire.EncodeCoverageDelta(d, nextwire.PayloadBudget{MaxBytes: rosterLimit, MaxItems: 5000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "82815830" + hex.EncodeToString(a[:]) + "815830" + hex.EncodeToString(b[:])
+	want := "82815820" + hex.EncodeToString(a[:]) + "815820" + hex.EncodeToString(b[:])
 	if hex.EncodeToString(wire) != want {
 		t.Fatalf("got %x want %s", wire, want)
 	}

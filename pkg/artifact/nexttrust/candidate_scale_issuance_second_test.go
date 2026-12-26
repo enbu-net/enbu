@@ -3,7 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -86,13 +86,13 @@ func buildActualScaleSecondOutbox(t *testing.T, x *actualScaleOutboxFixture, fir
 	}
 	retained := make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator)
 	for _, raw := range x.f.bundles[2].Objects {
-		retained[nextwire.ObjectID(sha512.Sum384(raw))] = initial.Anchor
+		retained[nextwire.ObjectID(sha256.Sum256(raw))] = initial.Anchor
 	}
 	for _, raw := range first.Bundles[0].Objects {
-		retained[nextwire.ObjectID(sha512.Sum384(raw))] = first.Cut.Anchor
+		retained[nextwire.ObjectID(sha256.Sum256(raw))] = first.Cut.Anchor
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		delete(retained, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(retained, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	var prepared *nexttrust.VerifiedCandidateIssuance
 	if samePerson {

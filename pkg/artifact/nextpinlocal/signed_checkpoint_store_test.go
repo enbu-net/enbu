@@ -2,7 +2,7 @@ package nextpinlocal
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"os/exec"
@@ -60,10 +60,10 @@ func actualSignedStoreReceipts(t *testing.T) signedStoreTestReceipts {
 	}
 	retained := map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator{}
 	for _, raw := range f.bundles[2].Objects {
-		retained[nextwire.ObjectID(sha512.Sum384(raw))] = in.Anchor
+		retained[nextwire.ObjectID(sha256.Sum256(raw))] = in.Anchor
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		delete(retained, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(retained, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	pending, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, plan, retained, f.budget, 8<<20)
 	if err != nil {
@@ -75,10 +75,10 @@ func actualSignedStoreReceipts(t *testing.T) signedStoreTestReceipts {
 	}
 	otherRetained := map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator{}
 	for _, raw := range f.bundles[2].Objects {
-		otherRetained[nextwire.ObjectID(sha512.Sum384(raw))] = in.Anchor
+		otherRetained[nextwire.ObjectID(sha256.Sum256(raw))] = in.Anchor
 	}
 	for _, raw := range other.Bundles[0].Objects {
-		delete(otherRetained, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(otherRetained, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	alt, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, other, otherRetained, f.budget, 8<<20)
 	if err != nil {

@@ -28,11 +28,6 @@ func TestCandidateDirectContentLocatorLocalExactNoOwnershipClaim(t *testing.T) {
 	}
 	bad := ref
 	bad.Object[0] ^= 1
-	if got, err = r.ReadCandidateContentWithoutOwnership(t.Context(), nexttrust.CandidateFixtureControl, &bad, limit); got != nil || !errors.Is(err, nexttrust.ErrReference) {
-		t.Fatal(err)
-	}
-	bad = ref
-	bad.Transport[0] ^= 1
 	if got, err = r.ReadCandidateContentWithoutOwnership(t.Context(), nexttrust.CandidateFixtureControl, &bad, limit); got != nil || err == nil {
 		t.Fatal(err)
 	}

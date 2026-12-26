@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/hkdf"
 	"crypto/hmac"
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
@@ -157,7 +157,7 @@ func DecodeSnapshot(wire []byte, budget PayloadBudget) ([]SnapshotCandidate, err
 }
 
 // SnapshotAuditView uses the draft's exact deterministic audit projection:
-// replace every blob (including a retained merge base) by [size,sha384],
+// replace every blob (including a retained merge base) by [size,sha256],
 // leaving inline material, metadata, candidate ordering and tombstones
 // unchanged. Thus key/chunk refresh leaves the audit identity stable.
 func SnapshotAuditView(candidates []SnapshotCandidate, budget PayloadBudget) ([]byte, error) {
@@ -172,7 +172,7 @@ func encodeSnapshotValue(v *ArtifactValue, budget PayloadBudget, audit bool) (*a
 		return encodeArtifactValue(v, budget)
 	}
 	b := v.Material.Blob
-	raw, err := artifact.EncodeBounded([]any{b.Size, b.SHA384}, budget.MaxBytes)
+	raw, err := artifact.EncodeBounded([]any{b.Size, b.SHA256}, budget.MaxBytes)
 	if err != nil {
 		return nil, ErrPayloadBudget
 	}
@@ -191,12 +191,12 @@ func SuppliedSnapshotDigest(candidates []SnapshotCandidate, scope ScopeID, scope
 	if err != nil {
 		return SnapshotDigest{}, err
 	}
-	key, err := hkdf.Key(sha512.New384, scopeDataKey, scope[:], "enbu.snapshot.digest.v1", 48)
+	key, err := hkdf.Key(sha256.New, scopeDataKey, scope[:], "enbu.snapshot.digest.v1", 32)
 	if err != nil {
 		return SnapshotDigest{}, err
 	}
 	defer clear(key)
-	h := hmac.New(sha512.New384, key)
+	h := hmac.New(sha256.New, key)
 	_, _ = h.Write(view)
 	var digest SnapshotDigest
 	copy(digest[:], h.Sum(nil))

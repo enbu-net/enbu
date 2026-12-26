@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"testing"
@@ -19,7 +19,7 @@ type admissionBuilt struct {
 	fixture candidateBuilt
 	input   nexttrust.CandidateFixtureAdmissionInput
 	version nextwire.VersionID
-	digest  artifact.Digest
+	digest  nextwire.Digest
 }
 
 func admissionMembers(t *testing.T, opt admissionOptions) (old, next []fixtureMember) {
@@ -209,7 +209,7 @@ func buildAdmissionFixture(t *testing.T, opt admissionOptions) admissionBuilt {
 		t.Fatal(err)
 	}
 	in := nexttrust.CandidateFixtureAdmissionInput{Initial: nexttrust.CandidateFixtureInput{Genesis: rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Device: authority.device.id, Identity: authority.pair.Identity}, Commits: loc[5:6], Cut: nexttrust.CandidateFixtureCut{Anchor: loc[6], Snapshot: loc[7], Coverage: loc[8]}, Mode: mode, Participant: target.device.id, ParticipantIdentity: target.pair.Identity}
-	return admissionBuilt{fixture: candidateBuilt{reader: store, bundles: bundles, locators: loc}, input: in, version: v, digest: value.Material.Blob.SHA384}
+	return admissionBuilt{fixture: candidateBuilt{reader: store, bundles: bundles, locators: loc}, input: in, version: v, digest: value.Material.Blob.SHA256}
 }
 func TestCandidateActualReaderAdmissionAndWriterOnly(t *testing.T) {
 	t.Parallel()
@@ -257,16 +257,16 @@ func admissionMaterial(t *testing.T, r *nexttrust.RootProof, scope nextwire.Scop
 	t.Helper()
 	chunk := bytes.Repeat([]byte{0, 255, 17, 43}, int(nextwire.MaterialChunkBytes)/4)
 	tail := []byte{0, 1, 2, 255, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
-	h := sha512.New384()
+	h := sha256.New()
 	_, _ = h.Write(chunk)
 	_, _ = h.Write(tail)
-	var full artifact.Digest
+	var full nextwire.Digest
 	copy(full[:], h.Sum(nil))
 	dek := bytes.Repeat([]byte{32}, 32)
 	a, aid := fixtureMaterialPack(t, r, scope, dek, chunk, 94)
 	b, bid := fixtureMaterialPack(t, r, scope, dek, tail, 95)
 	value := replayValue("existing binary")
-	value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: nextwire.MaterialChunkBytes + uint64(len(tail)), SHA384: full, DEK: dek, Chunks: []nextwire.ObjectID{aid, bid}}}
+	value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: nextwire.MaterialChunkBytes + uint64(len(tail)), SHA256: full, DEK: dek, Chunks: []nextwire.ObjectID{aid, bid}}}
 	return value, [][]byte{a, b}
 }
 

@@ -1,5 +1,11 @@
 # Proposed symmetric Pack/roster AEAD contract (not yet normative)
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 Status: alternative design proposal, not an implementation or a CDDL/model
 change. [Comparison and preferred XChaCha alternative](roster-aead-comparison.md)
 are separate; neither is currently normative. The existing draft derives a symmetric scope data key but labels

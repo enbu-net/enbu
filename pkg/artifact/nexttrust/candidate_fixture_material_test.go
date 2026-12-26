@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -28,8 +28,8 @@ const materialPackLimit = int(nextwire.MaterialChunkBytes) + 512
 func fixtureMaterialPack(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, dek, plain []byte, nonce byte) ([]byte, nextwire.ObjectID) {
 	t.Helper()
 	aad := fixtureEncode(t, []any{"enbu.pack", uint64(1), r.Workspace(), scope, nextwire.Material})
-	key := fixtureKey(t, dek, append([]byte("enbu.pack.xchacha.v1"), aad...))
-	wire, id, err := nextwire.EncodePack(r.Workspace(), scope, nextwire.Material, fixtureXSeal(t, key, aad, plain, nonce), materialPackLimit)
+	key := dek
+	wire, id, err := nextwire.EncodePack(r.Workspace(), scope, nextwire.Material, fixtureGCMSeal(t, key, aad, plain, nonce), materialPackLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,14 +42,14 @@ func fixtureMaterialScenario(t *testing.T, s *materialFixtureSetup) candidateBui
 		a[i] = byte(i*17 + 3)
 	}
 	tail := []byte{0, 255, 1, 0, 2, 254, 3, 4, 5, 0, 0, 6, 7, 8, 9, 10, 11}
-	fullHash := sha512.New384()
+	fullHash := sha256.New()
 	_, _ = fullHash.Write(a)
 	_, _ = fullHash.Write(a)
 	_, _ = fullHash.Write(tail)
-	var full artifact.Digest
+	var full nextwire.Digest
 	copy(full[:], fullHash.Sum(nil))
 	rangeBytes := append(bytes.Clone(a[len(a)-2:]), a[:3]...)
-	ranged := artifact.Digest(sha512.Sum384(rangeBytes))
+	ranged := nextwire.Digest(sha256.Sum256(rangeBytes))
 	dek := bytes.Repeat([]byte{32}, 32)
 	scope := s.anchor.Scope
 	packScope := scope
@@ -59,12 +59,12 @@ func fixtureMaterialScenario(t *testing.T, s *materialFixtureSetup) candidateBui
 	p, id := fixtureMaterialPack(t, s.root, packScope, dek, a, 77)
 	q, other := fixtureMaterialPack(t, s.root, scope, dek, tail, 78)
 	size := 2*nextwire.MaterialChunkBytes + uint64(len(tail))
-	blob := &nextwire.BlobMaterial{Size: size, SHA384: full, DEK: dek, Chunks: []nextwire.ObjectID{id, id, other}}
+	blob := &nextwire.BlobMaterial{Size: size, SHA256: full, DEK: dek, Chunks: []nextwire.ObjectID{id, id, other}}
 	if s.options.wrongMaterialKey {
 		blob.DEK = bytes.Repeat([]byte{33}, 32)
 	}
 	if s.options.wrongMaterialDigest {
-		blob.SHA384[0] ^= 1
+		blob.SHA256[0] ^= 1
 	}
 	if s.options.wrongMaterialSize {
 		blob.Size++
@@ -223,7 +223,7 @@ func TestCandidateMaterialInlineAlreadyAuthenticatedNoChunkGET(t *testing.T) {
 	f.in.MaterialReads = []nexttrust.CandidateFixtureMaterialRequest{materialFull(candidate.Version), {Version: candidate.Version, Mode: nexttrust.CandidateMaterialRange, Offset: 1, Length: 2}}
 	reader, r := newFixtureOCIReader(t, &f, fixtureOCIOptions{})
 	out, err := nexttrust.RunCandidateFixtureReplay(t.Context(), reader, &f.in, materialBudgetForTest())
-	if err != nil || out == nil || len(out.MaterialReads) != 2 || out.MaterialReads[0].Digest != artifact.Digest(sha512.Sum384(raw)) || out.MaterialReads[1].Digest != artifact.Digest(sha512.Sum384(raw[1:3])) || out.MaterialReads[0].FetchedChunks != 0 || out.MaterialReads[1].FetchedChunks != 0 {
+	if err != nil || out == nil || len(out.MaterialReads) != 2 || out.MaterialReads[0].Digest != nextwire.Digest(sha256.Sum256(raw)) || out.MaterialReads[1].Digest != nextwire.Digest(sha256.Sum256(raw[1:3])) || out.MaterialReads[0].FetchedChunks != 0 || out.MaterialReads[1].FetchedChunks != 0 {
 		t.Fatal(out, err)
 	}
 	m, b, other := r.counts()

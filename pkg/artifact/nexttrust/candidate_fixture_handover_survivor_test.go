@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
@@ -35,7 +35,7 @@ func TestCandidateNormalHandoverOwnRootsSurviveLocalRetirement(t *testing.T) {
 		t.Helper()
 		for _, i := range []int{11, 13} {
 			for _, raw := range f.fixture.bundles[i].Objects {
-				got, err := reader.ReadExactObject(t.Context(), &f.fixture.locators[i], nextwire.ObjectID(sha512.Sum384(raw)), len(raw))
+				got, err := reader.ReadExactObject(t.Context(), &f.fixture.locators[i], nextwire.ObjectID(sha256.Sum256(raw)), len(raw))
 				if err != nil || !bytes.Equal(got, raw) {
 					t.Fatal(err)
 				}
@@ -56,7 +56,7 @@ func TestCandidateNormalHandoverOwnRootsSurviveLocalRetirement(t *testing.T) {
 	checkSurvivor(reader)
 	for _, i := range []int{4, 5, 7, 8} {
 		raw := f.fixture.bundles[i].Objects[0]
-		if got, err := reader.ReadExactObject(t.Context(), &f.fixture.locators[i], nextwire.ObjectID(sha512.Sum384(raw)), len(raw)); err == nil || got != nil {
+		if got, err := reader.ReadExactObject(t.Context(), &f.fixture.locators[i], nextwire.ObjectID(sha256.Sum256(raw)), len(raw)); err == nil || got != nil {
 			t.Fatal("retired root unexpectedly available", i)
 		}
 	}

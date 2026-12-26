@@ -13,10 +13,10 @@ import (
 func TestSeatIndependentVectorsAndFullIDs(t *testing.T) {
 	t.Parallel()
 	var active, suspended nextwire.Seat
-	copy(active.Device[:], bytes.Repeat([]byte{0x11}, 48))
+	copy(active.Device[:], bytes.Repeat([]byte{0x11}, 32))
 	leaf := uint64(0)
 	active.Leaf = &leaf
-	copy(suspended.Device[:], bytes.Repeat([]byte{0x22}, 48))
+	copy(suspended.Device[:], bytes.Repeat([]byte{0x22}, 32))
 	var pause nextwire.PauseID
 	copy(pause[:], bytes.Repeat([]byte{0x33}, 16))
 	suspended.Pause = &pause
@@ -25,7 +25,7 @@ func TestSeatIndependentVectorsAndFullIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "82835830" + hex.EncodeToString(active.Device[:]) + "00f6835830" + hex.EncodeToString(suspended.Device[:]) + "f650" + hex.EncodeToString(pause[:])
+	want := "82835820" + hex.EncodeToString(active.Device[:]) + "00f6835820" + hex.EncodeToString(suspended.Device[:]) + "f650" + hex.EncodeToString(pause[:])
 	if hex.EncodeToString(wire) != want {
 		t.Fatalf("got %x want %s", wire, want)
 	}
@@ -43,13 +43,13 @@ func TestSeatIndependentVectorsAndFullIDs(t *testing.T) {
 	}
 	f := nextwire.DeviceSeatFence(active.Device)
 	var page nextwire.ObjectID
-	copy(page[:], bytes.Repeat([]byte{0x44}, 48))
+	copy(page[:], bytes.Repeat([]byte{0x44}, 32))
 	refs := []nextwire.SeatRef{{First: f, Page: page}}
 	index, err := nextwire.EncodeSeatIndex(refs, rosterLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = "818250" + hex.EncodeToString(f[:]) + "5830" + hex.EncodeToString(page[:])
+	want = "818250" + hex.EncodeToString(f[:]) + "5820" + hex.EncodeToString(page[:])
 	if hex.EncodeToString(index) != want {
 		t.Fatalf("got %x want %s", index, want)
 	}
@@ -72,6 +72,13 @@ func TestSeatPageCapsAndInvalidShapes(t *testing.T) {
 		if n > nextwire.MaxSeatPageSeats {
 			if !errors.Is(err, artifact.ErrInvalid) {
 				t.Fatal(err)
+			}
+			raw, rawErr := artifact.EncodeBounded(seats, rosterLimit)
+			if rawErr != nil {
+				t.Fatal(rawErr)
+			}
+			if decoded, decodeErr := nextwire.DecodeSeatPage(raw, rosterLimit); decoded != nil || !errors.Is(decodeErr, artifact.ErrInvalid) {
+				t.Fatal(decoded, decodeErr)
 			}
 			continue
 		}
@@ -110,10 +117,10 @@ func TestSeatFenceCollisionsAndRouting(t *testing.T) {
 	leaf := uint64(0)
 	first := nextwire.DeviceID{1}
 	samePrefix := first
-	samePrefix[47] = 1
+	samePrefix[31] = 1
 	boundary := nextwire.DeviceID{2}
 	crossesBoundary := boundary
-	crossesBoundary[47] = 1
+	crossesBoundary[31] = 1
 	refs := []nextwire.SeatRef{{First: nextwire.DeviceSeatFence(first), Page: nextwire.ObjectID{1}}, {First: nextwire.DeviceSeatFence(boundary), Page: nextwire.ObjectID{2}}}
 	seats := []nextwire.Seat{{Device: first, Leaf: &leaf}, {Device: samePrefix, Leaf: &leaf}}
 	if err := nextwire.CheckSeatPageFences(refs, 0, seats); err != nil {

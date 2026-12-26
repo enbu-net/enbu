@@ -2,17 +2,17 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"slices"
 	"testing"
 
 	enbuage "github.com/enbu-net/enbu/pkg/age"
-	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 	"github.com/fxamacker/cbor/v2"
 )
 
@@ -187,7 +187,7 @@ func TestCandidateRoutedAuthorityOutboxActualV4FreshRestart(t *testing.T) {
 	}
 	m0, b0, o0 := x.r.counts()
 	view, err := nexttrust.ReadCandidatePinnedCheckpoint(ctx, rebuilt.Reader, &f.access, &state.Value, witness, &x.f.creation.Version, x.f.budget.Fixture)
-	if err != nil || view.Material == nil || view.Material.Digest != artifact.Digest(sha512.Sum384(x.f.data)) || view.Material.FetchedChunks != 2 || view.KeyGeneration != 3 {
+	if err != nil || view.Material == nil || view.Material.Digest != nextwire.Digest(sha256.Sum256(x.f.data)) || view.Material.FetchedChunks != 2 || view.KeyGeneration != 3 {
 		t.Fatal(view, err)
 	}
 	m1, b1, o1 := x.r.counts()
@@ -197,7 +197,7 @@ func TestCandidateRoutedAuthorityOutboxActualV4FreshRestart(t *testing.T) {
 	t.Logf("routed v4 partial HEAD/POST/blobPUT/manifestPUT=%d/%d/%d/%d, exact retry=%d/%d/%d/%d, final selected read GET %d/%d", partialWrites.heads-beforeWrites.heads, partialWrites.posts-beforeWrites.posts, partialWrites.blobPuts-beforeWrites.blobPuts, partialWrites.manifestPuts-beforeWrites.manifestPuts, afterWrites.heads-partialWrites.heads, afterWrites.posts-partialWrites.posts, afterWrites.blobPuts-partialWrites.blobPuts, afterWrites.manifestPuts-partialWrites.manifestPuts, m1-m0, b1-b0)
 }
 
-func checkRoutedSameOperationPreparation(t *testing.T, f *signedLocalCheckpointFixture, prior *nexttrust.CandidateRoutedAuthorityReopen, source *nexttrust.CandidateDeltaFixtureReader, input *nexttrust.CandidateScaleDeviceAdmissionInput, cut *nexttrust.CandidateFixtureCut, bindings []nexttrust.CandidateOCIRootBinding, digest artifact.Digest) *nexttrust.CandidateRoutedPublication {
+func checkRoutedSameOperationPreparation(t *testing.T, f *signedLocalCheckpointFixture, prior *nexttrust.CandidateRoutedAuthorityReopen, source *nexttrust.CandidateDeltaFixtureReader, input *nexttrust.CandidateScaleDeviceAdmissionInput, cut *nexttrust.CandidateFixtureCut, bindings []nexttrust.CandidateOCIRootBinding, digest nexttrust.CandidateLocalDigest) *nexttrust.CandidateRoutedPublication {
 	t.Helper()
 	ctx := t.Context()
 	x := f.x

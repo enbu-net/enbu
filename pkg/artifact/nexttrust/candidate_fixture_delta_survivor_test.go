@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"strings"
@@ -79,7 +79,7 @@ func TestCandidateDeltaFlatSharedMaterialSurvivesLocalRetirement(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, raw := range bundles[1].Objects {
-			got, err := reader.ReadExactObject(t.Context(), &locs[1], nextwire.ObjectID(sha512.Sum384(raw)), len(raw))
+			got, err := reader.ReadExactObject(t.Context(), &locs[1], nextwire.ObjectID(sha256.Sum256(raw)), len(raw))
 			if err != nil || !bytes.Equal(got, raw) {
 				t.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func TestCandidateDeltaFlatSharedMaterialSurvivesLocalRetirement(t *testing.T) {
 	readSurvivor()
 	r.retireFlatLocalFixture(t, testDataRepo, v.Bindings[0].Manifest)
 	reader := readSurvivor()
-	id := nextwire.ObjectID(sha512.Sum384(shared))
+	id := nextwire.ObjectID(sha256.Sum256(shared))
 	if raw, err := reader.ReadExactObject(t.Context(), &locs[0], id, len(shared)); err == nil || raw != nil {
 		t.Fatal("retired root should not be usable")
 	}

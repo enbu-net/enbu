@@ -25,7 +25,7 @@ func TestSnapshotIndependentWireAndEmptyInline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "8184825830" + hex.EncodeToString(v.Version.Commit[:]) + "50" + hex.EncodeToString(v.Version.Artifact[:]) + "8285617860666f706171756580a08200405830" + hex.EncodeToString(v.Author[:]) + "f6"
+	want := "8184825820" + hex.EncodeToString(v.Version.Commit[:]) + "50" + hex.EncodeToString(v.Version.Artifact[:]) + "8285617860666f706171756580a08200405820" + hex.EncodeToString(v.Author[:]) + "f6"
 	if hex.EncodeToString(wire) != want {
 		t.Fatalf("got %x want %s", wire, want)
 	}
@@ -127,16 +127,16 @@ func TestSnapshotWorkBudgetNotProtocolCap(t *testing.T) {
 func TestSnapshotAuditIndependentDigestAndRekey(t *testing.T) {
 	t.Parallel()
 	v := snapshotValue(nextwire.MergeOpaque, nil)
-	var digest artifact.Digest
-	copy(digest[:], bytes.Repeat([]byte{0xab}, 48))
-	v.Material.Blob = &nextwire.BlobMaterial{Size: 2 * nextwire.MaterialChunkBytes, SHA384: digest, DEK: []byte{1}, Chunks: []nextwire.ObjectID{{1}, {2}}}
+	var digest nextwire.Digest
+	copy(digest[:], bytes.Repeat([]byte{0xab}, 32))
+	v.Material.Blob = &nextwire.BlobMaterial{Size: 2 * nextwire.MaterialChunkBytes, SHA256: digest, DEK: []byte{1}, Chunks: []nextwire.ObjectID{{1}, {2}}}
 	c := snapshotCandidate(1, 2, v)
 	cs := []nextwire.SnapshotCandidate{c}
 	view, err := nextwire.SnapshotAuditView(cs, snapshotBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantView := "8184825830" + hex.EncodeToString(c.Version.Commit[:]) + "50" + hex.EncodeToString(c.Version.Artifact[:]) + "8285617860666f706171756580a0821a008000005830" + hex.EncodeToString(digest[:]) + "5830" + hex.EncodeToString(c.Author[:]) + "f6"
+	wantView := "8184825820" + hex.EncodeToString(c.Version.Commit[:]) + "50" + hex.EncodeToString(c.Version.Artifact[:]) + "8285617860666f706171756580a0821a008000005820" + hex.EncodeToString(digest[:]) + "5820" + hex.EncodeToString(c.Author[:]) + "f6"
 	if hex.EncodeToString(view) != wantView {
 		t.Fatalf("got %x want %s", view, wantView)
 	}
@@ -146,7 +146,7 @@ func TestSnapshotAuditIndependentDigestAndRekey(t *testing.T) {
 	}
 	scope := nextwire.ScopeID{1}
 	d, err := nextwire.SuppliedSnapshotDigest(cs, scope, key, snapshotBudget)
-	if err != nil || hex.EncodeToString(d[:]) != "4bef9055dda74cfb43ed61a22315ef6f4faaf3de26056e7edb002e5bce1b2a23238b6ebed01f548e23b9220a95afa686" {
+	if err != nil || hex.EncodeToString(d[:]) != "efe6401587bbd9258169a1197a085a19df3e42980e342c6c3c7ceaa9830e5567" {
 		t.Fatal(d, err)
 	}
 	v.Material.Blob.DEK = []byte{2}
@@ -165,7 +165,7 @@ func TestSnapshotAuditIndependentDigestAndRekey(t *testing.T) {
 	if err != nil || changed == d {
 		t.Fatal(changed, err)
 	}
-	v.Material.Blob.SHA384[0] ^= 1
+	v.Material.Blob.SHA256[0] ^= 1
 	changed, err = nextwire.SuppliedSnapshotDigest(cs, scope, key, snapshotBudget)
 	if err != nil || changed == d {
 		t.Fatal(changed, err)

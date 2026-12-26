@@ -5,7 +5,7 @@ package nextcandidate_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -144,7 +144,7 @@ func (f *taggedWorkspaceFixture) bindControl(bundle *nexttrust.CandidateFixtureB
 	routes := make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator, len(f.retained))
 	maps.Copy(routes, f.retained)
 	for _, raw := range bundle.Objects {
-		id := nextwire.ObjectID(sha512.Sum384(raw))
+		id := nextwire.ObjectID(sha256.Sum256(raw))
 		delete(routes, id)
 		f.retained[id] = loc
 	}

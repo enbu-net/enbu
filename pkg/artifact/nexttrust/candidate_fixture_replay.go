@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -189,7 +189,7 @@ func candidateCommit(ctx context.Context, reader candidateObjectReader, s *candi
 	if ch.Origin != nil {
 		return nil, ErrHandoverUnsupported
 	} // this narrow initial fixture only direct writes
-	return &candidateAuthenticatedCommit{scope: s, record: replayRecord{anchor: a, ref: commit.Ref, author: commit.Commit.Author, changes: ch, plaintextDigest: sha512.Sum384(plain)}}, nil
+	return &candidateAuthenticatedCommit{scope: s, record: replayRecord{anchor: a, ref: commit.Ref, author: commit.Commit.Author, changes: ch, plaintextDigest: sha256.Sum256(plain)}}, nil
 }
 
 func candidateCommitRecords(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, locs []CandidateFixtureLocator, b CandidateFixtureBudget) ([]*replayRecord, error) {

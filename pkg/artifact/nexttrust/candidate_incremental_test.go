@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"testing"
@@ -72,7 +72,7 @@ func measureIncrementalBounded(t *testing.T, f *boundedTestContext, in *nexttrus
 	if err != nil || read.Version.Commit != past.Epochs[n-2].Commits[0].Owner.Statement {
 		t.Fatal(read, err)
 	}
-	expected := artifact.Digest(sha512.Sum384([]byte(fmt.Sprintf("cut-%d", n-1))))
+	expected := nextwire.Digest(sha256.Sum256([]byte(fmt.Sprintf("cut-%d", n-1))))
 	if read.Digest != expected {
 		t.Fatal(read)
 	}
@@ -144,7 +144,7 @@ func TestCandidateIncrementalAuthorWithExactPriorBindings(t *testing.T) {
 	if !ok {
 		t.Fatal("missing fixture history page")
 	}
-	if got, err := nexttrust.ReadCandidatePinnedCurrent(ctx, reader, initial, prior, f.b.Sequence); err != nil || got.Digest != artifact.Digest(sha512.Sum384(f.first.data)) {
+	if got, err := nexttrust.ReadCandidatePinnedCurrent(ctx, reader, initial, prior, f.b.Sequence); err != nil || got.Digest != nextwire.Digest(sha256.Sum256(f.first.data)) {
 		t.Fatal(got, err)
 	}
 	r.mu.Lock()

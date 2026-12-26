@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -20,7 +20,7 @@ func TestMembershipRekeyStateRejectsAnotherOldMaterialKey(t *testing.T) {
 	c[0] = 3
 	old := &nextwire.BlobMaterial{Size: 16, DEK: bytes.Repeat([]byte{1}, 32), Chunks: []nextwire.ObjectID{a}}
 	other := bytes.Repeat([]byte{2}, 32)
-	state := &candidateMembershipRekeyState{total: 2, remaining: []candidatePendingRekey{{version: id, chunks: []nextwire.ObjectID{a}}}, usedKeys: map[[48]byte]bool{sha512.Sum384(old.DEK): true, sha512.Sum384(other): true}, usedChunks: map[nextwire.ObjectID]bool{a: true, b: true}}
+	state := &candidateMembershipRekeyState{total: 2, remaining: []candidatePendingRekey{{version: id, chunks: []nextwire.ObjectID{a}}}, usedKeys: map[[32]byte]bool{sha256.Sum256(old.DEK): true, sha256.Sum256(other): true}, usedChunks: map[nextwire.ObjectID]bool{a: true, b: true}}
 	reused := &nextwire.BlobMaterial{Size: 16, DEK: other, Chunks: []nextwire.ObjectID{c}}
 	if err := state.replace(id, old, reused); !errors.Is(err, ErrCandidateMembershipTransition) {
 		t.Fatal(err)

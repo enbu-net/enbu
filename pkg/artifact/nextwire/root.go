@@ -2,7 +2,7 @@ package nextwire
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -145,7 +145,7 @@ func EncodeRootBody(root *Root, limit int) ([]byte, StatementID, error) {
 	if err != nil {
 		return nil, StatementID{}, err
 	}
-	return wire, StatementID(sha512.Sum384(wire)), nil
+	return wire, StatementID(sha256.Sum256(wire)), nil
 }
 
 // DecodeRootBody validates the statement's deterministic shape and local
@@ -173,5 +173,5 @@ func DecodeRootBody(wire []byte, limit int) (*Root, StatementID, error) {
 	if !root.validShape() {
 		return nil, StatementID{}, artifact.ErrInvalid
 	}
-	return &root, StatementID(sha512.Sum384(wire)), nil
+	return &root, StatementID(sha256.Sum256(wire)), nil
 }

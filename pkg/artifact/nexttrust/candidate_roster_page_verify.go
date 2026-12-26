@@ -3,7 +3,7 @@ package nexttrust
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"reflect"
 
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -14,7 +14,7 @@ type candidateRosterPageEditObservation struct {
 }
 type candidateRosterOldPageKeys struct {
 	keys   [][]byte
-	hashes map[[48]byte]bool
+	hashes map[[32]byte]bool
 	pages  map[nextwire.ObjectID]bool
 }
 
@@ -24,7 +24,7 @@ func (p *candidateRosterOldPageKeys) close() {
 	}
 }
 func candidateReadRosterOldKeys(old *candidateAuthenticatedScope) (*candidateRosterOldPageKeys, error) {
-	p := &candidateRosterOldPageKeys{keys: make([][]byte, len(old.roster)), hashes: make(map[[48]byte]bool, len(old.roster)), pages: make(map[nextwire.ObjectID]bool, len(old.roster))}
+	p := &candidateRosterOldPageKeys{keys: make([][]byte, len(old.roster)), hashes: make(map[[32]byte]bool, len(old.roster)), pages: make(map[nextwire.ObjectID]bool, len(old.roster))}
 	keep := false
 	defer func() {
 		if !keep {
@@ -38,7 +38,7 @@ func candidateReadRosterOldKeys(old *candidateAuthenticatedScope) (*candidateRos
 			return nil, err
 		}
 		p.keys[i] = key
-		p.hashes[sha512.Sum384(key)] = true
+		p.hashes[sha256.Sum256(key)] = true
 		p.pages[ref.Page] = true
 	}
 	keep = true
@@ -65,7 +65,7 @@ func candidateVerifyRosterPageEdit(ctx context.Context, reader candidateObjectRe
 		return nil, err
 	}
 	defer keys.close()
-	newKeys := make(map[[48]byte]bool, len(changed))
+	newKeys := make(map[[32]byte]bool, len(changed))
 	for i := range next.roster {
 		if i >= index && i < index+len(changed) {
 			if err = candidateVerifyChangedRosterPage(ctx, reader, next, i, changed[i-index], keys, newKeys, b); err != nil {
@@ -83,7 +83,7 @@ func candidateVerifyRosterPageEdit(ctx context.Context, reader candidateObjectRe
 	}
 	return &candidateRosterPageEditObservation{changed: len(changed), retained: len(old.roster) - 1, wraps: len(old.roster) + len(next.roster)}, nil
 }
-func candidateVerifyChangedRosterPage(ctx context.Context, reader candidateObjectReader, next *candidateAuthenticatedScope, index int, expected []nextwire.RosterPerson, old *candidateRosterOldPageKeys, newKeys map[[48]byte]bool, b CandidateFixtureBudget) error {
+func candidateVerifyChangedRosterPage(ctx context.Context, reader candidateObjectReader, next *candidateAuthenticatedScope, index int, expected []nextwire.RosterPerson, old *candidateRosterOldPageKeys, newKeys map[[32]byte]bool, b CandidateFixtureBudget) error {
 	ref := &next.roster[index]
 	if len(expected) == 0 || ref.First != expected[0].ID || old.pages[ref.Page] {
 		return ErrCandidateMembershipTransition
@@ -93,7 +93,7 @@ func candidateVerifyChangedRosterPage(ctx context.Context, reader candidateObjec
 		return err
 	}
 	defer clear(key)
-	hash := sha512.Sum384(key)
+	hash := sha256.Sum256(key)
 	if old.hashes[hash] || newKeys[hash] {
 		return ErrCandidateMembershipTransition
 	}

@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"sort"
 
@@ -36,18 +36,18 @@ type CandidateFixtureMaterialBudget struct {
 	MaxPackBytes               int
 }
 
-// Digest is SHA-384 of exactly VerifiedBytes. Full mode also checks the
+// Digest is SHA-256 of exactly VerifiedBytes. Full mode also checks the
 // blob's declared full plaintext digest; a range never claims that.
 type CandidateFixtureMaterialObservation struct {
 	Version                                         nextwire.VersionID
 	Source                                          CandidateFixtureMaterialSource
 	Mode                                            CandidateFixtureMaterialMode
 	VerifiedBytes, FetchedChunks, FetchedChunkBytes uint64
-	Digest                                          artifact.Digest
+	Digest                                          nextwire.Digest
 }
 
 var ErrCandidateMaterialUnavailable = errors.New("candidate fixture selected live material unavailable")
-var ErrCandidateMaterialDigest = errors.New("candidate fixture full material SHA384 mismatch")
+var ErrCandidateMaterialDigest = errors.New("candidate fixture full material SHA256 mismatch")
 
 type candidateMaterialContext struct {
 	reader  candidateObjectReader
@@ -149,7 +149,7 @@ func (c *candidateMaterialContext) readSelected(ctx context.Context, req *Candid
 		if err != nil {
 			return nil, err
 		}
-		out.Digest = artifact.Digest(sha512.Sum384(mat.Inline[offset : offset+length]))
+		out.Digest = nextwire.Digest(sha256.Sum256(mat.Inline[offset : offset+length]))
 		out.VerifiedBytes = length
 		return out, nil
 	}

@@ -3,7 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -130,7 +130,7 @@ func checkActualAuthoredCut(t *testing.T, f *actualCutAuthorFixture, plan *nextt
 func checkCandidateAuthoredObservation(t *testing.T, got *nexttrust.CandidateFirstCutObservation, err error, plan *nexttrust.CandidateFirstCutPlan, version nextwire.VersionID, data []byte) {
 	t.Helper()
 
-	if err != nil || got == nil || got.Anchor != plan.Cut.Anchor.Owner || got.Version != version || got.CoverageCount != 1 || got.HistoryGroups != 1 || got.Material.VerifiedBytes != uint64(len(data)) || got.Material.Digest != artifact.Digest(sha512.Sum384(data)) {
+	if err != nil || got == nil || got.Anchor != plan.Cut.Anchor.Owner || got.Version != version || got.CoverageCount != 1 || got.HistoryGroups != 1 || got.Material.VerifiedBytes != uint64(len(data)) || got.Material.Digest != nextwire.Digest(sha256.Sum256(data)) {
 		t.Fatal(got, err)
 	}
 }

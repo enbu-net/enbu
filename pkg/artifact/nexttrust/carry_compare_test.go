@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"testing"
@@ -69,7 +69,7 @@ func TestSuppliedCarryWholeCommitIdentityAndSubset(t *testing.T) {
 	// Equivalent material identity even if one representation is inline
 	// and the other blob. DEK/chunks are not plaintext identity.
 	blob := replayValue("A changed")
-	blob.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(av.Material.Inline)), SHA384: sha512.Sum384(av.Material.Inline), DEK: []byte{1}, Chunks: []nextwire.ObjectID{{1}}}}
+	blob.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(av.Material.Inline)), SHA256: sha256.Sum256(av.Material.Inline), DEK: []byte{1}, Chunks: []nextwire.ObjectID{{1}}}}
 	faithful := makeReplayCommit(t, r, current, d[1], 12, matchOrigin(source, d[2], false), replaces(2, b, bv), replaces(1, a, blob))
 	expectCarry(t, faithful, source, nexttrust.CarryFaithfulSupplied)
 	missingEdit := makeReplayCommit(t, r, current, d[1], 13, matchOrigin(source, d[2], false), replaces(1, a, blob))

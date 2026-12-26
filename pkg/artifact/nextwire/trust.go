@@ -1,7 +1,7 @@
 package nextwire
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"math/bits"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -13,8 +13,8 @@ const (
 )
 
 // MembershipDigest and SnapshotDigest are not content-addressed record IDs.
-type MembershipDigest artifact.Digest
-type SnapshotDigest artifact.Digest
+type MembershipDigest Digest
+type SnapshotDigest Digest
 
 // Grant is an unsigned statement; no Root or Authority has been verified.
 type Grant struct {
@@ -50,7 +50,7 @@ func EncodeGrantBody(g *Grant, limit int) ([]byte, StatementID, error) {
 	if err != nil {
 		return nil, StatementID{}, err
 	}
-	return wire, StatementID(sha512.Sum384(wire)), nil
+	return wire, StatementID(sha256.Sum256(wire)), nil
 }
 
 func DecodeGrantBody(wire []byte, limit int) (*Grant, StatementID, error) {
@@ -61,7 +61,7 @@ func DecodeGrantBody(wire []byte, limit int) (*Grant, StatementID, error) {
 	if !g.validShape() {
 		return nil, StatementID{}, artifact.ErrInvalid
 	}
-	return &g, StatementID(sha512.Sum384(wire)), nil
+	return &g, StatementID(sha256.Sum256(wire)), nil
 }
 
 type RecoverySeal struct {
@@ -138,7 +138,7 @@ func EncodeAnchorBody(a *Anchor, limit int) ([]byte, StatementID, error) {
 	if err != nil {
 		return nil, StatementID{}, err
 	}
-	return wire, StatementID(sha512.Sum384(wire)), nil
+	return wire, StatementID(sha256.Sum256(wire)), nil
 }
 
 func DecodeAnchorBody(wire []byte, limit int) (*Anchor, StatementID, error) {
@@ -149,5 +149,5 @@ func DecodeAnchorBody(wire []byte, limit int) (*Anchor, StatementID, error) {
 	if !a.validShape() {
 		return nil, StatementID{}, artifact.ErrInvalid
 	}
-	return &a, StatementID(sha512.Sum384(wire)), nil
+	return &a, StatementID(sha256.Sum256(wire)), nil
 }

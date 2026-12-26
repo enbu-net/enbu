@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 	"testing"
 
@@ -30,7 +30,7 @@ func planDeltaFixture(t *testing.T, f *seriesAdmissionFixture) deltaFixturePlan 
 		objects := make([][]byte, 0, len(b.Objects))
 		retained[i] = make(map[nextwire.ObjectID]int)
 		for _, raw := range b.Objects {
-			id := nextwire.ObjectID(sha512.Sum384(raw))
+			id := nextwire.ObjectID(sha256.Sum256(raw))
 			if j, ok := owners[id]; ok {
 				retained[i][id] = j
 				p.refCount++

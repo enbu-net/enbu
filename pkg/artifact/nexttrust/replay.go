@@ -95,7 +95,7 @@ type replayRecord struct {
 	ref             nextwire.RecordRef
 	author          nextwire.DeviceID
 	changes         *nextwire.ChangesPayload
-	plaintextDigest [48]byte
+	plaintextDigest [32]byte
 }
 
 func (c *replayRecord) valid() bool { return c != nil && c.anchor.valid() && c.changes != nil }

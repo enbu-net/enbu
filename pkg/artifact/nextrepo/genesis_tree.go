@@ -38,7 +38,7 @@ func (p *genesisPacks) makeTree(person nextwire.PersonID, secret []byte) error {
 	for _, n := range []uint64{1, 1, 0, 0} {
 		info = binary.BigEndian.AppendUint64(info, n)
 	}
-	enc, sender, err := hpke.NewSender(priv.PublicKey(), hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	enc, sender, err := hpke.NewSender(priv.PublicKey(), hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 	if err != nil {
 		return err
 	}

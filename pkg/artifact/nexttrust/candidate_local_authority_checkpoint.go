@@ -47,7 +47,7 @@ type candidateLocalAuthorityRekey struct {
 	_          struct{} `cbor:",toarray"`
 	Total      int
 	Pending    []candidateLocalAuthorityPendingRekey
-	UsedKeys   [][48]byte
+	UsedKeys   [][32]byte
 	UsedChunks []nextwire.ObjectID
 }
 type candidateLocalAuthorityPrivate struct {
@@ -201,7 +201,7 @@ func candidateAuthorityPrivateRekey(s *candidateMembershipRekeyState) (*candidat
 	if len(s.usedKeys) > candidateLocalAuthorityItems || len(s.usedChunks) > candidateLocalAuthorityItems {
 		return nil, nextwire.ErrPayloadBudget
 	}
-	out := &candidateLocalAuthorityRekey{Total: s.total, Pending: make([]candidateLocalAuthorityPendingRekey, len(s.remaining)), UsedKeys: make([][48]byte, 0, len(s.usedKeys)), UsedChunks: make([]nextwire.ObjectID, 0, len(s.usedChunks))}
+	out := &candidateLocalAuthorityRekey{Total: s.total, Pending: make([]candidateLocalAuthorityPendingRekey, len(s.remaining)), UsedKeys: make([][32]byte, 0, len(s.usedKeys)), UsedChunks: make([]nextwire.ObjectID, 0, len(s.usedChunks))}
 	for i, p := range s.remaining {
 		out.Pending[i] = candidateLocalAuthorityPendingRekey{Version: p.version, Chunks: slices.Clone(p.chunks)}
 	}
@@ -221,10 +221,10 @@ func candidateAuthorityPrivateRekey(s *candidateMembershipRekeyState) (*candidat
 	sortAuthorityIDs(out.UsedChunks)
 	return out, nil
 }
-func sortAuthorityIDs[T ~[48]byte](ids []T) {
+func sortAuthorityIDs[T ~[32]byte](ids []T) {
 	slices.SortFunc(ids, func(a, b T) int { return bytes.Compare(a[:], b[:]) })
 }
-func strictAuthorityIDs[T ~[48]byte](ids []T) bool {
+func strictAuthorityIDs[T ~[32]byte](ids []T) bool {
 	var zero T
 	for i, id := range ids {
 		if id == zero || i > 0 && bytes.Compare(ids[i-1][:], id[:]) >= 0 {

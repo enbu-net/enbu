@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"hash"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -26,7 +26,7 @@ func candidateAuthorValueChunks(ctx context.Context, reader candidateObjectReade
 	if b.MaxMaterialBytes < 0 || blob.Size > uint64(b.MaxMaterialBytes) || len(blob.Chunks) > b.MaxChunks {
 		return nil, nextwire.ErrPayloadBudget
 	}
-	h := sha512.New384()
+	h := sha256.New()
 	out := make([][]byte, 0, len(blob.Chunks))
 	remaining := b.MaxPlanBytes
 	seen := make(map[nextwire.ObjectID]bool, len(blob.Chunks))
@@ -54,7 +54,7 @@ func candidateAuthorValueChunks(ctx context.Context, reader candidateObjectReade
 			seen[id] = true
 		}
 	}
-	if artifact.Digest(h.Sum(nil)) != blob.SHA384 {
+	if nextwire.Digest(h.Sum(nil)) != blob.SHA256 {
 		return nil, ErrCandidateMaterialDigest
 	}
 	return out, nil

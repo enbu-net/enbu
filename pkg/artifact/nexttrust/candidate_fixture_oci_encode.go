@@ -2,7 +2,6 @@ package nexttrust
 
 import (
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"strconv"
@@ -46,8 +45,7 @@ func EncodeCandidateOCIFixtureRoot(bundle *CandidateFixtureBundle, loc *Candidat
 		if len(raw) == 0 {
 			return nil, artifact.ErrInvalid
 		}
-		id := sha512.Sum384(raw)
-		d := ocispec.Descriptor{MediaType: candidateObjectMedia, Digest: digest.FromBytes(raw), Size: int64(len(raw)), Annotations: map[string]string{candidateObjectAnnotation: hex.EncodeToString(id[:])}}
+		d := ocispec.Descriptor{MediaType: candidateObjectMedia, Digest: digest.FromBytes(raw), Size: int64(len(raw))}
 		m.Layers = append(m.Layers, d)
 		blobs = append(blobs, CandidateOCIFixtureBlob{Descriptor: d, Bytes: raw})
 	}

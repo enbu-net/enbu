@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/hex"
 	"slices"
 	"testing"
@@ -162,7 +162,7 @@ func TestCandidateLocalAuthorityRejectsReadOnlyWrongPinIdentityAndMissingObjects
 	historyID := independentAuthorityEnvelopeCheck(t, a)
 	var historyPath string
 	for _, raw := range f.first.Bundles[1].Objects {
-		if nextwire.ObjectID(sha512.Sum384(raw)) == historyID {
+		if nextwire.ObjectID(sha256.Sum256(raw)) == historyID {
 			historyPath = "/v2/" + testDataRepo + "/blobs/" + digest.FromBytes(raw).String()
 			break
 		}

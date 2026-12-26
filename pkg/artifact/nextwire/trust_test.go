@@ -2,7 +2,7 @@ package nextwire
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 	"testing"
 
@@ -21,7 +21,7 @@ func TestRootFixture(t *testing.T) {
 		r.Grants == nil || len(r.Grants) != 0 {
 		t.Fatal("unexpected Root shape")
 	}
-	checkDigest(t, id[:], "bf7dc3026928fd22585edff204ba5db51a17c555be250ad22a9c5d56acd18b8bda6f3b75786ba4a2d13e7efb75bcd188")
+	checkDigest(t, id[:], "4344208267c011ba8c1b9592c7bbb89c369ce70d4bca59a3848ea77f160370e7")
 	again, againID, err := EncodeRootBody(r, limit)
 	if err != nil || !bytes.Equal(wire, again) || againID != id {
 		t.Fatal("Root vector did not round trip", err)
@@ -103,7 +103,7 @@ func TestGrantFixture(t *testing.T) {
 	if err != nil || g.Base == nil || g.Membership != nil {
 		t.Fatal(g, err)
 	}
-	checkDigest(t, id[:], "bdb884eff6fe1d6a6086782ebbd36befd34617a79924f386bb38572201c0c952ca71f05fe4bd9b5844b4398abff94079")
+	checkDigest(t, id[:], "c35394e28b8e02bd7645bad575477f4e8113c0d512f16c92ec30053e5cf6f597")
 	again, againID, err := EncodeGrantBody(g, limit)
 	if err != nil || !bytes.Equal(wire, again) || againID != id {
 		t.Fatal("Grant vector did not round trip", err)
@@ -136,7 +136,7 @@ func TestAnchorFixture(t *testing.T) {
 	if err != nil || a.Seq != 3 || len(a.Keys.Skips) != 2 || a.Previous == nil || len(a.Keys.Recovery) != 1 {
 		t.Fatal(a, err)
 	}
-	checkDigest(t, id[:], "b78f53e9be6c6249e62574090a14305012ca5281754cadf0be47f3411a8da353ef9a9a975dad6d88a8eadbf037a5a703")
+	checkDigest(t, id[:], "f3bcf9e3025870aa1f555d6743fce2c827978cd585105d2fdea6898c3a60c388")
 	again, againID, err := EncodeAnchorBody(a, limit)
 	if err != nil || !bytes.Equal(wire, again) || againID != id {
 		t.Fatal("Anchor vector did not round trip", err)
@@ -180,7 +180,7 @@ func TestAnchorFixture(t *testing.T) {
 
 func TestTrustVectorConstruction(t *testing.T) {
 	t.Parallel()
-	d := func(x byte) []byte { return directBstr(bytes.Repeat([]byte{x}, 48)) }
+	d := func(x byte) []byte { return directBstr(bytes.Repeat([]byte{x}, 32)) }
 	id := func(x byte) []byte { return directBstr(bytes.Repeat([]byte{x}, 16)) }
 	ref := func(a, b byte) []byte { return directArray(d(a), d(b)) }
 	null := []byte{0xf6}
@@ -196,7 +196,7 @@ func TestTrustVectorConstruction(t *testing.T) {
 	anchor := directArray(directText("enbu.anchor"), one, id(0x11), id(0x22), ref(0x35, 0x36), []byte{3}, prev, null, d(0x61), d(0x62), d(0x63), d(0x64), null, keys)
 	for name, got := range map[string][]byte{"root-body.cbor": root, "grant-body.cbor": grant, "anchor-body.cbor": anchor} {
 		want := fixture(t, name)
-		if !bytes.Equal(got, want) || sha512.Sum384(got) != sha512.Sum384(want) {
+		if !bytes.Equal(got, want) || sha256.Sum256(got) != sha256.Sum256(want) {
 			t.Fatal("independent vector mismatch", name)
 		}
 	}

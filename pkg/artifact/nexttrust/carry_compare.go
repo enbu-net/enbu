@@ -1,7 +1,7 @@
 package nexttrust
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"maps"
 	"slices"
 
@@ -213,19 +213,19 @@ func chargeIdentity(v *nextwire.ArtifactValue, b *carryWorkBudget) bool {
 	// Blob identity reads only the already supplied size/digest, not the
 	// DEK or chunks. Charge inline hashing input and fixed digest work.
 	if v.Material.Blob != nil {
-		return b.takeBytes(48)
+		return b.takeBytes(32)
 	}
 	return b.takeBytes(len(v.Material.Inline))
 }
 
 type plaintextIdentity struct {
 	size   uint64
-	digest artifact.Digest
+	digest nextwire.Digest
 }
 
 func materialIdentity(m *nextwire.ArtifactMaterial) plaintextIdentity {
 	if m.Blob != nil {
-		return plaintextIdentity{size: m.Blob.Size, digest: m.Blob.SHA384}
+		return plaintextIdentity{size: m.Blob.Size, digest: m.Blob.SHA256}
 	}
-	return plaintextIdentity{size: uint64(len(m.Inline)), digest: sha512.Sum384(m.Inline)}
+	return plaintextIdentity{size: uint64(len(m.Inline)), digest: sha256.Sum256(m.Inline)}
 }

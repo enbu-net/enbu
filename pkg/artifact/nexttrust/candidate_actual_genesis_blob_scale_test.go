@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"testing"
@@ -58,7 +58,7 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 	}
 	state := &scaleSeriesPublication{t: t, pub: pub, host: host, budget: pb, bindings: initialReceipt.Bindings, routes: []nexttrust.CandidateDeltaControlBinding{{Full: in.Initial.Anchor, Owned: in.Initial.Anchor}}, owners: make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator)}
 	for _, raw := range f.bundles[2].Objects {
-		state.owners[nextwire.ObjectID(sha512.Sum384(raw))] = in.Initial.Anchor
+		state.owners[nextwire.ObjectID(sha256.Sum256(raw))] = in.Initial.Anchor
 	}
 	delta, err := nexttrust.NewCandidateDeltaFixtureReader(base, state.routes, 0)
 	if err != nil {
@@ -92,7 +92,7 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 	if err != nil || out == nil || len(out.Steps) != 6 {
 		t.Fatal(out, len(state.published), err)
 	}
-	want := artifact.Digest(sha512.Sum384(f.data))
+	want := nextwire.Digest(sha256.Sum256(f.data))
 	var materialReads, materialManifests int
 	var materialBytes uint64
 	for i, s := range out.Steps {

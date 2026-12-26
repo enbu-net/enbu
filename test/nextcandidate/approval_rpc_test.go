@@ -107,7 +107,7 @@ func checkCandidateDesktopApprovalRPCActualPartialRetry(t *testing.T, signed boo
 			t.Fatal("experimental approval registered", method)
 		}
 	}
-	deny(call("NextCandidateReview", strings.Repeat("z", 96), false), apperr.CodeInvalidArgument)
+	deny(call("NextCandidateReview", strings.Repeat("z", 64), false), apperr.CodeInvalidArgument)
 	deny(call("NextCandidateReview", strings.Repeat("f", 200), false), apperr.CodeInvalidArgument)
 	deny(call("NextCandidateReview", joinID), "")
 	deny(call("NextCandidateReview", joinID, nil), "")

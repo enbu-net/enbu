@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"slices"
 
@@ -41,7 +41,7 @@ func candidateActualScaleRekeyForTest(ctx context.Context, delta *CandidateDelta
 		return nil, ErrCandidateMaterialUnavailable
 	}
 	for _, raw := range plan.Bundles[1].Objects {
-		if slices.Contains(before.Value.Material.Blob.Chunks, nextwire.ObjectID(sha512.Sum384(raw))) {
+		if slices.Contains(before.Value.Material.Blob.Chunks, nextwire.ObjectID(sha256.Sum256(raw))) {
 			return nil, ErrCandidateMembershipTransition
 		}
 	}

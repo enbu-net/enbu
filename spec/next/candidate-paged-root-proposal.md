@@ -1,5 +1,11 @@
 # Paged OCI root candidate (separate from flat fixture contract)
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 The existing flat candidate fixture locator's manifest field remains a
 SHA-256 of its canonical flat descriptor list. It is not reinterpreted
 as an OCI index digest or a Merkle root. The proposed paged binding

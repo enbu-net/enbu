@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -95,8 +94,7 @@ func fixtureOCIManifest(loc *nexttrust.CandidateFixtureLocator) ocispec.Manifest
 	return m
 }
 func fixtureOCIObject(raw []byte) ocispec.Descriptor {
-	id := sha512.Sum384(raw)
-	return ocispec.Descriptor{MediaType: "application/vnd.enbu.fixture.object.v1", Digest: digest.FromBytes(raw), Size: int64(len(raw)), Annotations: map[string]string{"enbu.fixture.object.sha384": hex.EncodeToString(id[:])}}
+	return ocispec.Descriptor{MediaType: "application/vnd.enbu.fixture.object.v1", Digest: digest.FromBytes(raw), Size: int64(len(raw))}
 }
 func fixtureOCIRegistryFor(t *testing.T, f *candidateBuilt, opt fixtureOCIOptions) (*fixtureOCIRegistry, []nexttrust.CandidateOCIRootBinding) {
 	t.Helper()
@@ -249,10 +247,10 @@ func TestCandidateOCINoCrossRootSearchOrOversizeBlob(t *testing.T) {
 	}
 }
 
-func TestCandidateOCIDescriptorSHA256CannotSubstituteProtocolSHA384(t *testing.T) {
+func TestCandidateOCIDescriptorCannotSubstituteSignedObject(t *testing.T) {
 	t.Parallel()
 	raw := []byte("public synthetic object")
-	actual := nextwire.ObjectID(sha512.Sum384(raw))
+	actual := nextwire.ObjectID(sha256.Sum256(raw))
 	other := actual
 	other[0] ^= 1
 	bundle := nexttrust.CandidateFixtureBundle{Role: nexttrust.CandidateFixtureCommitRoot, Owner: nextwire.RecordRef{Statement: nextwire.StatementID{1}}, Objects: [][]byte{raw}}
@@ -261,13 +259,13 @@ func TestCandidateOCIDescriptorSHA256CannotSubstituteProtocolSHA384(t *testing.T
 		t.Fatal(err)
 	}
 	loc := locs[0]
-	// Independent fixture index encoding with a deliberately false
-	// protocol object name but a correct OCI descriptor and length.
-	index := fixtureEncode(t, []any{[]any{other, sha256.Sum256(raw), uint64(len(raw))}})
+	// Independently committed index names a different object; the actual
+	// physical OCI manifest carries the correct raw hash, so ownership
+	// must reject this manifest before any blob is fetched.
+	index := fixtureEncode(t, []any{[]any{other, uint64(len(raw))}})
 	loc.Manifest = nexttrust.CandidateFixtureManifestID(sha256.Sum256(index))
 	m := fixtureOCIManifest(&loc)
 	d := fixtureOCIObject(raw)
-	d.Annotations["enbu.fixture.object.sha384"] = hex.EncodeToString(other[:])
 	m.Layers = []ocispec.Descriptor{d}
 	manifest, err := json.Marshal(m)
 	if err != nil {
@@ -289,7 +287,7 @@ func TestCandidateOCIDescriptorSHA256CannotSubstituteProtocolSHA384(t *testing.T
 		t.Fatal(wire, err)
 	}
 	mCount, bCount, otherCount := registry.counts()
-	if mCount != 1 || bCount != 1 || otherCount != 0 {
+	if mCount != 1 || bCount != 0 || otherCount != 0 {
 		t.Fatal(mCount, bCount, otherCount)
 	}
 	if _, err := nextfixtureoci.NewLocalReader("ghcr.io:443", testControlRepo, testDataRepo, nil, nexttrust.CandidateOCIBudget{MaxRoots: 1, MaxManifestBytes: 4096, MaxObjectsPerRoot: 1}); !errors.Is(err, artifact.ErrInvalid) {

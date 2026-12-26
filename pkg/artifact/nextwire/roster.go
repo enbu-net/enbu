@@ -2,7 +2,7 @@ package nextwire
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"unicode/utf8"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -43,30 +43,18 @@ type RosterPerson struct {
 	Devices []RosterDevice
 }
 
-// The prose specifies read/write rights and write implies read. The
-// draft CDDL references "right" without defining it; this initial codec
-// deliberately implements only those two specified rights, not future
-// extensions. Ordering of rights/devices is not normalized: exact signed
-// commitment bytes retain their supplied array order.
+// The normative rights wire is exactly ["read"] or ["read", "write"].
+// A person occupies one leaf if and only if at least one device is active.
 func validRights(person *RosterPerson) bool {
-	var read, write bool
-	for _, right := range person.Rights {
-		switch right {
-		case ReadRight:
-			if read {
-				return false
-			}
-			read = true
-		case WriteRight:
-			if write {
-				return false
-			}
-			write = true
-		default:
-			return false
-		}
+	if len(person.Rights) == 0 || len(person.Rights) > 2 || person.Rights[0] != ReadRight ||
+		(len(person.Rights) == 2 && person.Rights[1] != WriteRight) {
+		return false
 	}
-	return len(person.Rights) > 0 && (!write || read) && (person.Leaf != nil) == read
+	var active bool
+	for _, device := range person.Devices {
+		active = active || device.State == ActiveDevice
+	}
+	return (person.Leaf != nil) == active
 }
 
 type rosterValidation struct {
@@ -203,7 +191,7 @@ func rosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, maxTota
 	if maxTotalBytes < total || len(header) > maxTotalBytes-total {
 		return MembershipDigest{}, nil, artifact.ErrInvalid
 	}
-	h := sha512.New384()
+	h := sha256.New()
 	_, _ = h.Write(header)
 	for i, page := range pages {
 		_, _ = h.Write(page[offsets[i]:])

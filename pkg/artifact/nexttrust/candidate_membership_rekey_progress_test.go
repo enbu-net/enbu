@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -86,7 +86,7 @@ func checkGenericRekeyRecipient(t *testing.T, x *genericMembershipFixture, m *ge
 	i := x.f.input.Initial
 	i.Identity = nil
 	got, err := nexttrust.CheckCandidateMembershipRecipient(t.Context(), x.localReader(t, locs), &nexttrust.CandidateMembershipRecipientInput{Initial: i, Receipt: r, Device: m.join.Device, Identity: m.identity, Version: version}, x.f.budget.Fixture)
-	if err != nil || got.CanWrite != writer || got.Material == nil || got.Material.Digest != artifact.Digest(sha512.Sum384(data)) {
+	if err != nil || got.CanWrite != writer || got.Material == nil || got.Material.Digest != nextwire.Digest(sha256.Sum256(data)) {
 		t.Fatal(got, err)
 	}
 }

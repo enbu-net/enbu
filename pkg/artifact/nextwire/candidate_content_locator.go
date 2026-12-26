@@ -2,22 +2,17 @@ package nextwire
 
 import (
 	"crypto/sha256"
-	"crypto/sha512"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
 
-// CandidateContentLocator is an isolated proposed transport reference,
-// not the normative current pack-ref, record-ref or device identity.
-// Both hashes cover the same exact stored bytes; the SHA256 can locate
-// an OCI blob while the SHA384 remains the semantic protocol identity.
-// It proves no root ownership or lifetime.
-type CandidateContentTransportDigest [32]byte
+// CandidateContentLocator is a local read budget and object descriptor.
+// The normative protocol ObjectID is the SHA-256 OCI blob digest itself.
+// Size is checked independently; this descriptor confers no ownership or lifetime.
 type CandidateContentLocator struct {
-	_         struct{} `cbor:",toarray"`
-	Object    ObjectID
-	Transport CandidateContentTransportDigest
-	Size      uint64
+	_      struct{} `cbor:",toarray"`
+	Object ObjectID
+	Size   uint64
 }
 
 func MakeCandidateContentLocator(wire []byte, maxObjectBytes int) (CandidateContentLocator, error) {
@@ -27,7 +22,7 @@ func MakeCandidateContentLocator(wire []byte, maxObjectBytes int) (CandidateCont
 	if maxObjectBytes < 0 || len(wire) > maxObjectBytes {
 		return CandidateContentLocator{}, ErrPayloadBudget
 	}
-	return CandidateContentLocator{Object: ObjectID(sha512.Sum384(wire)), Transport: CandidateContentTransportDigest(sha256.Sum256(wire)), Size: uint64(len(wire))}, nil
+	return CandidateContentLocator{Object: ObjectID(sha256.Sum256(wire)), Size: uint64(len(wire))}, nil
 }
 func EncodeCandidateContentLocator(v *CandidateContentLocator, maxWireBytes int) ([]byte, error) {
 	if v == nil || v.Size == 0 {

@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -39,7 +39,7 @@ func (c *candidateMaterialContext) readBlob(ctx context.Context, req *CandidateF
 	}
 	c.budget.MaxChunks -= n
 	c.budget.MaxFetchedBytes -= span.fetchedBytes
-	h := sha512.New384()
+	h := sha256.New()
 	for i := span.first; i <= span.last; i++ {
 		data, err := candidateReadChunk(ctx, c.reader, src, blob, i, c.budget.MaxPackBytes)
 		if err != nil {
@@ -58,7 +58,7 @@ func (c *candidateMaterialContext) readBlob(ctx context.Context, req *CandidateF
 	if out.VerifiedBytes != span.length || out.FetchedChunkBytes != span.fetchedBytes {
 		return nil, ErrReference
 	}
-	if req.Mode == CandidateMaterialFull && out.Digest != blob.SHA384 {
+	if req.Mode == CandidateMaterialFull && out.Digest != blob.SHA256 {
 		return nil, ErrCandidateMaterialDigest
 	}
 	return out, nil

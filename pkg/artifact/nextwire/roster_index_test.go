@@ -14,13 +14,13 @@ func TestRosterIndexIndependentVector(t *testing.T) {
 	t.Parallel()
 	var e nextwire.RosterRef
 	copy(e.First[:], bytes.Repeat([]byte{1}, 16))
-	copy(e.Page[:], bytes.Repeat([]byte{2}, 48))
+	copy(e.Page[:], bytes.Repeat([]byte{2}, 32))
 	e.Key = []byte{3, 4}
 	wire, err := nextwire.EncodeRosterIndex([]nextwire.RosterRef{e}, rosterLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "818350" + hex.EncodeToString(e.First[:]) + "5830" + hex.EncodeToString(e.Page[:]) + "420304"
+	want := "818350" + hex.EncodeToString(e.First[:]) + "5820" + hex.EncodeToString(e.Page[:]) + "420304"
 	if hex.EncodeToString(wire) != want {
 		t.Fatalf("wire=%x want=%s", wire, want)
 	}

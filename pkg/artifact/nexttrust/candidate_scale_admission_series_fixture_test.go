@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 
 	agefile "filippo.io/age"
 
@@ -116,7 +116,7 @@ func candidateVerifyScaleSeriesStepForTest(ctx context.Context, old *candidateMe
 		}
 	}()
 	for _, raw := range plan.Bundles[0].Objects {
-		if !seen.seen[nextwire.ObjectID(sha512.Sum384(raw))] {
+		if !seen.seen[nextwire.ObjectID(sha256.Sum256(raw))] {
 			return nil, ErrReference
 		}
 	}

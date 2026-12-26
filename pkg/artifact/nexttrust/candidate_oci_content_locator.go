@@ -12,7 +12,7 @@ import (
 )
 
 // ReadCandidateContentWithoutOwnership demonstrates only the proposed
-// dual hash transport lookup on the existing explicit fixture transport.
+// direct SHA-256 transport lookup on the existing explicit fixture transport.
 // It intentionally does NOT establish an owning root, its availability,
 // signed authorization or retention. The caller must separately prove
 // those protocol facts. This method is not used by the existing reader.
@@ -23,7 +23,7 @@ func (r *CandidateFixtureOCIReader) ReadCandidateContentWithoutOwnership(ctx con
 	if maxBytes < 0 || ref.Size > math.MaxInt64 || ref.Size > uint64(maxBytes) {
 		return nil, nextwire.ErrPayloadBudget
 	}
-	d := &ocispec.Descriptor{MediaType: "application/octet-stream", Digest: digest.NewDigestFromEncoded(digest.SHA256, hex.EncodeToString(ref.Transport[:])), Size: int64(ref.Size)}
+	d := &ocispec.Descriptor{MediaType: "application/octet-stream", Digest: digest.NewDigestFromEncoded(digest.SHA256, hex.EncodeToString(ref.Object[:])), Size: int64(ref.Size)}
 	raw, err := r.transport.ReadBlob(ctx, placement, d, maxBytes)
 	if err != nil {
 		return nil, err

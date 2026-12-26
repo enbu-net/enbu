@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -74,7 +74,7 @@ func DeriveCandidateScaleDevicePlanRoutes(ctx context.Context, base *CandidateDe
 		return nil, nextwire.ErrPayloadBudget
 	}
 	for _, raw := range control.Objects {
-		id := nextwire.ObjectID(sha512.Sum384(raw))
+		id := nextwire.ObjectID(sha256.Sum256(raw))
 		if ids[id] {
 			return nil, ErrCandidateIssuanceInventory
 		}

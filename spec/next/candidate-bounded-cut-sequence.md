@@ -1,5 +1,11 @@
 # Isolated candidate authenticated bounded cut reader
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 This is the same nonnormative initial-key fixture with a read-only
 sequence of actual same-term successor Anchors. It is not a durable pin,
 real registry, deletion/pruning, cross-term, late auto-import, or

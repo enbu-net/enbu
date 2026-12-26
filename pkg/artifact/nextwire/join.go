@@ -1,7 +1,7 @@
 package nextwire
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
@@ -72,7 +72,7 @@ func EncodeJoinRequestEnvelope(body []byte, sig Signature, limit int) ([]byte, R
 	if err != nil {
 		return nil, RecordRef{}, err
 	}
-	return raw, RecordRef{Statement: StatementID(sha512.Sum384(body)), Object: ObjectID(sha512.Sum384(raw))}, nil
+	return raw, RecordRef{Statement: StatementID(sha256.Sum256(body)), Object: ObjectID(sha256.Sum256(raw))}, nil
 }
 func DecodeJoinRequest(raw []byte, limit int) (*UnverifiedJoinRequest, error) {
 	var envelope signedRecord
@@ -86,5 +86,5 @@ func DecodeJoinRequest(raw []byte, limit int) (*UnverifiedJoinRequest, error) {
 	if len(envelope.Signatures) != 1 || envelope.Signatures[0].Signer != id || len(envelope.Signatures[0].Value) == 0 {
 		return nil, artifact.ErrInvalid
 	}
-	return &UnverifiedJoinRequest{Ref: RecordRef{Statement: StatementID(sha512.Sum384(envelope.Body)), Object: ObjectID(sha512.Sum384(raw))}, Device: id, Request: *body, Body: envelope.Body, Signature: envelope.Signatures[0]}, nil
+	return &UnverifiedJoinRequest{Ref: RecordRef{Statement: StatementID(sha256.Sum256(envelope.Body)), Object: ObjectID(sha256.Sum256(raw))}, Device: id, Request: *body, Body: envelope.Body, Signature: envelope.Signatures[0]}, nil
 }

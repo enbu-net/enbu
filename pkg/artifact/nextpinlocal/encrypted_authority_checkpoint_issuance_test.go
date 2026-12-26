@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha512"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/artifact"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,7 +171,7 @@ func TestRoutedAuthorityCheckpointIssuanceActualProcessInterruption(t *testing.T
 		if e != nil {
 			t.Fatal(e)
 		}
-		r.after, e = r.bindAfter(artifact.Digest(sha512.Sum384(wrapper)))
+		r.after, e = r.bindAfter(nexttrust.CandidateLocalDigest(sha512.Sum384(wrapper)))
 		if e != nil {
 			t.Fatal(e)
 		}

@@ -9,7 +9,7 @@ import (
 )
 
 // Test-only selected retained-object transport experiment. The
-// candidate signed wire still has SHA384 refs only; the supplied
+// candidate signed wire still has SHA256 refs only; the supplied
 // sidecar supplies untrusted proposed SHA256/size hints. Exact
 // semantic identity and every normal protocol check remain mandatory.
 // Introduced roots and data roots use normal strict manifest ownership.

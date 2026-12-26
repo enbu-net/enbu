@@ -4,7 +4,7 @@
 package nextwire
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"fmt"
 
 	"github.com/enbu-net/enbu/pkg/age"
@@ -12,9 +12,13 @@ import (
 	"github.com/enbu-net/enbu/pkg/signing"
 )
 
-type StatementID artifact.Digest
-type ObjectID artifact.Digest
-type DeviceID artifact.Digest
+// Digest is the normative SHA-256 digest of a next-protocol object or plaintext.
+// It is deliberately independent of the existing artifact package SHA-384 wire.
+type Digest [sha256.Size]byte
+
+type StatementID Digest
+type ObjectID Digest
+type DeviceID Digest
 type WorkspaceID artifact.ID
 type ScopeID artifact.ID
 
@@ -61,7 +65,7 @@ func cardWire(card *DeviceCard, limit int) ([]byte, DeviceID, error) {
 	if err != nil {
 		return nil, DeviceID{}, err
 	}
-	return wire, DeviceID(sha512.Sum384(wire)), nil
+	return wire, DeviceID(sha256.Sum256(wire)), nil
 }
 
 // EncodeDeviceCard returns a canonical public card with validated key
@@ -81,7 +85,7 @@ func DecodeDeviceCard(wire []byte, limit int) (*DeviceCard, DeviceID, error) {
 	if err := card.validate(); err != nil {
 		return nil, DeviceID{}, err
 	}
-	return &card, DeviceID(sha512.Sum384(wire)), nil
+	return &card, DeviceID(sha256.Sum256(wire)), nil
 }
 
 type Signature struct {
@@ -123,7 +127,7 @@ func EncodeCommitBody(workspace WorkspaceID, scope ScopeID, anchor RecordRef, au
 	if err != nil {
 		return nil, StatementID{}, err
 	}
-	return wire, StatementID(sha512.Sum384(wire)), nil
+	return wire, StatementID(sha256.Sum256(wire)), nil
 }
 
 func decodeCommitBody(wire []byte, limit int) (*Commit, error) {
@@ -155,7 +159,7 @@ func EncodeCommitEnvelope(body []byte, sig Signature, limit int) ([]byte, Record
 	if err != nil {
 		return nil, RecordRef{}, err
 	}
-	return wire, RecordRef{Statement: StatementID(sha512.Sum384(body)), Object: ObjectID(sha512.Sum384(wire))}, nil
+	return wire, RecordRef{Statement: StatementID(sha256.Sum256(body)), Object: ObjectID(sha256.Sum256(wire))}, nil
 }
 
 // DecodeCommit checks the structural record only. Its result is unverified,
@@ -174,8 +178,8 @@ func DecodeCommit(wire []byte, limit int) (*UnverifiedCommit, error) {
 	}
 	return &UnverifiedCommit{
 		Ref: RecordRef{
-			Statement: StatementID(sha512.Sum384(outer.Body)),
-			Object:    ObjectID(sha512.Sum384(wire)),
+			Statement: StatementID(sha256.Sum256(outer.Body)),
+			Object:    ObjectID(sha256.Sum256(wire)),
 		},
 		Commit: *body, Body: outer.Body, Signature: outer.Signatures[0],
 	}, nil
@@ -223,6 +227,17 @@ func (k ContentKind) valid() bool {
 	}
 }
 
+// Encrypted identifies the normative symmetric-AEAD payload kinds.
+// Key-tree/seat/path payloads are plaintext and must use the plain codec.
+func (k ContentKind) Encrypted() bool {
+	switch k {
+	case Snapshot, Coverage, Deletions, Changes, Material, HistoryIndex, HistoryPage, RosterIndex, RosterPage:
+		return true
+	default:
+		return false
+	}
+}
+
 // EncodePack encodes the outer pack header with opaque payload bytes. The
 // caller must choose a format-specific budget and verify the payload later.
 func EncodePack(workspace WorkspaceID, scope ScopeID, kind ContentKind, payload []byte, limit int) ([]byte, ObjectID, error) {
@@ -234,7 +249,7 @@ func EncodePack(workspace WorkspaceID, scope ScopeID, kind ContentKind, payload 
 	if err != nil {
 		return nil, ObjectID{}, err
 	}
-	return wire, ObjectID(sha512.Sum384(wire)), nil
+	return wire, ObjectID(sha256.Sum256(wire)), nil
 }
 
 // DecodePack checks the outer wire, not the payload's confidentiality,
@@ -247,5 +262,5 @@ func DecodePack(wire []byte, limit int) (*Pack, ObjectID, error) {
 	if pack.Kind != packKind || pack.Version != version || !pack.Content.valid() || pack.Payload == nil {
 		return nil, ObjectID{}, fmt.Errorf("%w: invalid pack", artifact.ErrInvalid)
 	}
-	return &pack, ObjectID(sha512.Sum384(wire)), nil
+	return &pack, ObjectID(sha256.Sum256(wire)), nil
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/sha512"
 	"errors"
 	"sort"
 
@@ -15,7 +14,7 @@ import (
 // CandidateFixture placement and root-role types are local test-harness
 // locators, NOT #932's undecided normative OCI/S3 addressing or a GHCR
 // package-version ID. A root and a manifest are distinct addresses, and
-// neither substitutes for a protocol object SHA-384.
+// neither substitutes for a protocol object SHA-256.
 type CandidateFixturePlacement uint8
 
 const (
@@ -47,9 +46,8 @@ func (r CandidateFixtureRole) placement() (CandidateFixturePlacement, bool) {
 	}
 }
 
-type CandidateFixtureRootID [48]byte
+type CandidateFixtureRootID [32]byte
 type CandidateFixtureManifestID [32]byte
-type CandidateFixtureDescriptorID [32]byte
 
 type CandidateFixtureLocator struct {
 	Placement CandidateFixturePlacement
@@ -67,14 +65,13 @@ type CandidateFixtureBundle struct {
 type CandidateFixtureReaderBudget struct{ MaxRoots, MaxObjects, MaxBytes int }
 
 // candidateFixtureManifest is a deliberately fixture-only canonical
-// descriptor index. SHA-256 models backend descriptor addressing; the
-// SHA-384 names are separately verified on every read. No normative root
+// descriptor index. The SHA-256 protocol object ID equals the backend
+// blob digest; exact object size is independently checked. No normative root
 // manifest format, tag aliasing or package deletion is implied.
 type candidateFixtureDescriptor struct {
-	_          struct{} `cbor:",toarray"`
-	Object     nextwire.ObjectID
-	Descriptor CandidateFixtureDescriptorID
-	Bytes      uint64
+	_      struct{} `cbor:",toarray"`
+	Object nextwire.ObjectID
+	Bytes  uint64
 }
 type candidateFixtureObject struct {
 	descriptor candidateFixtureDescriptor
@@ -92,7 +89,7 @@ type CandidateFixtureReader struct {
 var ErrFixtureObjectMissing = errors.New("candidate fixture exact root/object locator not found")
 
 func fixtureRootAddress(role CandidateFixtureRole, owner nextwire.RecordRef) CandidateFixtureRootID {
-	h := sha512.New384()
+	h := sha256.New()
 	_, _ = h.Write([]byte("enbu.fixture.root.v1"))
 	_, _ = h.Write([]byte{byte(role)})
 	_, _ = h.Write(owner.Statement[:])
@@ -151,7 +148,7 @@ func buildFixtureRoot(b *CandidateFixtureBundle, remaining int) (CandidateFixtur
 			return CandidateFixtureLocator{}, candidateFixtureRoot{}, 0, nextwire.ErrPayloadBudget
 		}
 		used += len(raw)
-		desc := candidateFixtureDescriptor{Object: nextwire.ObjectID(sha512.Sum384(raw)), Descriptor: CandidateFixtureDescriptorID(sha256.Sum256(raw)), Bytes: uint64(len(raw))}
+		desc := candidateFixtureDescriptor{Object: nextwire.ObjectID(sha256.Sum256(raw)), Bytes: uint64(len(raw))}
 		if _, exists := root.objects[desc.Object]; exists {
 			return CandidateFixtureLocator{}, candidateFixtureRoot{}, 0, artifact.ErrInvalid
 		}
@@ -169,7 +166,7 @@ func buildFixtureRoot(b *CandidateFixtureBundle, remaining int) (CandidateFixtur
 }
 
 // Get validates the exact locator's manifest digest and referenced object
-// SHA-384, independent SHA-256 descriptor and size. No other root can be
+// SHA-256 OCI descriptor digest and size. No other root can be
 // consulted if the requested one does not own this object.
 func (r *CandidateFixtureReader) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, maxBytes int) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
@@ -192,7 +189,7 @@ func (r *CandidateFixtureReader) Get(ctx context.Context, loc *CandidateFixtureL
 	if len(o.wire) > maxBytes {
 		return nil, nextwire.ErrPayloadBudget
 	}
-	if o.descriptor.Object != id || o.descriptor.Bytes != uint64(len(o.wire)) || nextwire.ObjectID(sha512.Sum384(o.wire)) != id || CandidateFixtureDescriptorID(sha256.Sum256(o.wire)) != o.descriptor.Descriptor {
+	if o.descriptor.Object != id || o.descriptor.Bytes != uint64(len(o.wire)) || nextwire.ObjectID(sha256.Sum256(o.wire)) != id {
 		return nil, ErrReference
 	}
 	return bytes.Clone(o.wire), nil

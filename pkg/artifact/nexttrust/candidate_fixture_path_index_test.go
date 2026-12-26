@@ -136,7 +136,8 @@ func TestCandidateSparsePageOrdinalWireOverhead(t *testing.T) {
 		}
 	}
 	sparse := fixtureEncode(t, []any{uint64(1<<58) - 1, nextwire.ObjectID{1}})
-	if len(sparse) != 60 {
+	// 1 array header + 9 uint bytes + 34-byte SHA256 reference.
+	if len(sparse) != 44 {
 		t.Fatal(len(sparse))
 	}
 }

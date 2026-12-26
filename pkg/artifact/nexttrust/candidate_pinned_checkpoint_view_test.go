@@ -2,17 +2,17 @@ package nexttrust_test
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/hex"
 	"slices"
 	"testing"
 
 	agefile "filippo.io/age"
-	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextissuancelocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -77,7 +77,7 @@ func TestCandidatePinnedCheckpointReadsCurrentBlobAfterOldDataGC(t *testing.T) {
 		t.Fatal(err)
 	}
 	beforeWrites := x.r.publicationCounts()
-	want := artifact.Digest(sha512.Sum384(x.f.data))
+	want := nextwire.Digest(sha256.Sum256(x.f.data))
 	check := func() {
 		t.Helper()
 		out, e := session.PinnedCheckpoint(ctx, &x.f.creation.Version)

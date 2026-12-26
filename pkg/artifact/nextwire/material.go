@@ -42,7 +42,7 @@ type ArtifactMaterial struct {
 
 type BlobMaterial struct {
 	Size   uint64
-	SHA384 artifact.Digest
+	SHA256 Digest
 	DEK    []byte
 	Chunks []ObjectID
 }
@@ -62,7 +62,7 @@ type blobMaterialWire struct {
 	_      struct{} `cbor:",toarray"`
 	Kind   uint64
 	Size   uint64
-	SHA384 artifact.Digest
+	SHA256 Digest
 	DEK    []byte
 	Chunks []ObjectID
 }
@@ -153,7 +153,7 @@ func (m *ArtifactMaterial) check(c *payloadCounter) error {
 	// Repeated digests are deliberately valid; each occurrence occupies
 	// one chunk position. Actual chunk authentication and full content digest are checked
 	// by a later material verifier.
-	if !c.takeItems(len(b.Chunks)) || !c.takeBytes(len(b.DEK)) || !c.takeFixedBytes(len(b.Chunks), 50) {
+	if !c.takeItems(len(b.Chunks)) || !c.takeBytes(len(b.DEK)) || !c.takeFixedBytes(len(b.Chunks), 34) {
 		return ErrPayloadBudget
 	}
 	// A repeated final digest is impossible when the final plaintext
@@ -188,7 +188,7 @@ func encodeArtifactValue(v *ArtifactValue, budget PayloadBudget) (*artifactValue
 		material, err = artifact.EncodeBounded(&inlineMaterialWire{Data: v.Material.Inline}, budget.MaxBytes)
 	} else {
 		b := v.Material.Blob
-		material, err = artifact.EncodeBounded(&blobMaterialWire{Kind: 1, Size: b.Size, SHA384: b.SHA384, DEK: b.DEK, Chunks: b.Chunks}, budget.MaxBytes)
+		material, err = artifact.EncodeBounded(&blobMaterialWire{Kind: 1, Size: b.Size, SHA256: b.SHA256, DEK: b.DEK, Chunks: b.Chunks}, budget.MaxBytes)
 	}
 	if err != nil {
 		return nil, ErrPayloadBudget
@@ -208,7 +208,7 @@ func decodeArtifactValue(w *artifactValueWire, budget PayloadBudget) (*ArtifactV
 	var blob blobMaterialWire
 	blobErr := decodeBudgetedPayload(w.Material, &blob, budget, len(w.Material))
 	if blobErr == nil && blob.Kind == 1 {
-		return &ArtifactValue{Metadata: w.Metadata, Material: ArtifactMaterial{Blob: &BlobMaterial{Size: blob.Size, SHA384: blob.SHA384, DEK: blob.DEK, Chunks: blob.Chunks}}}, nil
+		return &ArtifactValue{Metadata: w.Metadata, Material: ArtifactMaterial{Blob: &BlobMaterial{Size: blob.Size, SHA256: blob.SHA256, DEK: blob.DEK, Chunks: blob.Chunks}}}, nil
 	}
 	if errors.Is(inlineErr, ErrPayloadBudget) || errors.Is(blobErr, ErrPayloadBudget) {
 		return nil, ErrPayloadBudget

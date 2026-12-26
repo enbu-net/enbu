@@ -1,5 +1,11 @@
 # Candidate fixture actual local OCI publication and fresh readback
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 This experiment uses the existing synthetic exact root/binding format,
 not normative storage layout. A separate imperative shell permits only
 explicit literal-loopback HEAD/POST/PUT for two fixture repositories:

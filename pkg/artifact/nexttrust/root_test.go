@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -157,7 +157,7 @@ func TestRootRejectsInvalidPriorProofAndDuplicateSignatureList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dupRef := nextwire.RecordRef{Statement: ref.Statement, Object: nextwire.ObjectID(sha512.Sum384(dup))}
+	dupRef := nextwire.RecordRef{Statement: ref.Statement, Object: nextwire.ObjectID(sha256.Sum256(dup))}
 	if _, err := nexttrust.CheckGenesis(dupRef, dup, limit); err == nil {
 		t.Fatal("duplicate signature list accepted")
 	}

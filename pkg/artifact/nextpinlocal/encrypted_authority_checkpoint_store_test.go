@@ -2,7 +2,7 @@ package nextpinlocal
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/age"
-	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -23,7 +22,7 @@ type routedStoreTestReceipts struct {
 	before, after                   *nexttrust.CandidateRoutedAuthorityCheckpoint
 	card, wrongCard                 []byte
 	incompatible                    [][]byte
-	bindAfter                       func(artifact.Digest) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error)
+	bindAfter                       func(nexttrust.CandidateLocalDigest) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error)
 	reissuePrior                    func() (*nexttrust.CandidateRoutedAuthorityCheckpoint, error)
 }
 
@@ -64,10 +63,10 @@ func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
 	}
 	retained := map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator{}
 	for _, raw := range f.bundles[2].Objects {
-		retained[nextwire.ObjectID(sha512.Sum384(raw))] = in.Anchor
+		retained[nextwire.ObjectID(sha256.Sum256(raw))] = in.Anchor
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		delete(retained, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(retained, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	pending, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, plan, retained, f.budget, 8<<20)
 	if err != nil {
@@ -79,10 +78,10 @@ func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
 	}
 	otherRetained := map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator{}
 	for _, raw := range f.bundles[2].Objects {
-		otherRetained[nextwire.ObjectID(sha512.Sum384(raw))] = in.Anchor
+		otherRetained[nextwire.ObjectID(sha256.Sum256(raw))] = in.Anchor
 	}
 	for _, raw := range other.Bundles[0].Objects {
-		delete(otherRetained, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(otherRetained, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	alt, err := nexttrust.PrepareCandidateScaleAdmissionIssuance(ctx, delta, in, authority, req, other, otherRetained, f.budget, 8<<20)
 	if err != nil {
@@ -135,7 +134,7 @@ func actualRoutedStoreReceipts(t *testing.T) routedStoreTestReceipts {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bindAfter := func(digest artifact.Digest) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {
+	bindAfter := func(digest nexttrust.CandidateLocalDigest) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {
 		return nexttrust.PrepareCandidateRoutedAuthorityCheckpointForOutbox(ctx, p1, next, nextAuthority, nextDelta, access, card, f.signer, digest)
 	}
 	reissuePrior := func() (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {

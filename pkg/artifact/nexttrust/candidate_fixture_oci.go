@@ -2,8 +2,6 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/hex"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -13,7 +11,7 @@ import (
 )
 
 // Separate actual OCI manifest SHA-256, not fixture descriptor index
-// SHA-256, protocol object SHA-384, or a GHCR package version identifier.
+// SHA-256, protocol object SHA-256, or a GHCR package version identifier.
 type CandidateOCIManifestID [32]byte
 type CandidateOCIRootBinding struct {
 	Locator  CandidateFixtureLocator
@@ -119,9 +117,6 @@ func (s *candidateOCIReadSession) Get(ctx context.Context, loc *CandidateFixture
 	if err = candidateCheckDescriptor(wire, &d, maxBytes); err != nil {
 		return nil, err
 	}
-	if nextwire.ObjectID(sha512.Sum384(wire)) != id {
-		return nil, ErrReference
-	}
 	return wire, nil
 }
 func candidateCheckDescriptor(wire []byte, d *ocispec.Descriptor, maxBytes int) error {
@@ -144,9 +139,6 @@ func candidateFetchOCIManifest(ctx context.Context, transport CandidateOCITransp
 	}
 	if err = candidateCheckDescriptor(raw, &d, budget.MaxManifestBytes); err != nil {
 		return nil, err
-	}
-	if CandidateOCIManifestID(sha256.Sum256(raw)) != id {
-		return nil, ErrReference
 	}
 	return candidateDecodeOCIManifest(raw, loc, budget)
 }

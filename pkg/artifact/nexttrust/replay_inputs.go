@@ -1,7 +1,7 @@
 package nexttrust
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -57,7 +57,7 @@ type SuppliedCommitEvidence struct {
 	ref             nextwire.RecordRef
 	author          nextwire.DeviceID
 	changes         *nextwire.ChangesPayload
-	plaintextDigest [48]byte
+	plaintextDigest [32]byte
 }
 
 func (c *SuppliedCommitEvidence) valid() bool {
@@ -101,5 +101,5 @@ func CheckSuppliedCommit(anchor *AnchorProof, expected nextwire.RecordRef, commi
 	if origin := changes.Origin; origin != nil && origin.Reviewed && origin.Author != commit.Commit.Author {
 		return nil, artifact.ErrAuthority
 	}
-	return &SuppliedCommitEvidence{anchor: anchor, ref: expected, author: commit.Commit.Author, changes: changes, plaintextDigest: sha512.Sum384(plaintext)}, nil
+	return &SuppliedCommitEvidence{anchor: anchor, ref: expected, author: commit.Commit.Author, changes: changes, plaintextDigest: sha256.Sum256(plaintext)}, nil
 }

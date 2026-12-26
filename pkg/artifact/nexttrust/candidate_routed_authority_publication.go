@@ -14,7 +14,7 @@ import (
 type CandidateRoutedCheckpointPreparation struct {
 	Current       *CandidatePinState
 	Expected      uint64
-	OutboxDigest  artifact.Digest
+	OutboxDigest  CandidateLocalDigest
 	AcquireSigner func(context.Context) (signing.Signer, error)
 }
 type CandidateRoutedPublication struct {

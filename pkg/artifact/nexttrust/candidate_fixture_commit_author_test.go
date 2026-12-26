@@ -3,7 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -99,7 +99,7 @@ func TestCandidateCreationLocalPublicationAndFreshReadback(t *testing.T) {
 	initial.Commits = []nexttrust.CandidateFixtureLocator{plan.Locator}
 	initial.MaterialReads = []nexttrust.CandidateFixtureMaterialRequest{{Version: plan.Version, Mode: nexttrust.CandidateMaterialFull, Source: nexttrust.CandidateMaterialReplayRoot}}
 	out, err := nexttrust.RunCandidateFixtureReplay(t.Context(), reader, &initial, b)
-	if err != nil || out == nil || len(out.Live) != 1 || out.Live[0] != plan.Version || len(out.MaterialReads) != 1 || out.MaterialReads[0].VerifiedBytes != uint64(len(data)) || out.MaterialReads[0].Digest != artifact.Digest(sha512.Sum384(data)) || out.MaterialReads[0].FetchedChunks != 2 {
+	if err != nil || out == nil || len(out.Live) != 1 || out.Live[0] != plan.Version || len(out.MaterialReads) != 1 || out.MaterialReads[0].VerifiedBytes != uint64(len(data)) || out.MaterialReads[0].Digest != nextwire.Digest(sha256.Sum256(data)) || out.MaterialReads[0].FetchedChunks != 2 {
 		t.Fatal(out, err)
 	}
 	m, n, other := r.counts()

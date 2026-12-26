@@ -3,7 +3,7 @@ package nexttrust
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 
 	agefile "filippo.io/age"
@@ -233,7 +233,7 @@ func candidateTreeReadbackObjectsForTest(source *CandidateFixtureReader, old *Ca
 	}
 	for _, list := range [][][]byte{{anchor, paths}, introduced, seats} {
 		for _, raw := range list {
-			unique[nextwire.ObjectID(sha512.Sum384(raw))] = raw
+			unique[nextwire.ObjectID(sha256.Sum256(raw))] = raw
 		}
 	}
 	out := make([][]byte, 0, len(unique))

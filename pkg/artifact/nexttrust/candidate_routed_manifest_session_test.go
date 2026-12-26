@@ -3,7 +3,7 @@ package nexttrust
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -37,7 +37,7 @@ func (tr *routedManifestSessionTransport) ReadBlob(_ context.Context, _ Candidat
 func TestCandidateRoutedSameOperationManifestMissingAndExactSource(t *testing.T) {
 	t.Parallel()
 	a, b := []byte("synthetic immutable owner A"), []byte("synthetic immutable owner B")
-	idA, idB := nextwire.ObjectID(sha512.Sum384(a)), nextwire.ObjectID(sha512.Sum384(b))
+	idA, idB := nextwire.ObjectID(sha256.Sum256(a)), nextwire.ObjectID(sha256.Sum256(b))
 	bundles := []CandidateFixtureBundle{{Role: CandidateFixtureAnchorControl, Owner: nextwire.RecordRef{Statement: nextwire.StatementID{1}, Object: idA}, Objects: [][]byte{a}}, {Role: CandidateFixtureAnchorControl, Owner: nextwire.RecordRef{Statement: nextwire.StatementID{2}, Object: idB}, Objects: [][]byte{b}}}
 	_, locs, err := BuildCandidateFixtureReader(bundles, CandidateFixtureReaderBudget{MaxRoots: 2, MaxObjects: 2, MaxBytes: 1 << 20})
 	if err != nil {

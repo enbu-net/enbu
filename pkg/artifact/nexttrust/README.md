@@ -265,7 +265,7 @@ The reader's current-Anchor replay never fetches or compares a source to
 apply a supplied import. A separate bounded comparison uses explicit
 supplied sources for the Authority's cut: exact named source reference,
 claimed original author, equal whole-Commit touched-artifact set,
-metadata/plaintext material identity (size and SHA-384, or same tombstone;
+metadata/plaintext material identity (size and SHA-256, or same tombstone;
 not DEK/chunk identity), and observed-version subsets. A reviewed recovery
 can change values, but provisional conservative comparison requires the
 source signer itself was its original author and the reviewing signer is

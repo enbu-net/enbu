@@ -1,7 +1,7 @@
 package nextwire
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
@@ -54,7 +54,7 @@ type changesWire struct {
 // the verified chain. The statement ID (not its envelope object ID) is
 // the deterministic Anchor identity used by the creation formula.
 func CreatedArtifactID(c Creation) ArtifactID {
-	h := sha512.New384()
+	h := sha256.New()
 	_, _ = h.Write([]byte("enbu.artifact.v1"))
 	_, _ = h.Write(c.Anchor.Statement[:])
 	_, _ = h.Write(c.Nonce[:])

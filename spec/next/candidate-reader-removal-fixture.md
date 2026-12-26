@@ -1,5 +1,11 @@
 # Candidate same-term reader removal and bounded re-encryption
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 This isolated fixture follows the #932 Cut rules: removal immediately
 changes the scope data key/generation; current material may retain its
 old DEK in the removal Snapshot, and a following cut replaces that

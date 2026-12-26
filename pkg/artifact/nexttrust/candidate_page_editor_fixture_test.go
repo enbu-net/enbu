@@ -3,7 +3,7 @@ package nexttrust
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -146,9 +146,9 @@ func candidateBuildPageReadbackForTest(source *CandidateFixtureReader, old *cand
 		unique[id] = obj.wire
 	}
 	for _, raw := range introduced {
-		unique[nextwire.ObjectID(sha512.Sum384(raw))] = raw
+		unique[nextwire.ObjectID(sha256.Sum256(raw))] = raw
 	}
-	unique[nextwire.ObjectID(sha512.Sum384(wire))] = wire
+	unique[nextwire.ObjectID(sha256.Sum256(wire))] = wire
 	current := make([][]byte, 0, len(unique))
 	for _, raw := range unique {
 		current = append(current, raw)

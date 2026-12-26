@@ -55,8 +55,8 @@ func TestCommitFixture(t *testing.T) {
 	if err != nil || !bytes.Equal(envelopeWire, wire) || ref != got.Ref {
 		t.Fatal("canonical envelope fixture did not round trip", err)
 	}
-	checkDigest(t, got.Ref.Statement[:], "cdf300b0f9030f79131c38297ef462796698b3354030b52e21e79bad1e22280a6e7857b4632f47bf20c0f44678457d61")
-	checkDigest(t, got.Ref.Object[:], "d43b6427378307af78b2b91496fd658f16aa239de1e1a11aec393b5baa8710f084acc460b6a535f1fd68aeabff91ea20")
+	checkDigest(t, got.Ref.Statement[:], "57e3a2cf2bf6de07f769ddedfdb70e8f19f5d64cecb71736fc1c7e5d73ded8f2")
+	checkDigest(t, got.Ref.Object[:], "24e273f83241bc91bbc2f61a876a85c6e5cc7928a98a8148e16ee66813d107db")
 	if !bytes.Equal(got.Commit.Workspace[:], bytes.Repeat([]byte{0x11}, 16)) {
 		t.Fatal("workspace mismatch")
 	}
@@ -133,7 +133,7 @@ func TestDeviceCardFixture(t *testing.T) {
 	if err != nil || !bytes.Equal(wire, reencoded) || again != id {
 		t.Fatal("canonical card fixture did not round trip", err)
 	}
-	checkDigest(t, id[:], "5097b3fe533128656363f602e5ea927e8a855151a3a3acc3d4c78b5ee23fb8314689dfa67f42dfe9a892e811951ed485")
+	checkDigest(t, id[:], "78322914abd07c4c55cd7ffdf95b3e2a3e8900115a4d753ea37d3e6552322fc7")
 	// The algorithm discriminator and key size are both validated.
 	card.Key.Alg = signing.MLDSA87P256
 	if _, _, err := DecodeDeviceCard(encoded(t, card), limit); err == nil {
@@ -157,7 +157,7 @@ func TestPackFixture(t *testing.T) {
 	if err != nil || !bytes.Equal(reencoded, wire) || again != id {
 		t.Fatal("canonical pack fixture did not round trip", err)
 	}
-	checkDigest(t, id[:], "5e3f2a24d684c8cd78f4dc8a2e7096c5ffeedf770674b8584a1b7cec39984766450433cc95bd5b7cba4d25b9000c52cc")
+	checkDigest(t, id[:], "97212eecd0746b7afae3a5c9aa92300b974fa603ee6994be4e30c7eb80305e88")
 	p.Content = "unknown"
 	if _, _, err := DecodePack(encoded(t, p), limit); err == nil {
 		t.Fatal("accepted unknown pack kind")

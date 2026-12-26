@@ -151,5 +151,5 @@ func candidateVerifyRekeyedMaterial(ctx context.Context, reader candidateObjectR
 	return material, nil
 }
 func candidateRekeyBlob(a, z *nextwire.BlobMaterial) bool {
-	return a != nil && z != nil && a.Size == z.Size && a.SHA384 == z.SHA384 && a.Size > 0 && a.Size <= nextwire.MaterialChunkBytes && len(a.Chunks) == 1 && len(z.Chunks) == 1 && !bytes.Equal(a.DEK, z.DEK) && a.Chunks[0] != z.Chunks[0]
+	return a != nil && z != nil && a.Size == z.Size && a.SHA256 == z.SHA256 && a.Size > 0 && a.Size <= nextwire.MaterialChunkBytes && len(a.Chunks) == 1 && len(z.Chunks) == 1 && !bytes.Equal(a.DEK, z.DEK) && a.Chunks[0] != z.Chunks[0]
 }

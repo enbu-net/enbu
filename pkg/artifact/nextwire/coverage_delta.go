@@ -58,10 +58,10 @@ func EncodeCoverageDelta(delta *CoverageDelta, budget PayloadBudget) ([]byte, er
 	if !coverageFits(delta, budget) {
 		return nil, ErrPayloadBudget
 	}
-	// Every canonical 48-byte digest occupies exactly 50 bytes. Reject
+	// Every canonical 32-byte digest occupies exactly 34 bytes. Reject
 	// payloads over the byte budget before serializing those arrays.
 	total := len(delta.Covered) + len(delta.Handles)
-	if total > budget.MaxBytes/50 {
+	if total > budget.MaxBytes/34 {
 		return nil, ErrPayloadBudget
 	}
 	if !delta.validShape() {
@@ -75,7 +75,7 @@ func EncodeCoverageDelta(delta *CoverageDelta, budget PayloadBudget) ([]byte, er
 }
 func DecodeCoverageDelta(wire []byte, budget PayloadBudget) (*CoverageDelta, error) {
 	var delta CoverageDelta
-	if err := decodeBudgetedPayload(wire, &delta, budget, len(wire)/50); err != nil {
+	if err := decodeBudgetedPayload(wire, &delta, budget, len(wire)/34); err != nil {
 		return nil, err
 	}
 	if !coverageFits(&delta, budget) {

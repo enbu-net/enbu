@@ -9,7 +9,7 @@ import (
 
 func checkDenseProposedContentLocators(t *testing.T, f candidateBuilt) {
 	t.Helper()
-	legacyBytes, dualBytes, minExtra, maxExtra := 0, 0, 0, 0
+	digestBytes, descriptorBytes, minExtra, maxExtra := 0, 0, 0, 0
 	objects := f.bundles[2].Objects[1:]
 	for i, raw := range objects {
 		ref, err := nextwire.MakeCandidateContentLocator(raw, limit)
@@ -29,8 +29,8 @@ func checkDenseProposedContentLocators(t *testing.T, f candidateBuilt) {
 			minExtra = extra
 		}
 		minExtra, maxExtra = min(minExtra, extra), max(maxExtra, extra)
-		legacyBytes += len(original)
-		dualBytes += len(candidate)
+		digestBytes += len(original)
+		descriptorBytes += len(candidate)
 	}
-	t.Logf("actual dense1000 initial control distinct objects once (excluding signed Anchor): %d refs, legacy SHA384 byte-string %d bytes, proposed dual tuple %d bytes (+%d; %d–%d/reference). This is object-inventory encoding cost, not actual new wire/multi-device estimate.", len(objects), legacyBytes, dualBytes, dualBytes-legacyBytes, minExtra, maxExtra)
+	t.Logf("actual dense1000 control distinct objects (excluding signed Anchor): %d SHA256 refs %d bytes vs former SHA384 width %d bytes; local size descriptor tuples %d bytes (+%d; %d–%d/reference). This is object inventory encoding, not all wire/scale cost.", len(objects), digestBytes, len(objects)*50, descriptorBytes, descriptorBytes-digestBytes, minExtra, maxExtra)
 }

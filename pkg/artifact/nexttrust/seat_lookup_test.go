@@ -52,7 +52,7 @@ func TestSeatLookupExactSignedIndexAndPage(t *testing.T) {
 	scope := nextwire.ScopeID{1}
 	first := nextwire.DeviceID{1}
 	equalPrefix := first
-	equalPrefix[47] = 1
+	equalPrefix[31] = 1
 	other := nextwire.DeviceID{2}
 	leaf := uint64(0)
 	pause := nextwire.PauseID{1}
@@ -80,7 +80,7 @@ func TestSeatLookupExactSignedIndexAndPage(t *testing.T) {
 		t.Fatal("suspended seat reported leaf")
 	}
 	missing := first
-	missing[47] = 2
+	missing[31] = 2
 	lookup(missing, p, nexttrust.SeatNotInReferencedPage)
 	lookup(nextwire.DeviceID{}, nil, nexttrust.SeatNotIndexed)
 	if _, err := nexttrust.CheckSeatLookup(pin, first, index, q, limit, limit); !errors.Is(err, nexttrust.ErrReference) {
@@ -110,7 +110,7 @@ func TestSeatLookupRejectsBoundaryCollisionAndWrongHeader(t *testing.T) {
 	leaf := uint64(1)
 	first, next := nextwire.DeviceID{1}, nextwire.DeviceID{2}
 	cross := next
-	cross[47] = 1
+	cross[31] = 1
 	p, pid := seatPagePack(t, r, scope, nextwire.Seat{Device: first, Leaf: &leaf}, nextwire.Seat{Device: cross, Leaf: &leaf})
 	_, qid := seatPagePack(t, r, scope, nextwire.Seat{Device: next, Leaf: &leaf})
 	pin, index := seatIndexPin(t, r, g, d[1], nextwire.SeatRef{First: nextwire.DeviceSeatFence(first), Page: pid}, nextwire.SeatRef{First: nextwire.DeviceSeatFence(next), Page: qid})

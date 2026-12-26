@@ -3,10 +3,8 @@ package nexttrust
 import (
 	"bytes"
 	"context"
-	"crypto/hkdf"
 	"crypto/hpke"
 	"crypto/rand"
-	"crypto/sha512"
 	"encoding/binary"
 	"slices"
 
@@ -74,15 +72,9 @@ func candidateWrapAdmissionPage(scopeKey, pageKey []byte, cut *nextwire.Anchor, 
 	context := append([]byte{}, cut.Workspace[:]...)
 	context = append(context, cut.Scope[:]...)
 	context = binary.BigEndian.AppendUint64(context, cut.Keys.Generation)
-	info := append([]byte("enbu.roster.wrap.xchacha.v1"), context...)
-	key, err := hkdf.Key(sha512.New384, scopeKey, nil, string(info), 32)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(key)
 	aad := append([]byte("enbu.roster.v1"), context...)
 	aad = append(aad, id[:]...)
-	return nextcandidate.SealX(key, pageKey, aad)
+	return nextcandidate.SealSymmetric(scopeKey, pageKey, aad)
 }
 func candidateAuthorAdmissionTree(ctx context.Context, reader candidateObjectReader, ready *candidateAdmissionAuthorBase, member *nextwire.RosterPerson, cut *nextwire.Anchor, secret []byte, b CandidateFixtureBudget) ([][]byte, error) {
 	old := ready.base.scope
@@ -162,7 +154,7 @@ func candidateAuthorNewLeaf(cut *nextwire.Anchor, member *nextwire.RosterPerson,
 }
 func candidateAuthorReaderSeal(cut *nextwire.Anchor, slot uint64, id nextwire.ObjectID, pub hpke.PublicKey, secret []byte) (candidateChildSeal, error) {
 	info := candidateHPKEInfo(cut.Workspace, cut.Scope, cut.Keys.Generation, 1, 0, slot)
-	enc, sender, err := hpke.NewSender(pub, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	enc, sender, err := hpke.NewSender(pub, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 	if err != nil {
 		return candidateChildSeal{}, err
 	}

@@ -3,7 +3,7 @@ package nexttrust
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/internal/nextcandidate"
@@ -37,7 +37,7 @@ func candidateAuthorMaterial(ctx context.Context, a *AnchorProof, req *Candidate
 			clear(dek)
 		}
 	}()
-	blob := &nextwire.BlobMaterial{Size: uint64(len(req.Data)), SHA384: artifact.Digest(sha512.Sum384(req.Data)), DEK: dek, Chunks: make([]nextwire.ObjectID, 0, count)}
+	blob := &nextwire.BlobMaterial{Size: uint64(len(req.Data)), SHA256: nextwire.Digest(sha256.Sum256(req.Data)), DEK: dek, Chunks: make([]nextwire.ObjectID, 0, count)}
 	chunks := make([][]byte, 0, count)
 	remaining := b.MaxPlanBytes
 	for start := 0; start < len(req.Data); {

@@ -3,6 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
 	"errors"
@@ -105,7 +106,7 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(recovery.Pending.Wire(), pendingWire) || recovery.Digest != artifact.Digest(sha512.Sum384(wrapperWire)) {
+	if !bytes.Equal(recovery.Pending.Wire(), pendingWire) || recovery.Digest != nexttrust.CandidateLocalDigest(sha512.Sum384(wrapperWire)) {
 		t.Fatal("exact wrapper pending/digest")
 	}
 	t.Logf("actual routed wrapper %d bytes = exact pending %d + signed encrypted prior %d + framing %d", len(wrapperWire), len(pendingWire), len(priorWire), len(wrapperWire)-len(pendingWire)-len(priorWire))
@@ -160,7 +161,7 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 		t.Fatal(currentStatus, err)
 	}
 	currentView, err := completed.Next.PinnedCheckpoint(ctx, &x.f.creation.Version)
-	if err != nil || currentView.Material == nil || currentView.Material.Digest != artifact.Digest(sha512.Sum384(x.f.data)) {
+	if err != nil || currentView.Material == nil || currentView.Material.Digest != nextwire.Digest(sha256.Sum256(x.f.data)) {
 		t.Fatal(currentView, err)
 	}
 	if x.r.publicationCounts() != finalWrites || provider.calls != 1 {
@@ -170,7 +171,7 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest, ok := stateRecord.OutboxDigest(); !ok || digest != artifact.Digest(sha512.Sum384(wrapperWire)) {
+	if digest, ok := stateRecord.OutboxDigest(); !ok || digest != nexttrust.CandidateLocalDigest(sha512.Sum384(wrapperWire)) {
 		t.Fatal("current checkpoint not bound to exact original wrapper")
 	}
 	stateWire, err := stateRecord.Wire()
@@ -206,7 +207,7 @@ func TestCandidateRoutedMembershipServiceActualFreshPartialAndAlreadyNext(t *tes
 		t.Fatal(status, err)
 	}
 	view, err := final.PinnedCheckpoint(ctx, &x.f.creation.Version)
-	if err != nil || view.Material == nil || view.Material.Digest != artifact.Digest(sha512.Sum384(x.f.data)) || view.Material.FetchedChunks != 2 {
+	if err != nil || view.Material == nil || view.Material.Digest != nextwire.Digest(sha256.Sum256(x.f.data)) || view.Material.FetchedChunks != 2 {
 		t.Fatal(view, err)
 	}
 	if x.r.publicationCounts() != finalWrites || provider.calls != 1 {

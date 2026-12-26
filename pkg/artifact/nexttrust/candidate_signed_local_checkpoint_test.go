@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"slices"
@@ -146,7 +146,7 @@ func TestCandidateSignedLocalCheckpointExactFreshReadAfterGC(t *testing.T) {
 	m0, b0, o0 := s.x.r.counts()
 	before := s.x.r.publicationCounts()
 	out, err := s.read(t, s.wire, &s.state)
-	want := artifact.Digest(sha512.Sum384(s.x.f.data))
+	want := nextwire.Digest(sha256.Sum256(s.x.f.data))
 	if err != nil || out.Pin != s.state.Value || !out.CanRead || !out.CanWrite || out.Material == nil || out.Material.Digest != want || out.Material.VerifiedBytes != uint64(len(s.x.f.data)) || out.Material.FetchedChunks != 2 || out.IndexedHistoryPages != 1 {
 		t.Fatal(out, err)
 	}
@@ -346,7 +346,7 @@ func TestCandidateSignedLocalCheckpointReopenActualPersistedEnvelopeAfterGC(t *t
 	m0, b0, o0 := f.x.r.counts()
 	before := f.x.r.publicationCounts()
 	out, err := f.read(t, raw, &state)
-	if err != nil || out.Pin != state.Value || out.Material == nil || out.Material.Digest != artifact.Digest(sha512.Sum384(f.x.f.data)) || out.Material.FetchedChunks != 2 {
+	if err != nil || out.Pin != state.Value || out.Material == nil || out.Material.Digest != nextwire.Digest(sha256.Sum256(f.x.f.data)) || out.Material.FetchedChunks != 2 {
 		t.Fatal(out, err)
 	}
 	m1, b1, o1 := f.x.r.counts()
@@ -469,7 +469,7 @@ func TestCandidateSignedCheckpointActualV4AdmissionPendingAndRetry(t *testing.T)
 	// local store after successful exact v4 publication and cleanup.
 	m0, b0, o0 := x.r.counts()
 	view, err := nexttrust.ReadCandidateSignedLocalCheckpoint(ctx, delta, &f.access, &state, raw, &x.f.creation.Version, x.f.budget.Fixture)
-	if err != nil || view.Material == nil || view.Material.Digest != artifact.Digest(sha512.Sum384(x.f.data)) || view.KeyGeneration != 3 {
+	if err != nil || view.Material == nil || view.Material.Digest != nextwire.Digest(sha256.Sum256(x.f.data)) || view.KeyGeneration != 3 {
 		t.Fatal(view, err)
 	}
 	m1, b1, o1 := x.r.counts()

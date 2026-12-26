@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -10,6 +10,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
 type actualPromotionFixture struct {
@@ -109,7 +110,7 @@ func checkActualPromotion(t *testing.T, f *actualPromotionFixture, plan *nexttru
 	}
 	a := got.Promotion
 	if a == nil || a.OldGeneration != 2 || a.NewGeneration != 2 || a.KeySeparated || a.RootSecretChanged || a.CheckedSuccessor != plan.Cut.Anchor.Owner ||
-		len(a.SelectedParticipantMaterial) != 1 || a.SelectedParticipantMaterial[0].Digest != artifact.Digest(sha512.Sum384(f.admission.first.data)) || a.SelectedParticipantMaterial[0].Version != f.admission.first.creation.Version {
+		len(a.SelectedParticipantMaterial) != 1 || a.SelectedParticipantMaterial[0].Digest != nextwire.Digest(sha256.Sum256(f.admission.first.data)) || a.SelectedParticipantMaterial[0].Version != f.admission.first.creation.Version {
 		t.Fatal(a)
 	}
 }

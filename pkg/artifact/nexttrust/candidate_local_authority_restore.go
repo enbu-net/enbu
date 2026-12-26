@@ -59,7 +59,7 @@ func decodeCandidateAuthorityRekey(p *candidateLocalAuthorityRekey) (*candidateM
 	if !strictAuthorityIDs(p.UsedKeys) || !strictAuthorityIDs(p.UsedChunks) {
 		return nil, artifact.ErrInvalid
 	}
-	r := &candidateMembershipRekeyState{total: p.Total, remaining: make([]candidatePendingRekey, len(p.Pending)), usedKeys: make(map[[48]byte]bool, len(p.UsedKeys)), usedChunks: make(map[nextwire.ObjectID]bool, len(p.UsedChunks))}
+	r := &candidateMembershipRekeyState{total: p.Total, remaining: make([]candidatePendingRekey, len(p.Pending)), usedKeys: make(map[[32]byte]bool, len(p.UsedKeys)), usedChunks: make(map[nextwire.ObjectID]bool, len(p.UsedChunks))}
 	for _, id := range p.UsedKeys {
 		r.usedKeys[id] = true
 	}

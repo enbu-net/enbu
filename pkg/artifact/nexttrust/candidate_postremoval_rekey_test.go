@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -111,7 +111,7 @@ func TestCandidateActualAuthoredPostRemovalRekeyLocalOCI(t *testing.T) {
 }
 func checkActualPostRemovalRekey(t *testing.T, a *authoredAdmissionFixture, creation *nexttrust.CandidateCreationPlan, data []byte, got *nexttrust.CandidateAuthoredRekeyObservation, err error) {
 	t.Helper()
-	if err != nil || got == nil || !got.NewChangesDenied || !got.OldDEKDenied || got.NewVersion != creation.Version || got.NewDigest != artifact.Digest(sha512.Sum384(data)) || got.History.Sequence != 4 || got.History.Commit != creation.Commit.Statement || got.Reencrypted.Version != a.first.creation.Version || got.Reencrypted.FetchedChunks != 2 || got.Reencrypted.Digest != artifact.Digest(sha512.Sum384(a.first.data)) {
+	if err != nil || got == nil || !got.NewChangesDenied || !got.OldDEKDenied || got.NewVersion != creation.Version || got.NewDigest != nextwire.Digest(sha256.Sum256(data)) || got.History.Sequence != 4 || got.History.Commit != creation.Commit.Statement || got.Reencrypted.Version != a.first.creation.Version || got.Reencrypted.FetchedChunks != 2 || got.Reencrypted.Digest != nextwire.Digest(sha256.Sum256(a.first.data)) {
 		t.Fatal(got, err)
 	}
 	checkActualImmediateRemoval(t, a, &got.Removal, nil)

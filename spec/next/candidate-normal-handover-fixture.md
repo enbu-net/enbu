@@ -1,5 +1,11 @@
 # Actual candidate normal handover with independent owned roots
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 The #932 normal handover uses a newer threshold-signed Grant under
 the pinned Root and an exact base Anchor. The new Authority must
 already read the scope at that base; a valid Grant alone does not

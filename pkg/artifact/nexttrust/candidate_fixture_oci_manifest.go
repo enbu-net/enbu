@@ -17,7 +17,6 @@ import (
 )
 
 const candidateObjectMedia = "application/vnd.enbu.fixture.object.v1"
-const candidateObjectAnnotation = "enbu.fixture.object.sha384"
 
 func candidateDecodeOCIManifest(raw []byte, loc *CandidateFixtureLocator, b CandidateOCIBudget) (map[nextwire.ObjectID]ocispec.Descriptor, error) {
 	if err := candidateUniqueJSON(raw); err != nil {
@@ -78,12 +77,10 @@ func candidateLayer(d *ocispec.Descriptor) (candidateFixtureDescriptor, error) {
 	if err != nil || len(digestBytes) != 32 {
 		return candidateFixtureDescriptor{}, artifact.ErrInvalid
 	}
-	object := d.Annotations[candidateObjectAnnotation]
-	id, err := hex.DecodeString(object)
-	if err != nil || len(id) != 48 || hex.EncodeToString(id) != object {
+	if len(d.Annotations) != 0 {
 		return candidateFixtureDescriptor{}, artifact.ErrInvalid
 	}
-	return candidateFixtureDescriptor{Object: nextwire.ObjectID(id), Descriptor: CandidateFixtureDescriptorID(digestBytes), Bytes: uint64(d.Size)}, nil
+	return candidateFixtureDescriptor{Object: nextwire.ObjectID(digestBytes), Bytes: uint64(d.Size)}, nil
 }
 
 // Go's normal JSON object decoding permits duplicates. Reject duplicate

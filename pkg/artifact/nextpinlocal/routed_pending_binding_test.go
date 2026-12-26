@@ -31,7 +31,7 @@ func TestRoutedAuthorityPendingExactSignedWrapperBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recovery.Digest != artifact.Digest(sha512.Sum384(original)) || !bytes.Equal(recovery.Pending.Wire(), pending) || !bytes.Equal(routedWire(t, recovery.Prior), routedWire(t, r.before)) {
+	if recovery.Digest != nexttrust.CandidateLocalDigest(sha512.Sum384(original)) || !bytes.Equal(recovery.Pending.Wire(), pending) || !bytes.Equal(routedWire(t, recovery.Prior), routedWire(t, r.before)) {
 		t.Fatal("exact pending/prior bytes/digest not preserved")
 	}
 	bound, err := r.bindAfter(recovery.Digest)
@@ -152,7 +152,7 @@ func tamperRoutedV3SignatureDigest(t *testing.T, wire []byte) []byte {
 	if err := artifact.DecodeBounded(frame[0], &body, nexttrust.CandidateLocalAuthorityMaxBytes); err != nil || len(body) != 3 {
 		t.Fatal(err, len(body))
 	}
-	var digest artifact.Digest
+	var digest nexttrust.CandidateLocalDigest
 	if err := artifact.DecodeBounded(body[2], &digest, nexttrust.CandidateLocalAuthorityMaxBytes); err != nil {
 		t.Fatal(err)
 	}

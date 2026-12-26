@@ -1,13 +1,12 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	agefile "filippo.io/age"
-	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextfixtureoci"
 	"github.com/enbu-net/enbu/pkg/artifact/nextissuancelocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
@@ -216,7 +215,7 @@ func (x *genericMembershipFixture) recipient(t *testing.T, m *genericMember, wri
 	i.Identity = nil
 	reader := x.localReader(t, x.currentLocs())
 	got, err := nexttrust.CheckCandidateMembershipRecipient(t.Context(), reader, &nexttrust.CandidateMembershipRecipientInput{Initial: i, Receipt: x.prior, Device: m.join.Device, Identity: m.identity, Version: x.f.creation.Version}, x.f.budget.Fixture)
-	if err != nil || got.CanWrite != writer || got.Material == nil || got.Material.Digest != artifact.Digest(sha512.Sum384(x.f.data)) {
+	if err != nil || got.CanWrite != writer || got.Material == nil || got.Material.Digest != nextwire.Digest(sha256.Sum256(x.f.data)) {
 		t.Fatal(got, err)
 	}
 }

@@ -182,7 +182,7 @@ func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuan
 	if err != nil {
 		return nil, err
 	}
-	var outboxDigest artifact.Digest
+	var outboxDigest nexttrust.CandidateLocalDigest
 	if current.Value == prior {
 		outboxDigest, err = s.checkRoutedBeforePublish(ctx, current, pending)
 		if err != nil {
@@ -212,26 +212,26 @@ func (s *Service) resume(ctx context.Context, pending *nexttrust.CandidateIssuan
 	return &CandidateIssuanceCompletion{Pin: state, Receipt: receipt, verifiedBindings: slices.Clone(all), cut: plan.Cut}, nil
 }
 
-func (s *Service) checkRoutedBeforePublish(ctx context.Context, current *nexttrust.CandidatePinState, pending *nexttrust.CandidateIssuance) (artifact.Digest, error) {
+func (s *Service) checkRoutedBeforePublish(ctx context.Context, current *nexttrust.CandidatePinState, pending *nexttrust.CandidateIssuance) (nexttrust.CandidateLocalDigest, error) {
 	if s.routed == nil {
-		return artifact.Digest{}, nil
+		return nexttrust.CandidateLocalDigest{}, nil
 	}
 	// Re-observe exact staged wrapper and local position after pending
 	// verification, before provider publication. Carry this exact digest
 	// through actual readback; Complete checks it again atomically.
 	recovery, err := s.routed.store.ReadRecovery(ctx, s.routed.card)
 	if err != nil {
-		return artifact.Digest{}, err
+		return nexttrust.CandidateLocalDigest{}, err
 	}
 	if !pending.SamePendingWire(recovery.Pending) {
-		return artifact.Digest{}, nexttrust.ErrCandidateIssuanceConflict
+		return nexttrust.CandidateLocalDigest{}, nexttrust.ErrCandidateIssuanceConflict
 	}
 	local, err := s.store.Read(ctx)
 	if err != nil {
-		return artifact.Digest{}, err
+		return nexttrust.CandidateLocalDigest{}, err
 	}
 	if *local != *current {
-		return artifact.Digest{}, nexttrust.ErrCandidatePinGeneration
+		return nexttrust.CandidateLocalDigest{}, nexttrust.ErrCandidatePinGeneration
 	}
 	return recovery.Digest, nil
 }
@@ -239,10 +239,10 @@ func (s *Service) checkRoutedBeforePublish(ctx context.Context, current *nexttru
 // The routed store must receive its exact combined publication and
 // prepared checkpoint before it may advance the durable pin. Existing
 // v1/signed and already-next cleanup use the unchanged plain readback.
-func (s *Service) completeActualReadback(ctx context.Context, current *nexttrust.CandidatePinState, pending *nexttrust.CandidateIssuance, reader *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut, step issuanceStep, expected uint64, digest artifact.Digest) (*nexttrust.CandidatePinState, *nexttrust.CandidatePinReceipt, error) {
+func (s *Service) completeActualReadback(ctx context.Context, current *nexttrust.CandidatePinState, pending *nexttrust.CandidateIssuance, reader *nexttrust.CandidateFixtureOCIReader, cut *nexttrust.CandidateFixtureCut, step issuanceStep, expected uint64, digest nexttrust.CandidateLocalDigest) (*nexttrust.CandidatePinState, *nexttrust.CandidatePinReceipt, error) {
 	prior, _ := pending.Positions()
 	if s.routed != nil && current.Value == prior {
-		if digest == (artifact.Digest{}) {
+		if digest == (nexttrust.CandidateLocalDigest{}) {
 			return nil, nil, artifact.ErrInvalid
 		}
 		req := &nexttrust.CandidateRoutedCheckpointPreparation{Current: current, Expected: expected, OutboxDigest: digest, AcquireSigner: s.routed.signer}

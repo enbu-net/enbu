@@ -2,7 +2,7 @@ package nextwire_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -23,8 +23,8 @@ func rosterPerson(i, deviceCount int) nextwire.RosterPerson {
 	p.Rights = []nextwire.RosterRight{nextwire.ReadRight, nextwire.WriteRight}
 	p.Devices = make([]nextwire.RosterDevice, deviceCount)
 	for j := range p.Devices {
-		binary.BigEndian.PutUint64(p.Devices[j].Device[32:], uint64(i))
-		binary.BigEndian.PutUint64(p.Devices[j].Device[40:], uint64(j))
+		binary.BigEndian.PutUint64(p.Devices[j].Device[16:], uint64(i))
+		binary.BigEndian.PutUint64(p.Devices[j].Device[24:], uint64(j))
 		p.Devices[j].State = nextwire.ActiveDevice
 	}
 	return p
@@ -45,35 +45,35 @@ func TestRosterIndependentCommitmentVector(t *testing.T) {
 	copy(p1.ID[:], bytes.Repeat([]byte{1}, 16))
 	p1.Name = "Ali"
 	p1.Rights = []nextwire.RosterRight{nextwire.ReadRight}
-	copy(p1.Devices[0].Device[:], bytes.Repeat([]byte{0x11}, 48))
+	copy(p1.Devices[0].Device[:], bytes.Repeat([]byte{0x11}, 32))
 	copy(p1.Devices[0].Approval[:], bytes.Repeat([]byte{0x21}, 16))
 	p2 := rosterPerson(1, 1)
 	copy(p2.ID[:], bytes.Repeat([]byte{2}, 16))
 	p2.Name = "Bob"
-	p2.Rights = []nextwire.RosterRight{nextwire.WriteRight, nextwire.ReadRight}
-	copy(p2.Devices[0].Device[:], bytes.Repeat([]byte{0x12}, 48))
+	p2.Rights = []nextwire.RosterRight{nextwire.ReadRight, nextwire.WriteRight}
+	p2.Leaf = nil
+	copy(p2.Devices[0].Device[:], bytes.Repeat([]byte{0x12}, 32))
 	copy(p2.Devices[0].Approval[:], bytes.Repeat([]byte{0x22}, 16))
 	p2.Devices[0].State = nextwire.SuspendedDevice
 	page1, page2 := encodeRoster(t, []nextwire.RosterPerson{p1}), encodeRoster(t, []nextwire.RosterPerson{p2})
-	// Independent hand-coded deterministic CBOR, then hashlib.sha384.
-	want1 := "8185500101010101010101010101010101010163416c698164726561640081835830111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111502121212121212121212121212121212166616374697665"
-	want2 := "8185500202020202020202020202020202020263426f62826577726974656472656164018183583012121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121250222222222222222222222222222222226973757370656e646564"
+	// Independent hand-coded deterministic CBOR, then hashlib.sha256.
+	want1 := "8185500101010101010101010101010101010163416c6981647265616400818358201111111111111111111111111111111111111111111111111111111111111111502121212121212121212121212121212166616374697665"
+	want2 := "8185500202020202020202020202020202020263426f62826472656164657772697465f681835820121212121212121212121212121212121212121212121212121212121212121250222222222222222222222222222222226973757370656e646564"
 	if hex.EncodeToString(page1) != want1 || hex.EncodeToString(page2) != want2 {
 		t.Fatalf("wire mismatch\n%x\n%x", page1, page2)
 	}
-	want := "d7f2622416cccea054542a9d1d5e2c95a1fa7f77e888e8aababed5c80c4bf6e471e499f524103401648741545e88c847"
+	want := "3d8a2c72e9c356eaab5a18345de2f9fbacc9ad7e465ba36090637c670788bc37"
 	for _, pages := range [][][]byte{{page1, page2}, {encodeRoster(t, []nextwire.RosterPerson{p1, p2})}} {
 		digest, err := nextwire.RosterCommitment(pages, rosterLimit, rosterLimit)
 		if err != nil || hex.EncodeToString(digest[:]) != want {
 			t.Fatal(digest, err)
 		}
 	}
-	p2.Rights = []nextwire.RosterRight{nextwire.ReadRight, nextwire.WriteRight}
-	d, err := nextwire.RosterCommitment([][]byte{page1, encodeRoster(t, []nextwire.RosterPerson{p2})}, rosterLimit, rosterLimit)
-	if err != nil || hex.EncodeToString(d[:]) == want {
-		t.Fatal("rights order was normalized", d, err)
+	p2.Rights = []nextwire.RosterRight{nextwire.WriteRight, nextwire.ReadRight}
+	if _, err := nextwire.EncodeRosterPage([]nextwire.RosterPerson{p2}, rosterLimit); !errors.Is(err, artifact.ErrInvalid) {
+		t.Fatal("reversed rights accepted", err)
 	}
-	if d, err := nextwire.RosterCommitment(nil, 1, 1); err != nil || hex.EncodeToString(d[:]) != "8db630b3036f40e29aa4c95e3c0156f55a593bf005fc425936d2134a4fc0b855bb4ab4767dd4b0b1dd261cd111598d3d" {
+	if d, err := nextwire.RosterCommitment(nil, 1, 1); err != nil || hex.EncodeToString(d[:]) != "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71" {
 		t.Fatal(d, err)
 	}
 }
@@ -89,7 +89,7 @@ func TestRosterCommitmentBoundariesAndPagePartition(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := nextwire.MembershipDigest(sha512.Sum384(flat))
+		want := nextwire.MembershipDigest(sha256.Sum256(flat))
 		for _, size := range []int{17, 64} {
 			var pages [][]byte
 			for i := 0; i < count; i += size {
@@ -121,7 +121,7 @@ func TestRosterThousandSeparateDeviceCase(t *testing.T) {
 		pages = append(pages, encodeRoster(t, persons[i:min(i+64, len(persons))]))
 	}
 	digest, err := nextwire.RosterCommitment(pages, rosterLimit, rosterLimit)
-	if err != nil || digest != nextwire.MembershipDigest(sha512.Sum384(flat)) {
+	if err != nil || digest != nextwire.MembershipDigest(sha256.Sum256(flat)) {
 		t.Fatal(digest, err)
 	}
 }
@@ -138,12 +138,20 @@ func TestRosterPageRejectsMalformedPayload(t *testing.T) {
 		"duplicate right": func(p []nextwire.RosterPerson) {
 			p[0].Rights = []nextwire.RosterRight{nextwire.ReadRight, nextwire.ReadRight}
 		},
-		"unknown right":      func(p []nextwire.RosterPerson) { p[0].Rights = []nextwire.RosterRight{"admin", nextwire.ReadRight} },
-		"write without read": func(p []nextwire.RosterPerson) { p[0].Rights = []nextwire.RosterRight{nextwire.WriteRight} },
-		"read without leaf":  func(p []nextwire.RosterPerson) { p[0].Leaf = nil },
-		"empty devices":      func(p []nextwire.RosterPerson) { p[0].Devices = []nextwire.RosterDevice{} },
-		"unknown state":      func(p []nextwire.RosterPerson) { p[0].Devices[0].State = "unknown" },
-		"invalid UTF-8":      func(p []nextwire.RosterPerson) { p[0].Name = "\xff" },
+		"unknown right":       func(p []nextwire.RosterPerson) { p[0].Rights = []nextwire.RosterRight{"admin", nextwire.ReadRight} },
+		"write without read":  func(p []nextwire.RosterPerson) { p[0].Rights = []nextwire.RosterRight{nextwire.WriteRight} },
+		"active without leaf": func(p []nextwire.RosterPerson) { p[0].Leaf = nil },
+		"reversed rights": func(p []nextwire.RosterPerson) {
+			p[0].Rights = []nextwire.RosterRight{nextwire.WriteRight, nextwire.ReadRight}
+		},
+		"all suspended with leaf": func(p []nextwire.RosterPerson) {
+			for i := range p[0].Devices {
+				p[0].Devices[i].State = nextwire.SuspendedDevice
+			}
+		},
+		"empty devices": func(p []nextwire.RosterPerson) { p[0].Devices = []nextwire.RosterDevice{} },
+		"unknown state": func(p []nextwire.RosterPerson) { p[0].Devices[0].State = "unknown" },
+		"invalid UTF-8": func(p []nextwire.RosterPerson) { p[0].Name = "\xff" },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {

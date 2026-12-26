@@ -108,7 +108,7 @@ func multiTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, mem
 		for _, n := range []uint64{1, 1, 0, m.slot} {
 			info = binary.BigEndian.AppendUint64(info, n)
 		}
-		enc, sender, err := hpke.NewSender(priv.PublicKey(), hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+		enc, sender, err := hpke.NewSender(priv.PublicKey(), hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func multiRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, m
 	wrapContext := append([]byte{}, ws[:]...)
 	wrapContext = append(wrapContext, scope[:]...)
 	wrapContext = binary.BigEndian.AppendUint64(wrapContext, 1)
-	wrapKey := fixtureKey(t, key, append([]byte("enbu.roster.wrap.xchacha.v1"), wrapContext...))
+	wrapKey := key
 	pageSize := 1
 	if len(members) >= 256 {
 		pageSize = 64
@@ -196,7 +196,7 @@ func multiRoster(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, m
 		page, id := fixtureSealedPack(t, r, scope, nextwire.RosterPage, pageKey, plain, byte(40+p))
 		aad := append([]byte("enbu.roster.v1"), wrapContext...)
 		aad = append(aad, id[:]...)
-		wrap := fixtureXSeal(t, wrapKey, aad, pageKey, byte(50+p))
+		wrap := fixtureGCMSeal(t, wrapKey, aad, pageKey, byte(50+p))
 		refs = append(refs, nextwire.RosterRef{First: people[0].ID, Page: id, Key: wrap})
 		objects = append(objects, page)
 		pages = append(pages, plain)

@@ -3,7 +3,7 @@ package nextwire
 import (
 	"bytes"
 	"crypto/mldsa"
-	"crypto/sha512"
+	"crypto/sha256"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -26,11 +26,11 @@ func TestTaggedSigningTranscript(t *testing.T) {
 	if !bytes.Equal(tagged, direct) {
 		t.Fatal("tagged CBOR differed from independent encoder")
 	}
-	taggedHash := sha512.Sum384(tagged)
-	checkDigest(t, taggedHash[:], "1435113f0b8d54879a8a0fdb08e65ffd56b7e5780b26bc8f89bbac93a653f7fa0ebe3d9c07d15fdad5de9b51f1a04cb6")
+	taggedHash := sha256.Sum256(tagged)
+	checkDigest(t, taggedHash[:], "28720e7e693ce6e3d56462a0b26c96d5d7905be1acc45fb6184b74df8ea88ef4")
 	message := signing.Message(signatureDomain, tagged)
-	messageHash := sha512.Sum384(message)
-	checkDigest(t, messageHash[:], "d1cf23da883ef9ae4e93b5f214b24436f002638e7969051b47515fbf271b291f8c2c06f03eb12450dce049c1aa9b54d4")
+	messageHash := sha256.Sum256(message)
+	checkDigest(t, messageHash[:], "4c7464f3dbf2958c6e927ea266b701948359e19f0fb972793e861fcd35d8501a")
 	// The tagged tuple independently delimits its fields.
 	a := encoded(t, &taggedStatement{Kind: "a", Body: []byte("bc")})
 	b := encoded(t, &taggedStatement{Kind: "ab", Body: []byte("c")})
@@ -55,15 +55,15 @@ func checkCompositeTranscript(t *testing.T, pk signing.PublicKey, message, sig [
 	inner = append(inner, message...)
 	wrapped := append([]byte(componentDomain), 0)
 	wrapped = append(wrapped, inner...)
-	wrappedHash := sha512.Sum384(wrapped)
+	wrappedHash := sha256.Sum256(wrapped)
 	var suffix signing.Algorithm
 	switch pk.Alg {
 	case signing.MLDSA87Ed25519:
 		suffix = signing.Ed25519
-		checkDigest(t, wrappedHash[:], "2d639ea14dfb6366b09f04d1daddd87056152e8ef4cfe48cb322548a1a255212544a3134b65a54f172f6156167f3128e")
+		checkDigest(t, wrappedHash[:], "6df14bc12defbaa1adecbc4924c423dd80ca14aa5550fe98a7147c9a910e6c2d")
 	case signing.MLDSA87P256:
 		suffix = signing.P256
-		checkDigest(t, wrappedHash[:], "4b61d374a5104937ad6ea2a0d3ef6140f42d181e8ecc3eb185c94bd47677b402d5801cc513bc5662b5c9a6e6d4c8cf63")
+		checkDigest(t, wrappedHash[:], "8429913b08a6ef5d88e3c6a177d7c70cf87328671a18c13dfbe5507c82abf416")
 	default:
 		t.Fatal("unexpected algorithm")
 	}

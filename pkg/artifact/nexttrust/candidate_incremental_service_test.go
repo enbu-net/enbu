@@ -3,7 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -254,7 +254,7 @@ func checkWarmIncrementalContinuation(t *testing.T, x *incrementalServiceFixture
 		t.Fatal(err)
 	}
 	got, err := nexttrust.ReadCandidatePinnedCurrent(ctx, reader, initial, prior, x.f.b.Sequence)
-	if err != nil || got.Digest != artifact.Digest(sha512.Sum384([]byte("cut-4"))) {
+	if err != nil || got.Digest != nextwire.Digest(sha256.Sum256([]byte("cut-4"))) {
 		t.Fatal(got, err)
 	}
 	// Returned actual live receipt can authorize next current edit with

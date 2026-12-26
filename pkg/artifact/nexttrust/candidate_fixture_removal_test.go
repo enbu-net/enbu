@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"sort"
 	"testing"
@@ -18,7 +18,7 @@ type removalOptions struct {
 type removalBuilt struct {
 	fixture candidateBuilt
 	input   nexttrust.CandidateFixtureRemovalInput
-	digest  artifact.Digest
+	digest  nextwire.Digest
 }
 type removalSetup struct {
 	root               *nexttrust.RootProof
@@ -88,7 +88,7 @@ func (s *removalSetup) remove(t *testing.T) {
 	pack, id := fixtureMaterialPack(t, s.root, s.old.scope, dek, removalBinary, 80)
 	s.material = pack
 	value := replayValue("previous")
-	value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(removalBinary)), SHA384: artifact.Digest(sha512.Sum384(removalBinary)), DEK: dek, Chunks: []nextwire.ObjectID{id}}}
+	value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(removalBinary)), SHA256: nextwire.Digest(sha256.Sum256(removalBinary)), DEK: dek, Chunks: []nextwire.ObjectID{id}}}
 	creation := nextwire.Creation{Anchor: s.anchor, Nonce: artifact.ID{1}}
 	edit := nextwire.Edit{Artifact: nextwire.CreatedArtifactID(creation), Create: &creation, Observed: []nextwire.VersionID{}, Value: value}
 	commit, ref := fixtureWrite(t, s.root, s.old.scope, s.anchor, s.admin.device, s.old.key, 81, edit)
@@ -132,7 +132,7 @@ func (s *removalSetup) rekey(t *testing.T, opt removalOptions) {
 	rekeyed := s.value
 	value := *s.value.Value
 	old := s.value.Value.Material.Blob
-	value.Material.Blob = &nextwire.BlobMaterial{Size: old.Size, SHA384: old.SHA384, DEK: dek, Chunks: []nextwire.ObjectID{id}}
+	value.Material.Blob = &nextwire.BlobMaterial{Size: old.Size, SHA256: old.SHA256, DEK: dek, Chunks: []nextwire.ObjectID{id}}
 	rekeyed.Value = &value
 	live := []nextwire.SnapshotCandidate{rekeyed, newValue}
 	sort.Slice(live, func(i, j int) bool {
@@ -160,7 +160,7 @@ func buildRemovalFixture(t *testing.T, opt removalOptions) removalBuilt {
 		t.Fatal(err)
 	}
 	in := nexttrust.CandidateFixtureRemovalInput{Initial: nexttrust.CandidateFixtureInput{Genesis: s.rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Device: s.admin.device.id, Identity: s.admin.pair.Identity}, Removed: s.removed.device.id, RemovedIdentity: s.removed.pair.Identity, OldCommit: loc[5], Removal: nexttrust.CandidateFixtureCut{Anchor: loc[6], Snapshot: loc[7], Coverage: loc[8]}, NewCommit: loc[9], Rekey: nexttrust.CandidateFixtureCut{Anchor: loc[10], Snapshot: loc[11], Coverage: loc[12]}}
-	return removalBuilt{fixture: candidateBuilt{reader: store, bundles: s.bundles, locators: loc}, input: in, digest: s.value.Value.Material.Blob.SHA384}
+	return removalBuilt{fixture: candidateBuilt{reader: store, bundles: s.bundles, locators: loc}, input: in, digest: s.value.Value.Material.Blob.SHA256}
 }
 func removalBudget() nexttrust.CandidateFixtureBudget {
 	b := candidateBudget

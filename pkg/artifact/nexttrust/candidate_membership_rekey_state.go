@@ -1,7 +1,7 @@
 package nexttrust
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"maps"
 	"slices"
 
@@ -22,7 +22,7 @@ type candidatePendingRekey struct {
 type candidateMembershipRekeyState struct {
 	total      int
 	remaining  []candidatePendingRekey
-	usedKeys   map[[48]byte]bool
+	usedKeys   map[[32]byte]bool
 	usedChunks map[nextwire.ObjectID]bool
 }
 type CandidateMembershipRekeyProgress struct{ Total, Remaining int }
@@ -63,7 +63,7 @@ func (s *candidateMembershipRekeyState) clone() *candidateMembershipRekeyState {
 	return out
 }
 func candidateInitialMembershipRekey(s *candidateAuthenticatedSnapshot) (*candidateMembershipRekeyState, error) {
-	out := &candidateMembershipRekeyState{usedKeys: make(map[[48]byte]bool), usedChunks: make(map[nextwire.ObjectID]bool)}
+	out := &candidateMembershipRekeyState{usedKeys: make(map[[32]byte]bool), usedChunks: make(map[nextwire.ObjectID]bool)}
 	remaining := candidateMembershipRekeyLimit
 	for i := range s.candidates {
 		v := &s.candidates[i]
@@ -79,7 +79,7 @@ func candidateInitialMembershipRekey(s *candidateAuthenticatedSnapshot) (*candid
 		}
 		remaining -= len(blob.Chunks)
 		out.remaining = append(out.remaining, candidatePendingRekey{version: v.Version, chunks: slices.Clone(blob.Chunks)})
-		out.usedKeys[sha512.Sum384(blob.DEK)] = true
+		out.usedKeys[sha256.Sum256(blob.DEK)] = true
 		for _, id := range blob.Chunks {
 			out.usedChunks[id] = true
 		}
@@ -99,7 +99,7 @@ func (s *candidateMembershipRekeyState) checkSnapshot(snap *candidateAuthenticat
 	}
 	for _, p := range s.remaining {
 		v := candidateFindVersion(snap.candidates, p.version)
-		if v == nil || v.Value == nil || v.Value.Material.Blob == nil || !slices.Equal(p.chunks, v.Value.Material.Blob.Chunks) || !s.usedKeys[sha512.Sum384(v.Value.Material.Blob.DEK)] {
+		if v == nil || v.Value == nil || v.Value.Material.Blob == nil || !slices.Equal(p.chunks, v.Value.Material.Blob.Chunks) || !s.usedKeys[sha256.Sum256(v.Value.Material.Blob.DEK)] {
 			return ErrCandidateMembershipTransition
 		}
 	}
@@ -130,7 +130,7 @@ func (s *candidateMembershipRekeyState) replace(id nextwire.VersionID, old, next
 	if !ok || !slices.Equal(s.remaining[i].chunks, old.Chunks) {
 		return ErrCandidateMembershipTransition
 	}
-	key := sha512.Sum384(next.DEK)
+	key := sha256.Sum256(next.DEK)
 	if s.usedKeys[key] {
 		return ErrCandidateMembershipTransition
 	}

@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"sort"
@@ -313,7 +313,7 @@ func replayCut(t *testing.T, r *nexttrust.RootProof, g *nexttrust.GrantProof, au
 	if err != nil {
 		t.Fatal(err)
 	}
-	marker := sha512.Sum384(plain)
+	marker := sha256.Sum256(plain)
 	pack, id, err := nextwire.EncodePack(r.Workspace(), nextwire.ScopeID{1}, nextwire.Coverage, marker[:], limit)
 	if err != nil {
 		t.Fatal(err)

@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"encoding/hex"
 	"slices"
 	"testing"
@@ -141,7 +141,7 @@ func checkRoutedAuthorityMissing(t *testing.T, f *signedLocalCheckpointFixture, 
 		assertRoutedAuthorityMissing(t, f, transport, raw, path)
 	}
 	for _, b := range f.first.Bundles[0].Objects {
-		if nextwire.ObjectID(sha512.Sum384(b)) != f.first.Cut.Anchor.Owner.Object {
+		if nextwire.ObjectID(sha256.Sum256(b)) != f.first.Cut.Anchor.Owner.Object {
 			continue
 		}
 		assertRoutedAuthorityMissing(t, f, transport, raw, "/v2/"+testControlRepo+"/blobs/"+digest.FromBytes(b).String())

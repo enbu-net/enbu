@@ -2,7 +2,7 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/sha512"
+	"crypto/sha256"
 	"math"
 
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -82,7 +82,7 @@ func candidateAuthorMembershipMaterial(ctx context.Context, reader candidateObje
 			b.MaxMaterialBytes -= len(v.Value.Material.Inline)
 		}
 		for _, raw := range chunks {
-			id := nextwire.ObjectID(sha512.Sum384(raw))
+			id := nextwire.ObjectID(sha256.Sum256(raw))
 			if seen[id] {
 				continue
 			}

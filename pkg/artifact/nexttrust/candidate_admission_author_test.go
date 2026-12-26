@@ -2,7 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -122,7 +122,7 @@ func checkActualAuthoredAdmission(t *testing.T, f *authoredAdmissionFixture, got
 	}
 	a := got.Admission
 	if a == nil || a.OldGeneration != 1 || a.NewGeneration != 2 || !a.KeySeparated || !a.RootSecretChanged || a.CheckedSuccessor != f.input.Cut.Anchor.Owner ||
-		len(a.SelectedParticipantMaterial) != 1 || a.SelectedParticipantMaterial[0].Digest != artifact.Digest(sha512.Sum384(f.first.data)) ||
+		len(a.SelectedParticipantMaterial) != 1 || a.SelectedParticipantMaterial[0].Digest != nextwire.Digest(sha256.Sum256(f.first.data)) ||
 		a.SelectedParticipantMaterial[0].Version != f.first.creation.Version {
 		t.Fatal(a)
 	}

@@ -18,7 +18,7 @@ func TestDeletionPlanExactObjectOrderAndBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "825830" + hex.EncodeToString(a[:]) + "5830" + hex.EncodeToString(b[:])
+	want := "825820" + hex.EncodeToString(a[:]) + "5820" + hex.EncodeToString(b[:])
 	if hex.EncodeToString(wire) != want {
 		t.Fatalf("got %x want %s", wire, want)
 	}

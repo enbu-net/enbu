@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -62,7 +62,7 @@ func TestCandidateActualSixtyAuthoredScaleAdmissions(t *testing.T) {
 	}
 	state := &scaleSeriesPublication{t: t, pub: pub, host: host, budget: pb, bindings: bindings, routes: []nexttrust.CandidateDeltaControlBinding{{Full: initial.Anchor, Owned: initial.Anchor}}, owners: make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator)}
 	for _, raw := range f.bundles[2].Objects {
-		state.owners[nextwire.ObjectID(sha512.Sum384(raw))] = initial.Anchor
+		state.owners[nextwire.ObjectID(sha256.Sum256(raw))] = initial.Anchor
 		if err := state.rememberContentHint(raw); err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func (s *scaleSeriesPublication) publish(p *nexttrust.CandidateScaleAdmissionPla
 	// prior ancestors. No manifest enumeration is used by the reader.
 	retained := maps.Clone(s.owners)
 	for _, raw := range p.Bundles[0].Objects {
-		id := nextwire.ObjectID(sha512.Sum384(raw))
+		id := nextwire.ObjectID(sha256.Sum256(raw))
 		delete(retained, id)
 		s.owners[id] = p.Cut.Anchor
 		if err := s.rememberContentHint(raw); err != nil {
@@ -188,7 +188,7 @@ func checkExactScaleReplay(t *testing.T, base *nexttrust.CandidateFixtureOCIRead
 	if o4 != o3 || m4-m3 != direct.InitialManifests+direct.AuthorityManifests || b4-b3 != direct.InitialReads+direct.AuthorityReads {
 		t.Fatal("direct exact request accounting", m4, b4, o4, direct)
 	}
-	t.Logf("same tape direct retained selected transport: %d→%d total fresh authority manifest GET, %d blob GET unchanged, %d retained direct reads; per admission manifests %d–%d→%d–%d, explicit untrusted %d dual hints; no old manifest ownership/liveness proof", m1-m0, m4-m3, b4-b3, direct.DirectRetainedReads, cold.MinManifests, cold.MaxManifests, direct.MinManifests, direct.MaxManifests, len(state.contentHints))
+	t.Logf("same tape direct retained selected transport: %d→%d total fresh authority manifest GET, %d blob GET unchanged, %d retained direct reads; per admission manifests %d–%d→%d–%d, explicit untrusted %d size hints; no old manifest ownership/liveness proof", m1-m0, m4-m3, b4-b3, direct.DirectRetainedReads, cold.MinManifests, cold.MaxManifests, direct.MinManifests, direct.MaxManifests, len(state.contentHints))
 
 	if absent, err := nexttrust.CandidateReplayScaleWithDirectHintsForTest(t.Context(), base, state.finalDelta, in, steps, state.cuts, nil, b); absent != nil || !errors.Is(err, nexttrust.ErrReference) {
 		t.Fatal("missing exact direct hint must not fallback", absent, err)

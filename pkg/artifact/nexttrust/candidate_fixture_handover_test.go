@@ -3,7 +3,7 @@ package nexttrust_test
 import (
 	"bytes"
 	"crypto/hpke"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -17,7 +17,7 @@ type handoverOptions struct{ staleBase, wrongPrevious, shortThreshold, wrongSign
 type handoverBuilt struct {
 	fixture candidateBuilt
 	input   nexttrust.CandidateFixtureHandoverInput
-	digest  artifact.Digest
+	digest  nextwire.Digest
 }
 type handoverSetup struct {
 	root                                  *nexttrust.RootProof
@@ -72,7 +72,7 @@ func (s *handoverSetup) oldCut(t *testing.T) {
 	pack, id := fixtureMaterialPack(t, s.root, s.old.scope, dek, removalBinary, 80)
 	s.material = pack
 	value := replayValue("handover material")
-	value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(removalBinary)), SHA384: artifact.Digest(sha512.Sum384(removalBinary)), DEK: dek, Chunks: []nextwire.ObjectID{id}}}
+	value.Material = nextwire.ArtifactMaterial{Blob: &nextwire.BlobMaterial{Size: uint64(len(removalBinary)), SHA256: nextwire.Digest(sha256.Sum256(removalBinary)), DEK: dek, Chunks: []nextwire.ObjectID{id}}}
 	creation := nextwire.Creation{Anchor: s.first, Nonce: artifact.ID{1}}
 	edit := nextwire.Edit{Artifact: nextwire.CreatedArtifactID(creation), Create: &creation, Observed: []nextwire.VersionID{}, Value: value}
 	commit, ref := fixtureWrite(t, s.root, s.old.scope, s.first, s.oldAuth.device, s.old.key, 81, edit)
@@ -180,7 +180,7 @@ func buildHandoverFixture(t *testing.T, opt handoverOptions) handoverBuilt {
 		t.Fatal(err)
 	}
 	in := nexttrust.CandidateFixtureHandoverInput{Initial: nexttrust.CandidateFixtureInput{Genesis: s.rootRef, Root: loc[0], Grant: loc[1], Anchor: loc[2], Snapshot: loc[3], Device: s.oldAuth.device.id, Identity: s.oldAuth.pair.Identity}, InitialCoverage: loc[4], OldCommit: loc[5], OldCut: nexttrust.CandidateFixtureCut{Anchor: loc[6], Snapshot: loc[7], Coverage: loc[8]}, NewAuthority: s.newAuth.device.id, NewIdentity: s.newAuth.pair.Identity, Grant: loc[9], First: nexttrust.CandidateFixtureCut{Anchor: loc[10], Snapshot: loc[11], Coverage: loc[12]}, CoverageCarry: loc[13]}
-	return handoverBuilt{fixture: candidateBuilt{reader: store, bundles: s.bundles, locators: loc}, input: in, digest: s.value.Value.Material.Blob.SHA384}
+	return handoverBuilt{fixture: candidateBuilt{reader: store, bundles: s.bundles, locators: loc}, input: in, digest: s.value.Value.Material.Blob.SHA256}
 }
 func TestCandidateActualNormalHandover(t *testing.T) {
 	t.Parallel()

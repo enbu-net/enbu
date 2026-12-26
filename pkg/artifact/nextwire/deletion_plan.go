@@ -9,7 +9,7 @@ func checkDeletionPlan(ids []ObjectID, budget PayloadBudget) error {
 	if ids == nil {
 		return artifact.ErrInvalid
 	}
-	if budget.MaxItems < 0 || budget.MaxBytes < 0 || len(ids) > budget.MaxItems || len(ids) > budget.MaxBytes/50 {
+	if budget.MaxItems < 0 || budget.MaxBytes < 0 || len(ids) > budget.MaxItems || len(ids) > budget.MaxBytes/34 {
 		return ErrPayloadBudget
 	}
 	seen := make(map[ObjectID]bool, len(ids))
@@ -33,7 +33,7 @@ func EncodeDeletionPlan(ids []ObjectID, budget PayloadBudget) ([]byte, error) {
 }
 func DecodeDeletionPlan(wire []byte, budget PayloadBudget) ([]ObjectID, error) {
 	var ids []ObjectID
-	if err := decodeBudgetedPayload(wire, &ids, budget, len(wire)/50); err != nil {
+	if err := decodeBudgetedPayload(wire, &ids, budget, len(wire)/34); err != nil {
 		return nil, err
 	}
 	if err := checkDeletionPlan(ids, budget); err != nil {

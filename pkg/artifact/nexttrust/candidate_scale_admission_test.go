@@ -1,7 +1,7 @@
 package nexttrust_test
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 	"slices"
 	"testing"
 
@@ -60,10 +60,10 @@ func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fix
 	old := initial.Anchor
 	routes := make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator)
 	for _, raw := range f.bundles[2].Objects {
-		routes[nextwire.ObjectID(sha512.Sum384(raw))] = old
+		routes[nextwire.ObjectID(sha256.Sum256(raw))] = old
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		delete(routes, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(routes, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	delta, err := nexttrust.NewCandidateDeltaFixtureReader(base, []nexttrust.CandidateDeltaControlBinding{{Full: old, Owned: old}, {Full: plan.Cut.Anchor, Owned: plan.Cut.Anchor, Retained: routes}}, len(routes))
 	if err != nil {
@@ -74,7 +74,7 @@ func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fix
 		t.Fatal(result, err)
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		if !slices.Contains(result.CheckedControlIDs, nextwire.ObjectID(sha512.Sum384(raw))) {
+		if !slices.Contains(result.CheckedControlIDs, nextwire.ObjectID(sha256.Sum256(raw))) {
 			t.Fatal("new control object not verified")
 		}
 	}
@@ -169,10 +169,10 @@ func checkActualSamePersonAdmission(t *testing.T, f candidateBuilt, members []fi
 	old := initial.Anchor
 	routes := make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator)
 	for _, raw := range f.bundles[2].Objects {
-		routes[nextwire.ObjectID(sha512.Sum384(raw))] = old
+		routes[nextwire.ObjectID(sha256.Sum256(raw))] = old
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		delete(routes, nextwire.ObjectID(sha512.Sum384(raw)))
+		delete(routes, nextwire.ObjectID(sha256.Sum256(raw)))
 	}
 	delta, err := nexttrust.NewCandidateDeltaFixtureReader(base, []nexttrust.CandidateDeltaControlBinding{{Full: old, Owned: old}, {Full: plan.Cut.Anchor, Owned: plan.Cut.Anchor, Retained: routes}}, len(routes))
 	if err != nil {
@@ -183,7 +183,7 @@ func checkActualSamePersonAdmission(t *testing.T, f candidateBuilt, members []fi
 		t.Fatal(result, err)
 	}
 	for _, raw := range plan.Bundles[0].Objects {
-		if !slices.Contains(result.CheckedControlIDs, nextwire.ObjectID(sha512.Sum384(raw))) {
+		if !slices.Contains(result.CheckedControlIDs, nextwire.ObjectID(sha256.Sum256(raw))) {
 			t.Fatal("new control object not verified")
 		}
 	}

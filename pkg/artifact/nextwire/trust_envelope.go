@@ -1,7 +1,7 @@
 package nextwire
 
 import (
-	"crypto/sha512"
+	"crypto/sha256"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
@@ -45,7 +45,7 @@ func EncodeTrustEnvelope(kind StatementKind, body []byte, signatures []Signature
 	if err != nil {
 		return nil, RecordRef{}, err
 	}
-	return wire, RecordRef{Statement: StatementID(sha512.Sum384(body)), Object: ObjectID(sha512.Sum384(wire))}, nil
+	return wire, RecordRef{Statement: StatementID(sha256.Sum256(body)), Object: ObjectID(sha256.Sum256(wire))}, nil
 }
 
 func DecodeTrustEnvelope(kind StatementKind, wire []byte, limit int) (*TrustEnvelope, error) {
@@ -58,7 +58,7 @@ func DecodeTrustEnvelope(kind StatementKind, wire []byte, limit int) (*TrustEnve
 		return nil, err
 	}
 	return &TrustEnvelope{
-		Ref:  RecordRef{Statement: StatementID(sha512.Sum384(record.Body)), Object: ObjectID(sha512.Sum384(wire))},
+		Ref:  RecordRef{Statement: StatementID(sha256.Sum256(record.Body)), Object: ObjectID(sha256.Sum256(wire))},
 		Body: record.Body, Signatures: record.Signatures, Verifier: v,
 	}, nil
 }

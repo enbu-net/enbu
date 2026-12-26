@@ -1,5 +1,11 @@
 # Candidate dual-content transport locator (review only)
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 The accepted #932 candidate wire currently says `pack-ref = digest`
 where digest is SHA-384 of exact stored bytes. OCI fetches a blob by
 its SHA-256 descriptor within a repository, while the protocol's

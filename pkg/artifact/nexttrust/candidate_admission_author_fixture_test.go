@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"math/big"
 	"slices"
@@ -165,7 +165,7 @@ func candidateResignFenceForTest(cut *nextwire.Anchor, oldIndex nextwire.ObjectI
 	control[0] = wire
 	found := false
 	for i, raw := range control {
-		if nextwire.ObjectID(sha512.Sum384(raw)) == oldIndex {
+		if nextwire.ObjectID(sha256.Sum256(raw)) == oldIndex {
 			control[i] = index
 			found = true
 			break

@@ -1,5 +1,11 @@
 # Candidate fixture local OCI read adapter
 
+> **Historical candidate evidence (pre-2a12551).** This file records the
+> former SHA-384/XChaCha and/or experimental addressing profile, not the
+> current normative wire. The exact upstream SHA-256/AES-GCM protocol
+> and new validation status are in [the migration record](candidate-normative-migration.md).
+> Old timings, byte counts and transport experiments are not current proof.
+
 The existing fixture locator remains an immutable *logical* root
 (role, placement, exact statement/object owner, synthetic root SHA-384)
 with its canonical fixture descriptor-index SHA-256. The local OCI

@@ -22,7 +22,7 @@ func deepSeal(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, key 
 	for _, n := range []uint64{1, level, index, slot} {
 		info = binary.BigEndian.AppendUint64(info, n)
 	}
-	enc, sender, err := hpke.NewSender(key, hpke.HKDFSHA384(), hpke.AES256GCM(), info)
+	enc, sender, err := hpke.NewSender(key, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
 	if err != nil {
 		t.Fatal(err)
 	}

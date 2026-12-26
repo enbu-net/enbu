@@ -11,7 +11,7 @@ import (
 // prefer pages of 64 seats for the writer; it is not a wire rejection of
 // 65..256 seats. Resolve the prose/CDDL discrepancy before activation.
 const (
-	MaxSeatPageSeats       = 256
+	MaxSeatPageSeats       = 64
 	PreferredSeatPageSeats = 64
 	MaxSeatIndexRefs       = 4096
 )
@@ -111,7 +111,7 @@ func FindSeatPage(refs []SeatRef, device DeviceID) (int, bool) {
 
 // CheckSeatPageFences rejects a prefix collision across page boundaries.
 // A first-16-byte collision *within* one page is unambiguous because
-// seats retain their full 48-byte ID and strict full-ID order. A seat
+// seats retain their full 32-byte ID and strict full-ID order. A seat
 // whose prefix equals the next page's fence would otherwise be routed
 // to the wrong page, even if the index fences themselves are distinct.
 // The caller must supply refs from the validated exact SeatIndex and

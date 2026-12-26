@@ -2,7 +2,7 @@ package nextrepo_test
 
 import (
 	"bytes"
-	"crypto/sha512"
+	"crypto/sha256"
 	"errors"
 	"testing"
 
@@ -84,7 +84,7 @@ func verifyCreation(t *testing.T, gen *nextrepo.CandidateGenesisPlan, p *nexttru
 	in.Commits = []nexttrust.CandidateFixtureLocator{p.Locator}
 	in.MaterialReads = []nexttrust.CandidateFixtureMaterialRequest{{Version: p.Version, Mode: nexttrust.CandidateMaterialFull, Source: nexttrust.CandidateMaterialReplayRoot}}
 	out, err := nexttrust.RunCandidateFixtureReplay(t.Context(), reader, in, b.Fixture)
-	if err != nil || out == nil || len(out.Live) != 1 || out.Live[0] != p.Version || len(out.Applied) != 1 || len(out.MaterialReads) != 1 || out.MaterialReads[0].Digest != artifact.Digest(sha512.Sum384(data)) || out.MaterialReads[0].VerifiedBytes != uint64(len(data)) {
+	if err != nil || out == nil || len(out.Live) != 1 || out.Live[0] != p.Version || len(out.Applied) != 1 || len(out.MaterialReads) != 1 || out.MaterialReads[0].Digest != nextwire.Digest(sha256.Sum256(data)) || out.MaterialReads[0].VerifiedBytes != uint64(len(data)) {
 		t.Fatal(out, err)
 	}
 }
