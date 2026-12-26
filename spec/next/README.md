@@ -1,17 +1,8 @@
 # Next protocol: Checkpointed Artifact Repository (draft)
 
 Status: architecture decided by the maintainer on 2026-12-12; this document
-is the decision record and the specification draft. The initial
-[structural wire codec](../../pkg/artifact/nextwire/README.md) implements
-DeviceCard, Commit envelope, Pack header and unsigned Root/Grant/Anchor
-body encoding/decoding and individual signature checks; it does not
-implement threshold/authority/chain acceptance or change product paths.
-The isolated [trust proof package](../../pkg/artifact/nexttrust/README.md)
-checks old/new Root signature thresholds and links, historical Grant
-signatures, same-term Anchor link proofs and continuity of carried
-Grants against explicit observations; persisted review/activation, roster,
-full trust acceptance and durable pin updates remain unimplemented.
-The current protocol is [../artifact.md](../artifact.md).
+is the decision record and the specification draft. Nothing here is
+implemented yet. The current protocol is [../artifact.md](../artifact.md).
 Compatibility with it is out of scope.
 
 | File | Content |
@@ -70,10 +61,11 @@ The current repository keeps growing with total history:
 | History | Snapshot plus the Commits since it; exact Coverage; no cumulative receipts |
 | Transfer | CBOR packs (restic-style aggregation) |
 | Encryption | age, per-version data keys (envelope), a key tree per scope (keys.md) |
-| Identity | One identifier for every device and Recovery Code key: the device ID, SHA-384 of its device card |
+| Identity | One identifier for every device and Recovery Code key: the device ID, SHA-256 of its device card |
 | Late edits | Auto-import with one Origin link; every reader accepts Commits by one rule; the Authority certifies completion at a cut |
 | Local state | Encrypted CBOR in generation directories behind a `CURRENT` pointer |
 | Storage | Storage contract; GHCR first |
+| Hashes | SHA-256 wherever the protocol hashes: object and statement IDs, device IDs, commitments, HKDF, HMAC and the HPKE KDF (decided 2026-12-25). Not CNSA 2.0 compliant (see Records) |
 | Not adopted | DVV, MST, Prolly tree, Hypercore logs, SQLite (until measured), consensus protocols, text CRDTs, the Control DAG, cumulative receipts |
 
 ## Records
@@ -88,34 +80,46 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
 | Commit | A writer | An edit is published |
 | Pack | Nobody (content-addressed, referenced by a signed record) | Data is stored |
 
-- A statement ID is SHA-384 of the signed body; an object ID is SHA-384 of
+- A statement ID is SHA-256 of the signed body; an object ID is SHA-256 of
   the stored record. Different signature sets over one body are one
   statement. Forks are judged by statement ID.
-- Signature creation and verification use the existing
-  `signing.Signer.Sign("enbu.sig.v1", taggedBody)` and
-  `signing.Verify` with the same domain and bytes. `taggedBody` is
-  deterministic CBOR `[kind: tstr, body: bstr]`, with kind taken from the
-  statement and body its exact canonical CBOR bytes. The array explicitly
-  delimits kind and body. The domain API uses a NUL separator. With the
-  existing composite algorithms, both components sign the byte sequence
-  `"enbu.composite-signature.v1" || NUL || alg || NUL ||
-  "enbu.sig.v1" || NUL || taggedBody`; ML-DSA uses its existing context
-  "enbu", and P-256 uses the existing canonical fixed-width signature.
-  The tagged transcript is derived, not stored as an extra record.
-- Root and Grant need at least `threshold` distinct normalized signing
-  public keys of their Root signers. Distinct device-card IDs do not
-  establish key independence. A Root containing duplicate normalized
-  signing keys (algorithm and canonical public key bytes), including
-  across device or Recovery Code cards, is invalid; only ordinary device
-  signing keys count toward the Root's device threshold. Anchor and
-  Commit carry exactly one signature.
+- One hash, SHA-256 (decided 2026-12-25). An object ID is exactly the
+  digest OCI addresses a blob by, so a `pack-ref` or a record's object ID
+  fetches the blob from its repository with no second digest and no
+  search; S3 and the fixture use it as the key. Nothing else the protocol
+  computes uses another hash: device IDs, statement IDs, the roster
+  commitment, the artifact ID, the Recovery Code check, HKDF for every
+  derived key, the HMAC of `snapshot-digest`, and the HPKE suite's KDF
+  (HKDF-SHA256). Signature algorithms keep their own internal hashes
+  (ML-DSA-87's SHAKE, P-256 and Ed25519), and age keeps its format.
+  Security: 128-bit collision resistance and 256-bit preimage resistance.
+  A collision would let two different bodies share a statement ID and
+  hide a fork, but finding one costs about 2^128 work. Quantum collision
+  search gives no practical speed-up over that, and Grover leaves
+  preimages at 2^128. Every key derived with HKDF-SHA-256 is at most
+  32 bytes, within its strength. CNSA 2.0 requires SHA-384 or SHA-512, so
+  the next protocol is not CNSA 2.0 compliant. The current protocol is
+  not compliant either. Becoming compliant would mean changing `digest`
+  to 48 bytes, the HKDF and HMAC hash, and the HPKE KDF, a format change
+  for every record.
+- Signatures use `pkg/signing` unchanged: `Signer.Sign("enbu.sig.v1",
+  tagged-body)`, where tagged-body is deterministic CBOR `[kind, body]`,
+  so a signature never moves between kinds and the boundary is explicit.
+  A public key is `signing.PublicKey` (`alg`, `key`).
+- Root and Grant need at least `threshold` distinct Root signers. Distinct
+  cards are not enough: a Root in which two cards (device or Recovery Code)
+  hold the same signing public key is invalid, so one key never fills two
+  threshold places. Anchor and Commit carry exactly one signature.
+- Encrypted packs use one rule, AES-256-GCM with a random 12-byte nonce and
+  the pack header as AAD (`pack-aead` in the CDDL); age is used only to
+  wrap secrets to device recipients.
 - The workspace ID is the first 16 bytes of the genesis Root's statement
   ID; the genesis Root itself has no workspace field. `enbu.toml` keeps the
   genesis reference, as today.
-- Packs are age-encrypted except the key tree, seat and path packs, which
+- Packs are encrypted (AES-256-GCM, `pack-aead`) except the key tree, seat and path packs, which
   a device needs before it holds the data key (keys.md).
 - Every device, and every Recovery Code key, is named by one identifier,
-  its device ID: SHA-384 of its device card (signing key and age
+  its device ID: SHA-256 of its device card (signing key and age
   recipient). Signatures, authors, the Grant's Authority, Root signers,
   seats and seals all use it; a verifier fetches the card by it.
 
@@ -306,7 +310,7 @@ names were writers there and every observed version is known; otherwise
 it waits (the same rule for every reader and every kind of Commit; see
 Late edits). Each edit either observes versions of its artifact or
 creates it: `create` names an Anchor and a 16-byte nonce and the artifact
-ID is `SHA-384("enbu.artifact.v1" || anchor || nonce)[0:16]`, so verifiers
+ID is `SHA-256("enbu.artifact.v1" || anchor || nonce)[0:16]`, so verifiers
 check that the ID was made under the Commit's own Anchor (for an import,
 an Anchor before the import's whose next Anchor is at or after the
 horizon, so the creation's status is known). A deleted
@@ -553,7 +557,7 @@ This is not a cumulative history limit and does not make an uncooperative
 store available.
 
 For a nonempty chunked value of plaintext size S and chunk size B
-(4 MiB), require exactly 1 + floor((S - 1) / B) ordered 48-byte digests
+(4 MiB), require exactly 1 + floor((S - 1) / B) ordered 32-byte digests
 using checked arithmetic; encode an empty value inline. Stream the
 manifest under the work budget rather than allocating from the declared
 length. Each fetched chunk must match its referenced object digest and
@@ -563,7 +567,7 @@ Compatible encrypted chunks can be shared between roots. Repeated digests
 in one ordered sequence are valid when the object's binding and size
 fit every position: count each occurrence and include it again in the
 plaintext hash. A full read verifies the exact total length and declared
-plaintext SHA-384 before reporting completion. A range read authenticates
+plaintext SHA-256 before reporting completion. A range read authenticates
 only the fetched chunks; it does not claim verification of the full-file
 digest.
 
@@ -621,7 +625,7 @@ so a removed member's late Commit is never imported.
 for the Snapshot. At a cut it reads the stored late Commits and lists in
 the coverage pack (`handles`) those carried by what the Anchor covers: a
 source whose covered import has the same values (plaintext identity: size,
-SHA-384 and metadata, or the same tombstone; `dek` and `chunks` differ per
+SHA-256 and metadata, or the same tombstone; `dek` and `chunks` differ per
 encryption) and observed versions a subset of the source's; the source of
 a covered reviewed recovery signed by the source's own author; an import
 identical (same values, same observed versions) to one of those; and so
@@ -995,7 +999,7 @@ edits are deleted:
 | --- | --- | --- |
 | Root records | forever | trust chain from genesis |
 | Grant records | forever | which Authority was valid when, and its base |
-| Anchor records | forever (about 7 KB each, 8 KB at seq 1,000 with its skip links: the ML-DSA-87 signature alone is 4.6 KB; found by name, never listed) | the chain a device follows to its pin |
+| Anchor records | forever (about 7 KB each, 7.3 KB at seq 1,000 with its skip links: the ML-DSA-87 signature alone is 4.6 KB; found by name, never listed) | the chain a device follows to its pin |
 | Roster, seat, tree and path packs, device cards | forever, shared by digest (new only for the pages and nodes a change touches: about 60 KB per membership change at 1,000 people) | who could write and read under each Anchor |
 | Coverage packs (`covered`, `handles`) and their roots | back to the horizon | status of late Commits; finite because no Anchor root references them |
 | Snapshot packs and their roots | the current one and the previous one (audit) | current state |
@@ -1040,16 +1044,16 @@ is the single, explicit exception to "no file-based keys": enbu never
 stores it; the person keeps it on paper or in their own password manager.
 
 - 32 random bytes, Crockford Base32 (52 symbols) plus a 2-symbol check
-  (first 10 bits of `SHA-384("enbu.recovery.check" || code)`), grouped by
+  (first 10 bits of `SHA-256("enbu.recovery.check" || code)`), grouped by
   5.
 - Kit: suite `enbu.recovery.v1`, a random public 32-byte salt, the genesis
   reference and the storage URL ([protocol.cddl](protocol.cddl)
   `recovery-kit`). The salt is independent of the workspace ID, which
   depends on the genesis Root that contains the recovery key.
 - Derivation (`enbu.recovery.v1`):
-  - `sign = HKDF-SHA-384(ikm = code, salt, info = "enbu.recovery.v1 sign", 32)`
+  - `sign = HKDF-SHA-256(ikm = code, salt, info = "enbu.recovery.v1 sign", 32)`
     → `signing.NewSoftwareSigner` (Ed25519 + ML-DSA-87, as software devices).
-  - `kem = HKDF-SHA-384(ikm = code, salt, info = "enbu.recovery.v1 age", 32)`
+  - `kem = HKDF-SHA-256(ikm = code, salt, info = "enbu.recovery.v1 age", 32)`
     → HPKE `MLKEM768-X25519` private key from that 32-byte seed (the
     `age1pq1` identity; age's Bech32 form is
     `AGE-SECRET-KEY-PQ-1` + `kem`).

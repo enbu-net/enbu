@@ -61,17 +61,17 @@ backend's listing, n new Commits):
 | Pruning | O(deletion plan) deletes, resumable, rate-limited (GHCR ≥ 1 s apart) | — | O(plan) |
 | Open after restart | 0 HTTP; verification results come from the cache | 0 | O(current state) |
 
-Snapshot size: a candidate names its author by device ID (48 bytes), not
+Snapshot size: a candidate names its author by device ID (32 bytes), not
 by the 2.6 KB ML-DSA-87 public key. For a small value (inline material, or
 one chunk) a candidate is then a few hundred bytes: about 0.3 to 0.5 MB
 for 1,000 live artifacts, `previous` included. That is the fixed overhead
-per candidate; a chunked value adds 48 bytes per 4 MiB chunk (about 12 KB
+per candidate; a chunked value adds 32 bytes per 4 MiB chunk (about 8 KB
 for a 1 GiB value, twice that with a chunked `previous`), so a scope of
-1,000 values of 1 GiB has a Snapshot of about 12 MB. Only the Authority
+1,000 values of 1 GiB has a Snapshot of about 8 MB. Only the Authority
 writes it at a cut; devices compare `snapshot-digest`. With 1,000
 devices, 20 scopes and daily cuts, downloading the Snapshot for every
 audit would cost about 8 GB a day across the workspace for small values
-(60 GB with full public keys), and about 240 GB a day if every scope held
+(60 GB with full public keys), and about 160 GB a day if every scope held
 1,000 values of 1 GiB; the
 digest leaves only new devices and devices that skipped Anchors fetching
 it. Layered Snapshot packs merged geometrically (as in Git's reftable)
@@ -102,27 +102,27 @@ protocol.cddl:
 
 | People N | Tree depth | Authority writes per add / remove | The 3 indexes in it | A member's download per change (average / largest) | Member round trips |
 | ---: | ---: | --- | ---: | --- | ---: |
-| 10 | 2 | 31 / 22 KB | 0.3 KB | 17 / 21 KB | 7 |
-| 100 | 4 | 56 / 44 KB | 0.7 KB | 19 / 32 KB | 7 |
-| 1,000 | 5 | 73 / 62 KB | 6.4 KB | 20 / 41 KB | 7 |
-| 10,000 | 7 | 126 / 111 KB | 64 KB | 47 / 67 KB | 7 |
+| 10 | 2 | 29 / 20 KB | 0.2 KB | 16 / 20 KB | 7 |
+| 100 | 4 | 50 / 39 KB | 0.6 KB | 17 / 30 KB | 7 |
+| 1,000 | 5 | 66 / 55 KB | 5.1 KB | 19 / 38 KB | 7 |
+| 10,000 | 7 | 108 / 94 KB | 51 KB | 40 / 59 KB | 7 |
 
 An addition at 1,000 people writes the new leaf (7 KB: its public key and
-the seed wrapped to three devices), five nodes (24 KB), the person's
-roster page (11 KB), the three seat pages its devices land on (14 KB),
+the seed wrapped to three devices), five nodes (23 KB), the person's
+roster page (9 KB), the three seat pages its devices land on (11 KB),
 its path page, the three indexes and the Anchor (7 KB). A member downloads
 the Anchor, the tree root, the path and roster indexes and the nodes it
 shares with the changed path; the largest download is a member in the
 changed person's own subtree.
 
 The three indexes (seat, path and roster) are the only records that grow
-with N: per 64 people about 124 B in the roster index (with the sealed
-page key), 200 B in the seat index (three devices, 64 seats per page,
-16-byte fences) and 50 B in the path index, about 375 B per 64 people per
+with N: per 64 people about 116 B in the roster index (with the sealed
+page key), 160 B in the seat index (three devices, 64 seats per page,
+16-byte fences) and 34 B in the path index, about 310 B per 64 people per
 change, against 4.7 KiB per device for the full roster of the current
 protocol. The indexes stay one level (decided 2026-12-19): a second level
 would make them O(log N) at the price of one more round trip and one more
-record kind, which pays off only around 50,000 people (about 300 KB of
+record kind, which pays off only around 50,000 people (about 250 KB of
 indexes per change), far beyond the expected size.
 
 Every row is a fixed number of round trips: the probe, the Anchor, the
@@ -134,16 +134,16 @@ rounds of keys.md (Catching up), measured at 1,000 people:
 
 | k | Anchors on the skip path | Probing and walking one record at a time | Batched by name (keys.md) |
 | ---: | ---: | --- | --- |
-| 1 | 1 | 4 RTT, 18 KB, 0.5 s | 4 RTT, 18 KB, 0.5 s |
-| 10 | 2 | 11 RTT, 35 KB, 1.3 s | 6 RTT, 41 KB, 0.7 s |
-| 100 | 3 | 18 RTT, 53 KB, 2.2 s | 8 RTT, 76 KB, 1.0 s |
-| 1,000 | 6 | 27 RTT, 92 KB, 3.3 s | 11 RTT, 139 KB, 1.3 s |
+| 1 | 1 | 4 RTT, 17 KB, 0.5 s | 4 RTT, 17 KB, 0.5 s |
+| 10 | 2 | 11 RTT, 34 KB, 1.3 s | 6 RTT, 39 KB, 0.7 s |
+| 100 | 3 | 18 RTT, 51 KB, 2.2 s | 8 RTT, 73 KB, 1.0 s |
+| 1,000 | 6 | 27 RTT, 88 KB, 3.3 s | 11 RTT, 135 KB, 1.3 s |
 
 (times over the "home" link of test/perf: 120 ms, 50 / 10 Mbit/s, with
 at most 16 probes and 4 transfers outstanding, keys.md Round trips). The
 current protocol's returning device takes 15 to 18 rounds after #1017 on
 a mock OCI registry at 1,000 devices. At
-10,000 people each row adds about 30 KB and no round trip. The test of the
+10,000 people each row adds about 25 KB and no round trip. The test of the
 implementation is `task perf/growth` (test/perf/README.md, added in
 #988), which admits devices one at a time over a modeled network and
 fails when requests or round trips grow with history. Its 2026-12-19
@@ -186,7 +186,7 @@ breaks (skip path length, sync requests, membership growth from 1,000 to
   bound: 20 scopes take 3 RTT with 16 probes outstanding, 11 with 4, and
   100 scopes 15 with 16. Probes are small, so their bound is set apart
   from the transfer bound.
-- A new device opens a scope in 10 or 11 round trips and 30 to 120 KB from 10 to
+- A new device opens a scope in 10 or 11 round trips and 30 to 100 KB from 10 to
   10,000 people, Root chain and Snapshot not counted.
 
 ## GHCR spike (before implementation)

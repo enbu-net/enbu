@@ -14,19 +14,18 @@ package main
 // numbers are FIPS 204 and the HPKE draft; the seal, node key and device
 // wrap sizes were measured with Go 1.27.5 crypto/hpke and age (keys.md).
 const (
-	digestSize   = 48   // SHA-384
+	digestSize   = 32   // SHA-256
 	idSize       = 16   // random id
 	cborField    = 2    // typical CBOR head per field
 	mldsaSig     = 4627 // ML-DSA-87 signature
-	p256Sig      = 64   // canonical ECDSA r||s (also Ed25519 signature size)
+	p256Sig      = 64   // ECDSA P-256 r || s, fixed width (Ed25519 is 64 too)
 	mldsaPub     = 2592 // ML-DSA-87 public key
-	p256Pub      = 33   // canonical compressed P-256 point
-	ed25519Pub   = 32   // canonical Ed25519 public key
+	p256Pub      = 33   // compressed P-256 point
 	xwingPub     = 1216 // node or person public key
 	xwingEnc     = 1120 // HPKE encapsulated key
 	sealedSecret = 48   // 32-byte secret + AES-GCM tag
 	deviceWrap   = 1900 // age-wrapped 32-byte seed to one hybrid recipient
-	recipientStr = 1959 // measured software hybrid age recipient in public fixture
+	recipientStr = 1959 // measured software hybrid age recipient
 	pageKeyBox   = 60   // nonce || AES-256-GCM(page key)
 	manifestBase = 400  // OCI image manifest without layers
 	manifestPer  = 160  // one layer descriptor with annotations
@@ -39,9 +38,7 @@ const (
 	packRef   = digestSize + cborField
 	recordRef = 2*digestSize + 3*cborField
 	signature = digestSize + mldsaSig + p256Sig + 4*cborField // signer + composite value
-	// The explicit alg/key CBOR map has 28 bytes overhead for Ed25519,
-	// 25 for P-256. DeviceCard itself has 22 bytes framing overhead.
-	cardSize  = max(mldsaPub+ed25519Pub+28, mldsaPub+p256Pub+25) + recipientStr + 22
+	cardSize  = mldsaPub + p256Pub + 25 + recipientStr + 22   // PublicKey map 25 B, card framing 22 B
 	childSeal = 1 + packRef + xwingEnc + sealedSecret + 4*cborField
 	recSeal   = digestSize + xwingEnc + sealedSecret + 3*cborField
 	// A person on a roster page: id, name, rights, leaf, and per device its
