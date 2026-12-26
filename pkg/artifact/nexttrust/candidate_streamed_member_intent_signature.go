@@ -136,9 +136,35 @@ func candidateDecodeStreamedIntent(wire []byte, limit int) (*candidateMemberPend
 // caller-selected overrides. The original selection comes only from
 // the independently verified canonical local intent signature.
 func RecoverCandidateStreamedIntent(ctx context.Context, source *CandidateDeltaFixtureReader, in *CandidateScaleMemberWriterInput, wire []byte, spool candidateMaterialReadSpool, b CandidateCreationBudget, oci CandidateOCIBudget, limit int) (*VerifiedCandidateStreamedIntent, error) {
-	if source == nil || spool == nil {
+	if spool == nil {
 		return nil, artifact.ErrInvalid
 	}
+	return candidateRecoverStreamedIntent(ctx, source, in, wire, func(context.Context, *candidateStagedPrefix) (candidateMaterialReadSpool, error) { return spool, nil }, b, oci, limit)
+}
+
+// Internal resolver is only invoked after verified signed intent and
+// accepted prior replay. Local recovery supplies its existing read-only
+// staged Pack source; remote completion supplies an independent actual
+// manifest/prefix/Material read operation. No caller can inject a proof.
+type candidateStreamedRecoverySource func(context.Context, *candidateStagedPrefix) (candidateMaterialReadSpool, error)
+
+func (r candidateStreamedRecoverySource) open(ctx context.Context, p *candidateStagedPrefix) (candidateMaterialReadSpool, error) {
+	spool, err := r(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if spool == nil {
+		return nil, artifact.ErrInvalid
+	}
+	return spool, nil
+}
+
+func candidateRecoverStreamedIntent(ctx context.Context, source *CandidateDeltaFixtureReader, in *CandidateScaleMemberWriterInput, wire []byte, resolve candidateStreamedRecoverySource, b CandidateCreationBudget, oci CandidateOCIBudget, limit int) (*VerifiedCandidateStreamedIntent, error) {
+	if source == nil || resolve == nil || !candidateMemberPendingLimit(limit) || len(wire) == 0 || len(wire) > limit {
+		return nil, artifact.ErrInvalid
+	}
+	// Input bytes must remain exact across untrusted read callbacks.
+	wire = bytes.Clone(wire)
 	if err := in.checkPosition(); err != nil {
 		return nil, err
 	}
@@ -149,6 +175,48 @@ func RecoverCandidateStreamedIntent(ctx context.Context, source *CandidateDeltaF
 	if err != nil {
 		return nil, err
 	}
+	bound, err := candidateStreamedRecoveryBinding(in, body, b)
+	if err != nil {
+		return nil, err
+	}
+	transcript, err := candidateMemberPendingTranscriptBytes(frame.Body)
+	if err != nil {
+		return nil, err
+	}
+	access := candidateStreamedIntentAccess(bound)
+	return secretmem.Run(func() (*VerifiedCandidateStreamedIntent, error) {
+		reader, scope, err := candidateOpenMemberPendingReader(ctx, source, &access, b.Fixture)
+		if err != nil {
+			return nil, err
+		}
+		defer scope.close()
+		if err = signing.Verify(scope.roles[bound.Device].card.Key, candidateStreamedIntentDomain, transcript, frame.Signature); err != nil {
+			return nil, err
+		}
+		staged := body.staged()
+		detached, err := candidateCheckedStagedPrefixCore(&staged, &bound.Expected, b, oci)
+		if err != nil {
+			return nil, err
+		}
+		detached.expectedVersionDigest = &body.VersionsDigest
+		current, err := candidateOpenMemberWriterReplay(ctx, reader, scope, &bound.Witness.snapshot, bound.Selected, b.Fixture)
+		if err != nil {
+			return nil, err
+		}
+		defer current.close()
+		spool, err := resolve.open(ctx, detached)
+		if err != nil {
+			return nil, err
+		}
+		reopened, err := candidateReopenStreamedEdits(ctx, reader, scope, current, detached, spool, b, oci)
+		if err != nil {
+			return nil, err
+		}
+		return &VerifiedCandidateStreamedIntent{wire: wire, reopened: reopened}, nil
+	})
+}
+
+func candidateStreamedRecoveryBinding(in *CandidateScaleMemberWriterInput, body *candidateStreamedIntentBody, b CandidateCreationBudget) (*CandidateScaleMemberWriterInput, error) {
 	if b.MaxMaterialBytes < 0 || b.MaxChunks < 0 || b.MaxChunks > 4096 || b.MaxPlanBytes <= 0 || len(body.Context.Selected) >= b.Fixture.Replay.MaxCommits {
 		return nil, nextwire.ErrPayloadBudget
 	}
@@ -164,37 +232,7 @@ func RecoverCandidateStreamedIntent(ctx context.Context, source *CandidateDeltaF
 	if !body.Context.equal(expected) {
 		return nil, ErrCandidatePinIdentity
 	}
-	transcript, err := candidateMemberPendingTranscriptBytes(frame.Body)
-	if err != nil {
-		return nil, err
-	}
-	access := candidateStreamedIntentAccess(&bound)
-	return secretmem.Run(func() (*VerifiedCandidateStreamedIntent, error) {
-		reader, scope, err := candidateOpenMemberPendingReader(ctx, source, &access, b.Fixture)
-		if err != nil {
-			return nil, err
-		}
-		defer scope.close()
-		if err = signing.Verify(scope.roles[in.Device].card.Key, candidateStreamedIntentDomain, transcript, frame.Signature); err != nil {
-			return nil, err
-		}
-		staged := body.staged()
-		detached, err := candidateCheckedStagedPrefixCore(&staged, &bound.Expected, b, oci)
-		if err != nil {
-			return nil, err
-		}
-		detached.expectedVersionDigest = &body.VersionsDigest
-		current, err := candidateOpenMemberWriterReplay(ctx, reader, scope, &bound.Witness.snapshot, bound.Selected, b.Fixture)
-		if err != nil {
-			return nil, err
-		}
-		defer current.close()
-		reopened, err := candidateReopenStreamedEdits(ctx, reader, scope, current, detached, spool, b, oci)
-		if err != nil {
-			return nil, err
-		}
-		return &VerifiedCandidateStreamedIntent{wire: bytes.Clone(wire), reopened: reopened}, nil
-	})
+	return &bound, nil
 }
 
 // CandidateStreamedMaterialDescriptor exposes only a verified immutable
