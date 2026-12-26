@@ -15,6 +15,7 @@ type CandidateFixturePathMode uint8
 const (
 	CandidateFixtureDirectPath CandidateFixturePathMode = iota
 	CandidateFixtureSparseIndexedPath
+	CandidateFixturePositionalIndexedPath
 )
 
 type candidateSparsePathIndex struct {

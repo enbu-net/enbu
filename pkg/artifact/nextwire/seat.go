@@ -7,9 +7,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
 
-// Reader cap follows protocol.cddl. keys.md and the load simulator
-// prefer pages of 64 seats for the writer; it is not a wire rejection of
-// 65..256 seats. Resolve the prose/CDDL discrepancy before activation.
+// Reader and writer page caps follow the updated normative 64-seat limit.
 const (
 	MaxSeatPageSeats       = 64
 	PreferredSeatPageSeats = 64

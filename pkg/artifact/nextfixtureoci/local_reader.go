@@ -98,6 +98,11 @@ func NewLocalReadTransport(host, control, data string) (nexttrust.CandidateOCITr
 	source := &localTransport{repos: map[nexttrust.CandidateFixturePlacement]*remote.Repository{nexttrust.CandidateFixtureControl: c, nexttrust.CandidateFixtureData: d}}
 	return source, nil
 }
+
+// CandidateConcurrentReadSafe marks the actual loopback HTTP transport
+// and immutable repository routing map as safe for simultaneous reads.
+func (s *localTransport) CandidateConcurrentReadSafe() {}
+
 func (s *localTransport) ReadManifest(ctx context.Context, placement nexttrust.CandidateFixturePlacement, id nexttrust.CandidateOCIManifestID, maxBytes int) (ocispec.Descriptor, []byte, error) {
 	repo := s.repos[placement]
 	if repo == nil {

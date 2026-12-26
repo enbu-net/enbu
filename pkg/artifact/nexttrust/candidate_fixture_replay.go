@@ -28,6 +28,7 @@ type CandidateFixtureReplayResult struct {
 	ReaderHPKEOpens      int
 	IndexedPathLoads     int
 	IndexedPathPageLoads int
+	IndexedPathBatches   int
 	MaterialReads        []CandidateFixtureMaterialObservation
 }
 
@@ -54,7 +55,7 @@ func RunCandidateFixtureReplay(ctx context.Context, source candidateFixtureSourc
 }
 
 func runCandidateFixtureReplay(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
-	if source == nil || in == nil || in.PathMode > CandidateFixtureSparseIndexedPath {
+	if source == nil || in == nil || in.PathMode > CandidateFixturePositionalIndexedPath || in.PathMode == CandidateFixturePositionalIndexedPath && in.Cut != nil {
 		return nil, artifact.ErrInvalid
 	}
 	reader, err := source.candidateOperation()
@@ -97,6 +98,7 @@ func runCandidateFixtureReplay(ctx context.Context, source candidateFixtureSourc
 	out.ReaderHPKEOpens = scope.readerHPKEOpens
 	out.IndexedPathLoads = trust.pathIndexLoads
 	out.IndexedPathPageLoads = trust.pathPageLoads
+	out.IndexedPathBatches = trust.pathBatches
 	var cut *AnchorProof
 	if in.Cut != nil {
 		cut, err = candidateCheckCut(ctx, reader, scope, core, in.Cut, b)

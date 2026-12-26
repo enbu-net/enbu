@@ -30,11 +30,11 @@ type fixtureMember struct {
 	extra  []fixtureExtraDevice
 }
 type multiFixtureOptions struct {
-	readOnlyAuthor, wrongAuthority, wrongReaderPerson                                 bool
-	depth                                                                             uint64
-	wrongTreeKey, wrongTreeLink, omitTreeNode, duplicateTreeSlot, wrongTreeDepth      bool
-	indexed, wrongHint, missingHint, missingPathPage, duplicateOrdinal, wrongPageRoot bool
-	count                                                                             int
+	readOnlyAuthor, wrongAuthority, wrongReaderPerson                                             bool
+	depth                                                                                         uint64
+	wrongTreeKey, wrongTreeLink, omitTreeNode, duplicateTreeSlot, wrongTreeDepth                  bool
+	indexed, positional, wrongHint, missingHint, missingPathPage, duplicateOrdinal, wrongPageRoot bool
+	count                                                                                         int
 }
 
 func multiMembers(t *testing.T, opt multiFixtureOptions) []fixtureMember {
@@ -119,6 +119,11 @@ func multiTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeID, mem
 		seals = append(seals, []any{m.slot, leafID, enc, ct})
 	}
 	root, rootID := fixturePack(t, r, scope, nextwire.TreeRoot, fixtureEncode(t, []any{uint64(1), uint64(1), seals, authority}))
+	if opt.positional {
+		opt.depth = 1
+		paths, pathID := fixtureSparsePaths(t, r, scope, members, rootID, nil, opt)
+		return append(append(objects, root), paths...), rootID, pathID
+	}
 	path, pathID := fixturePack(t, r, scope, nextwire.PathIndex, fixtureEncode(t, []any{[]any{}, []any{}}))
 	return append(objects, root, path), rootID, pathID
 }
@@ -333,6 +338,9 @@ func TestCandidateDistinctRolesFailClosed(t *testing.T) {
 }
 
 func fixturePathMode(opt multiFixtureOptions) nexttrust.CandidateFixturePathMode {
+	if opt.positional {
+		return nexttrust.CandidateFixturePositionalIndexedPath
+	}
 	if opt.indexed {
 		return nexttrust.CandidateFixtureSparseIndexedPath
 	}

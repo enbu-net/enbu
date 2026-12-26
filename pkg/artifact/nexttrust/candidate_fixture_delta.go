@@ -109,3 +109,16 @@ func (s *candidateDeltaSession) Get(ctx context.Context, loc *CandidateFixtureLo
 	}
 	return s.reader.Get(ctx, &b.Owned, id, maxBytes)
 }
+
+// The verified ancestry and retained-route maps are immutable during
+// one explicit batch; the underlying OCI session synchronizes its cache.
+func (s *candidateDeltaSession) candidateCanBatch() bool {
+	b, ok := s.reader.(candidateBatchObjectReader)
+	return ok && b.candidateCanBatch()
+}
+func (s *candidateDeltaSession) candidateBatch(ctx context.Context, loc *CandidateFixtureLocator, ids []nextwire.ObjectID, maxBytes int) ([][]byte, error) {
+	if !s.candidateCanBatch() {
+		return nil, ErrHandoverUnsupported
+	}
+	return candidateParallelObjects(ctx, s, loc, ids, maxBytes)
+}

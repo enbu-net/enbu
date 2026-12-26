@@ -17,6 +17,7 @@ import (
 type CandidateGenesisBudget struct {
 	RecordBytes, PackBytes, TotalBytes int
 	Payload                            nextwire.PayloadBudget
+	PositionalPath                     bool // explicit isolated next wire authoring mode
 }
 type CandidateGenesisPlan struct {
 	Workspace                               nextwire.WorkspaceID
@@ -25,6 +26,7 @@ type CandidateGenesisPlan struct {
 	Genesis                                 nextwire.RecordRef
 	Root, Grant, Anchor, Snapshot, Coverage nexttrust.CandidateFixtureLocator
 	Bundles                                 []nexttrust.CandidateFixtureBundle
+	PathMode                                nexttrust.CandidateFixturePathMode
 }
 
 type genesisAuthor struct {
@@ -147,5 +149,9 @@ func (a *genesisAuthor) finish(ctx context.Context, rootWire []byte, name string
 	if err != nil {
 		return nil, err
 	}
-	return &CandidateGenesisPlan{Workspace: a.workspace, Scope: a.scope, Device: a.device, Genesis: a.root, Root: locs[0], Grant: locs[1], Anchor: locs[2], Snapshot: locs[3], Coverage: locs[4], Bundles: bundles}, nil
+	mode := nexttrust.CandidateFixtureDirectPath
+	if a.budget.PositionalPath {
+		mode = nexttrust.CandidateFixturePositionalIndexedPath
+	}
+	return &CandidateGenesisPlan{PathMode: mode, Workspace: a.workspace, Scope: a.scope, Device: a.device, Genesis: a.root, Root: locs[0], Grant: locs[1], Anchor: locs[2], Snapshot: locs[3], Coverage: locs[4], Bundles: bundles}, nil
 }

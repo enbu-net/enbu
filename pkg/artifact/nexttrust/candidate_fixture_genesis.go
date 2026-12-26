@@ -29,7 +29,7 @@ func CheckCandidateGenesis(ctx context.Context, source candidateFixtureSource, i
 	})
 }
 func checkCandidateGenesis(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureInput, coverage *CandidateFixtureLocator, b CandidateFixtureBudget) (*CandidateGenesisObservation, error) {
-	if source == nil || in == nil || coverage == nil || in.PathMode != CandidateFixtureDirectPath || len(in.Commits) != 0 || in.Cut != nil || len(in.MaterialReads) != 0 {
+	if source == nil || in == nil || coverage == nil || (in.PathMode != CandidateFixtureDirectPath && in.PathMode != CandidateFixturePositionalIndexedPath) || len(in.Commits) != 0 || in.Cut != nil || len(in.MaterialReads) != 0 {
 		return nil, artifact.ErrInvalid
 	}
 	reader, err := source.candidateOperation()

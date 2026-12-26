@@ -35,7 +35,10 @@ func fixtureSparsePaths(t *testing.T, r *nexttrust.RootProof, scope nextwire.Sco
 	slices.Sort(keys)
 	pages := []any{}
 	objects := [][]byte{}
-	for _, ord := range keys {
+	for n, ord := range keys {
+		if opt.positional && ord != uint64(n) {
+			t.Fatal("positional fixture requires dense occupied subtree ordinals", ord, n)
+		}
 		if opt.missingPathPage && ord == members[1].slot/64 {
 			continue
 		}
@@ -54,9 +57,13 @@ func fixtureSparsePaths(t *testing.T, r *nexttrust.RootProof, scope nextwire.Sco
 		}
 		p, id := fixturePack(t, r, scope, nextwire.PathPage, fixtureEncode(t, rows))
 		objects = append(objects, p)
-		pages = append(pages, []any{ord, id})
-		if opt.duplicateOrdinal {
+		if opt.positional {
+			pages = append(pages, id)
+		} else {
 			pages = append(pages, []any{ord, id})
+			if opt.duplicateOrdinal {
+				pages = append(pages, []any{ord, id})
+			}
 		}
 	}
 	index, id := fixturePack(t, r, scope, nextwire.PathIndex, fixtureEncode(t, []any{upper, pages}))

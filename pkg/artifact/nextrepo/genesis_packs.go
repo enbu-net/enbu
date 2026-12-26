@@ -93,6 +93,10 @@ func (p *genesisPacks) makeSeatAndPath() error {
 		return err
 	}
 	p.seats = ref
+	p.control = append(p.control, page, index)
+	if a.budget.PositionalPath {
+		return p.makePositionalPath()
+	}
 	pathsPlain, err := artifact.EncodeBounded([]any{[]any{}, []any{}}, a.budget.Payload.MaxBytes)
 	if err != nil {
 		return err
@@ -102,7 +106,32 @@ func (p *genesisPacks) makeSeatAndPath() error {
 		return err
 	}
 	p.paths = pathID
-	p.control = append(p.control, page, index, paths)
+	p.control = append(p.control, paths)
+	return nil
+}
+
+// The normative depth-one path page lists the exact signed root and
+// no leaf; the leaf is reached through the root's own authenticated seal.
+func (p *genesisPacks) makePositionalPath() error {
+	a := p.a
+	pagePlain, err := nextwire.EncodePathPage(nextwire.PathPagePayload{{&p.tree}}, 1, a.budget.Payload)
+	if err != nil {
+		return err
+	}
+	page, id, err := a.pack(nextwire.PathPage, pagePlain)
+	if err != nil {
+		return err
+	}
+	indexPlain, err := nextwire.EncodePathIndex(&nextwire.PathIndexPayload{Upper: [][]*nextwire.ObjectID{}, Pages: []nextwire.ObjectID{id}}, 1, a.budget.Payload)
+	if err != nil {
+		return err
+	}
+	index, ref, err := a.pack(nextwire.PathIndex, indexPlain)
+	if err != nil {
+		return err
+	}
+	p.paths = ref
+	p.control = append(p.control, page, index)
 	return nil
 }
 func (p *genesisPacks) makeAnchor(grant nextwire.RecordRef) ([]byte, nextwire.RecordRef, error) {

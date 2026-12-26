@@ -3,6 +3,7 @@ package nexttrust
 import (
 	"context"
 	"encoding/hex"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -22,6 +23,8 @@ type CandidateOCIBudget struct{ MaxRoots, MaxManifestBytes, MaxObjectsPerRoot in
 // CandidateOCITransport supplies *untrusted* raw bytes and descriptor
 // metadata from an imperative adapter. Every digest, size, manifest
 // context and protocol object is independently verified in this package.
+// Only implementations explicitly declaring CandidateConcurrentReadSafe()
+// support simultaneous blob requests in a positional path batch.
 type CandidateOCITransport interface {
 	ReadManifest(ctx context.Context, placement CandidateFixturePlacement, id CandidateOCIManifestID, maxBytes int) (ocispec.Descriptor, []byte, error)
 	ReadBlob(ctx context.Context, placement CandidateFixturePlacement, descriptor *ocispec.Descriptor, maxBytes int) ([]byte, error)
@@ -32,8 +35,9 @@ type CandidateFixtureOCIReader struct {
 	budget    CandidateOCIBudget
 }
 type candidateOCIReadSession struct {
-	source    *CandidateFixtureOCIReader
-	manifests map[CandidateFixtureLocator]map[nextwire.ObjectID]ocispec.Descriptor
+	manifestMu sync.Mutex
+	source     *CandidateFixtureOCIReader
+	manifests  map[CandidateFixtureLocator]map[nextwire.ObjectID]ocispec.Descriptor
 }
 
 // NewCandidateFixtureOCIReader checks the synthetic root bindings.
@@ -86,18 +90,9 @@ func (s *candidateOCIReadSession) Get(ctx context.Context, loc *CandidateFixture
 	if loc == nil {
 		return nil, artifact.ErrInvalid
 	}
-	manifest, ok := s.source.bindings[*loc]
-	if !ok {
-		return nil, ErrFixtureObjectMissing
-	}
-	descriptors, ok := s.manifests[*loc]
-	if !ok {
-		var err error
-		descriptors, err = candidateFetchOCIManifest(ctx, s.source.transport, loc, manifest, s.source.budget)
-		if err != nil {
-			return nil, err
-		}
-		s.manifests[*loc] = descriptors
+	descriptors, err := s.candidateManifestDescriptors(ctx, loc)
+	if err != nil {
+		return nil, err
 	}
 	d, ok := descriptors[id]
 	if !ok {
@@ -119,6 +114,29 @@ func (s *candidateOCIReadSession) Get(ctx context.Context, loc *CandidateFixture
 	}
 	return wire, nil
 }
+
+// Serialize only the per-operation manifest index fill. Blob fetches
+// happen after the lock is released; concurrent requests for one exact
+// root do not duplicate its manifest GET or mutate shared metadata.
+func (s *candidateOCIReadSession) candidateManifestDescriptors(ctx context.Context, loc *CandidateFixtureLocator) (map[nextwire.ObjectID]ocispec.Descriptor, error) {
+	s.manifestMu.Lock()
+	defer s.manifestMu.Unlock()
+	manifest, ok := s.source.bindings[*loc]
+	if !ok {
+		return nil, ErrFixtureObjectMissing
+	}
+	descriptors, ok := s.manifests[*loc]
+	if !ok {
+		var err error
+		descriptors, err = candidateFetchOCIManifest(ctx, s.source.transport, loc, manifest, s.source.budget)
+		if err != nil {
+			return nil, err
+		}
+		s.manifests[*loc] = descriptors
+	}
+	return descriptors, nil
+}
+
 func candidateCheckDescriptor(wire []byte, d *ocispec.Descriptor, maxBytes int) error {
 	if d.Size <= 0 || d.Size > int64(maxBytes) {
 		return nextwire.ErrPayloadBudget

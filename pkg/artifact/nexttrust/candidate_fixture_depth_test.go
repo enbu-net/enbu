@@ -99,7 +99,7 @@ func deepFixtureTree(t *testing.T, r *nexttrust.RootProof, scope nextwire.ScopeI
 	// Reverse sibling order proves selecting by slot, never by array offset.
 	seals[0], seals[len(seals)-1] = seals[len(seals)-1], seals[0]
 	root, id := fixturePack(t, r, scope, nextwire.TreeRoot, fixtureEncode(t, []any{uint64(1), opt.depth, seals, authority}))
-	if opt.indexed {
+	if opt.indexed || opt.positional {
 		pathObjects, pathID := fixtureSparsePaths(t, r, scope, members, id, refs, opt)
 		return append(append(objects, root), pathObjects...), id, pathID
 	}

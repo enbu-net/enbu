@@ -123,16 +123,25 @@ func candidateReadTree(ctx context.Context, reader candidateObjectReader, t *can
 	if err := candidateSealShape(root.Seals); err != nil {
 		return nil, err
 	}
-	if t.pathMode == CandidateFixtureSparseIndexedPath {
+	switch t.pathMode {
+	case CandidateFixturePositionalIndexedPath:
+		if err := candidateLoadPositionalIndex(ctx, reader, t, root.Level, b); err != nil {
+			return nil, err
+		}
+	case CandidateFixtureSparseIndexedPath:
 		if err := candidateLoadIndex(ctx, reader, t, root.Level, b); err != nil {
 			return nil, err
 		}
-	} else if root.Level == 1 {
+	case CandidateFixtureDirectPath:
+		if root.Level != 1 {
+			return &root, nil
+		}
 		if err := candidateCheckEmptyPaths(ctx, reader, t, b); err != nil {
 			return nil, err
 		}
+	default:
+		return nil, artifact.ErrInvalid
 	}
-
 	return &root, nil
 }
 
@@ -189,11 +198,18 @@ func candidateFindLeaf(ctx context.Context, reader candidateObjectReader, t *can
 		return nil, ErrLink
 	}
 	var hints []candidatePathHint
-	if t.pathMode == CandidateFixtureSparseIndexedPath {
+	switch t.pathMode {
+	case CandidateFixtureSparseIndexedPath:
 		hints, err = candidatePrefetchHints(ctx, reader, t, root, i, b)
-		if err != nil {
-			return nil, err
-		}
+	case CandidateFixturePositionalIndexedPath:
+		hints, err = candidateFetchPositionalHints(ctx, reader, t, root, i, b)
+	case CandidateFixtureDirectPath:
+		// Explicit direct traversal uses authenticated parent seals.
+	default:
+		return nil, artifact.ErrInvalid
+	}
+	if err != nil {
+		return nil, err
 	}
 	parent := candidateTreeNode{Generation: root.Generation, Level: root.Level, Index: 0, Seals: root.Seals}
 	path := make([]candidateTreeStep, 0, root.Level)
@@ -230,14 +246,17 @@ func candidateReadNode(ctx context.Context, reader candidateObjectReader, t *can
 	if err != nil {
 		return nil, err
 	}
+	return candidateDecodeTreeNode(pack, t, level, index, maxGeneration, b)
+}
+func candidateDecodeTreeNode(pack *nextwire.Pack, t *candidateInitialTrust, level, index, maxGeneration uint64, b CandidateFixtureBudget) (*candidateTreeNode, error) {
 	var node candidateTreeNode
-	if err = artifact.DecodeBounded(pack.Payload, &node, b.Payload.MaxBytes); err != nil {
+	if err := artifact.DecodeBounded(pack.Payload, &node, b.Payload.MaxBytes); err != nil {
 		return nil, err
 	}
 	if node.Level != level || node.Index != index || node.Generation > maxGeneration || len(node.Public) == 0 || node.MadeBy != t.grant.body.Authority {
 		return nil, ErrLink
 	}
-	if err = candidateSealShape(node.Seals); err != nil {
+	if err := candidateSealShape(node.Seals); err != nil {
 		return nil, err
 	}
 	return &node, nil

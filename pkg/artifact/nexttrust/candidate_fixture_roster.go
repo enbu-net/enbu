@@ -27,8 +27,9 @@ type candidateAuthenticatedScope struct {
 	membership                       *candidateRosterMembership
 }
 type candidateRole struct {
-	card   *nextwire.DeviceCard
-	person nextwire.RosterPerson
+	card           *nextwire.DeviceCard
+	person         nextwire.RosterPerson
+	positionalPath []nextwire.ObjectID
 }
 
 func (s *candidateAuthenticatedScope) close() { clear(s.key); s.key = nil; clear(s.rootFingerprint[:]) }
@@ -187,6 +188,12 @@ func (s *candidateAuthenticatedScope) roleFor(ctx context.Context, reader candid
 	for _, d := range person.Devices {
 		if d.Device == device && d.State == nextwire.ActiveDevice {
 			role := &candidateRole{card: card, person: person}
+			if s.trust.pathMode == CandidateFixturePositionalIndexedPath {
+				role.positionalPath = make([]nextwire.ObjectID, 0, len(found.path)-1)
+				for i := range len(found.path) - 1 {
+					role.positionalPath = append(role.positionalPath, found.path[i].seal.Child)
+				}
+			}
 			s.roles[device] = role
 			return role, nil
 		}

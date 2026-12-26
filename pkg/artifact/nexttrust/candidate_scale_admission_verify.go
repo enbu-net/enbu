@@ -52,6 +52,11 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 	if err = candidateCheckScaleAdmissionControl(ctx, reader, s, next, intent, join, b); err != nil {
 		return nil, err
 	}
+	if s.trust.pathMode == CandidateFixturePositionalIndexedPath {
+		if err = candidateVerifyPositionalAdmission(ctx, reader, s, next, intent.slot, join.Device, b); err != nil {
+			return nil, err
+		}
+	}
 	change := &CandidateMembershipChange{Mode: CandidateMembershipReaderAdmission, Participant: join.Device, Join: &intent.approval, Commits: intent.commits}
 	proof, history, err := candidateMembershipData(ctx, reader, old, next, change, loc, true, b)
 	if err != nil {
@@ -73,8 +78,12 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 }
 
 func candidateCheckScaleAdmissionControl(ctx context.Context, reader candidateObjectReader, s, next *candidateAuthenticatedScope, intent *candidateScaleAdmissionIntent, join *nextwire.UnverifiedJoinRequest, b CandidateFixtureBudget) error {
-	if err := candidateCheckEmptyPaths(ctx, reader, next.trust, b); err != nil {
-		return err
+	if s.trust.pathMode == CandidateFixtureDirectPath {
+		if err := candidateCheckEmptyPaths(ctx, reader, next.trust, b); err != nil {
+			return err
+		}
+	} else if s.trust.pathMode != CandidateFixturePositionalIndexedPath {
+		return ErrHandoverUnsupported
 	}
 	if intent.existing != nil {
 		return candidateCheckScaleDeviceAdmissionControl(ctx, reader, s, next, intent, join, b)

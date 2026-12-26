@@ -73,14 +73,26 @@ func IndexedRosterCommitment(entries []RosterRef, pages [][]byte, maxPageBytes, 
 // membership decision: callers must independently verify decryption
 // and signed membership commitment.
 type SuppliedRosterInventory struct {
-	digest  MembershipDigest
-	devices map[DeviceID]bool
-	leaves  map[uint64]bool
+	digest         MembershipDigest
+	devices        map[DeviceID]bool
+	leaves         map[uint64]bool
+	densePathPages uint64
+	pathPagesDense bool
 }
 
 func (r *SuppliedRosterInventory) Digest() MembershipDigest  { return r.digest }
 func (r *SuppliedRosterInventory) HasDevice(d DeviceID) bool { return r != nil && r.devices[d] }
 func (r *SuppliedRosterInventory) HasLeaf(i uint64) bool     { return r != nil && r.leaves[i] }
+
+// DensePathPageCount is calculated once from the complete supplied
+// roster inventory, not by scanning it on each authoring operation.
+// Authentication of these exact roster pages remains independent.
+func (r *SuppliedRosterInventory) DensePathPageCount() (uint64, bool) {
+	if r == nil {
+		return 0, false
+	}
+	return r.densePathPages, r.pathPagesDense
+}
 func IndexedRosterCommitmentInventory(entries []RosterRef, pages [][]byte, maxPageBytes, maxTotalBytes int) (*SuppliedRosterInventory, error) {
 	if !validRosterIndex(entries) || len(entries) != len(pages) {
 		return nil, artifact.ErrInvalid
@@ -89,5 +101,12 @@ func IndexedRosterCommitmentInventory(entries []RosterRef, pages [][]byte, maxPa
 	if err != nil {
 		return nil, err
 	}
-	return &SuppliedRosterInventory{digest: digest, devices: v.devices, leaves: v.leaves}, nil
+	ordinals := make(map[uint64]bool)
+	var pagesCount uint64
+	for leaf := range v.leaves {
+		ordinal := leaf / 64
+		ordinals[ordinal] = true
+		pagesCount = max(pagesCount, ordinal+1)
+	}
+	return &SuppliedRosterInventory{digest: digest, devices: v.devices, leaves: v.leaves, densePathPages: pagesCount, pathPagesDense: uint64(len(ordinals)) == pagesCount}, nil
 }

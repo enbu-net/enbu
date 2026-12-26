@@ -40,6 +40,8 @@ type candidateInitialTrust struct {
 	anchorRoot                    CandidateFixtureLocator
 	pathMode                      CandidateFixturePathMode
 	pathIndex                     *candidateSparsePathIndex
+	positionalIndex               *nextwire.PathIndexPayload
+	pathBatches                   int
 	pathIndexLoads, pathPageLoads int
 	verifiedCards                 map[nextwire.DeviceID]*nextwire.DeviceCard
 }

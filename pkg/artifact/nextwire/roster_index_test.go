@@ -106,3 +106,26 @@ func TestIndexedRosterCommitmentFences(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRosterInventoryDensePathPageCardinality(t *testing.T) {
+	t.Parallel()
+	first, second := rosterPerson(1, 1), rosterPerson(2, 1)
+	leaf0, leaf64, leaf128 := uint64(0), uint64(64), uint64(128)
+	first.Leaf = &leaf0
+	for _, c := range []struct {
+		leaf  *uint64
+		n     uint64
+		dense bool
+	}{{&leaf64, 2, true}, {&leaf128, 3, false}} {
+		second.Leaf = c.leaf
+		page := encodeRoster(t, []nextwire.RosterPerson{first, second})
+		refs := []nextwire.RosterRef{{First: first.ID, Page: nextwire.ObjectID{1}, Key: []byte{1}}}
+		inv, err := nextwire.IndexedRosterCommitmentInventory(refs, [][]byte{page}, rosterLimit, rosterLimit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, ok := inv.DensePathPageCount(); n != c.n || ok != c.dense {
+			t.Fatal(n, ok, c)
+		}
+	}
+}

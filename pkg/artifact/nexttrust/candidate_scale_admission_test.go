@@ -2,6 +2,7 @@ package nexttrust_test
 
 import (
 	"crypto/sha256"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -13,9 +14,16 @@ import (
 
 func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fixtureMember, b nexttrust.CandidateFixtureBudget) {
 	t.Helper()
+	checkIntegratedAdmissionAt(t, f, members, b, 1000, 6, 2, false)
+}
+func checkIntegratedAdmissionAt(t *testing.T, f candidateBuilt, members []fixtureMember, b nexttrust.CandidateFixtureBudget, slot uint64, treeObjects, rosterChanged int, positional bool) {
+	t.Helper()
 	ctx := t.Context()
 	owner := &members[0]
 	initial := treeEditInitial(f, owner)
+	if positional {
+		initial.PathMode = nexttrust.CandidateFixturePositionalIndexedPath
+	}
 	root, err := f.reader.Get(ctx, &initial.Root, initial.Genesis.Object, b.MaxRecordBytes)
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +36,7 @@ func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fix
 	if err != nil {
 		t.Fatal(err)
 	}
-	member := treeEditNewMember(t, 1000)
+	member := treeEditNewMember(t, slot)
 	join, err := nextrepo.PrepareCandidateJoinRequest(ctx, &nexttrust.CandidateJoinAuthority{Genesis: initial.Genesis, Grant: initial.Grant.Owner, RootWire: root, GrantWire: grant, AuthorityCard: card}, member.device.signer, member.pair.PublicKey, "synthetic integrated member", b)
 	if err != nil {
 		t.Fatal(err)
@@ -38,9 +46,9 @@ func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fix
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "synthetic integrated member"}, Slot: 1000, Person: nextwire.PersonID{}, Commits: f.in.Commits[:1]}
+	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "synthetic integrated member"}, Slot: slot, Person: nextwire.PersonID{}, Commits: f.in.Commits[:1]}
 	plan, err := nexttrust.CandidateAuthorScaleAdmissionForTest(ctx, source, in, owner.device.signer, nexttrust.CandidateFirstCutBudget{Fixture: b, MaxMaterialBytes: 8 << 20, MaxChunks: 2, MaxPlanBytes: 16 << 20})
-	if err != nil || plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != 6 || plan.RosterChanged != 2 {
+	if err != nil || plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != treeObjects || plan.RosterChanged != rosterChanged {
 		t.Fatal(plan, err)
 	}
 	pre, bindings := fixtureOCIRegistryFor(t, &candidateBuilt{bundles: bundles, locators: locs}, fixtureOCIOptions{})
@@ -69,40 +77,47 @@ func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fix
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, in, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[999]), b)
+	result, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, in, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[len(members)-1]), b)
 	if err != nil || result.Live != 1 || result.History != 1 {
 		t.Fatal(result, err)
 	}
+	pathPacks := 0
 	for _, raw := range plan.Bundles[0].Objects {
 		if !slices.Contains(result.CheckedControlIDs, nextwire.ObjectID(sha256.Sum256(raw))) {
 			t.Fatal("new control object not verified")
 		}
+		if pack, _, err := nextwire.DecodePack(raw, b.MaxPackBytes); err == nil && (pack.Content == nextwire.PathPage || pack.Content == nextwire.PathIndex) {
+			pathPacks++
+		}
+	}
+	if positional && pathPacks != 2 {
+		t.Fatal("expected one changed positional page and index", pathPacks)
 	}
 	c := r.publicationCounts()
 	m, bg, other := r.counts()
 	if other != 0 || m != result.InitialManifests+result.VerifyManifests+result.RecipientManifests+result.ContinuingManifests {
 		t.Fatal(m, bg, other, result)
 	}
-	t.Logf("actual signed 1000→1001 admission (preseed old roots, local synthetic HTTP): initial author reads%d; author reads%d tree%d; new control objects%d; publish HEAD%d POST%d blobPUT%d manifestPUT%d; independent readback initial%d/%d manifests authority%d/%d manifests separate recipient%d/%d manifests continuing%d/%d manifests total HTTP GET%d/%d; exact live%d history%d", plan.InitialReads, plan.AuthorReads, plan.TreeReads, len(plan.Bundles[0].Objects), c.heads, c.posts, c.blobPuts, c.manifestPuts, result.InitialReads, result.InitialManifests, result.VerifyReads, result.VerifyManifests, result.RecipientReads, result.RecipientManifests, result.ContinuingReads, result.ContinuingManifests, m, bg, result.Live, result.History)
+	t.Logf("actual signed %d→%d admission positional=%v (preseed old roots, local synthetic HTTP): initial author reads%d; author reads%d tree%d; new control objects%d; publish HEAD%d POST%d blobPUT%d manifestPUT%d; independent readback initial%d/%d manifests authority%d/%d manifests separate recipient%d/%d manifests continuing%d/%d manifests total HTTP GET%d/%d; exact live%d history%d", len(members), len(members)+1, positional, plan.InitialReads, plan.AuthorReads, plan.TreeReads, len(plan.Bundles[0].Objects), c.heads, c.posts, c.blobPuts, c.manifestPuts, result.InitialReads, result.InitialManifests, result.VerifyReads, result.VerifyManifests, result.RecipientReads, result.RecipientManifests, result.ContinuingReads, result.ContinuingManifests, m, bg, result.Live, result.History)
 	// The actual existing member identity is not the admitted identity.
-	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, in, &plan.Cut, owner.pair.Identity, treeEditRecipient(&members[999]), b); v != nil || err == nil {
+	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, in, &plan.Cut, owner.pair.Identity, treeEditRecipient(&members[len(members)-1]), b); v != nil || err == nil {
 		t.Fatal("wrong recipient accepted")
 	}
 	wrong := *in
-	wrong.Slot = 1001
-	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, &wrong, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[999]), b); v != nil || err == nil {
+	wrong.Slot = slot + 1
+	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, &wrong, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[len(members)-1]), b); v != nil || err == nil {
 		t.Fatal("wrong explicit leaf accepted")
 	}
 	wrong = *in
 	wrong.Approval.ExpectedNonce[0] ^= 1
-	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, &wrong, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[999]), b); v != nil || err == nil {
+	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, &wrong, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[len(members)-1]), b); v != nil || err == nil {
 		t.Fatal("wrong explicit join nonce accepted")
 	}
 	missing, err := nexttrust.NewCandidateDeltaFixtureReader(base, []nexttrust.CandidateDeltaControlBinding{{Full: old, Owned: old}, {Full: plan.Cut.Anchor, Owned: plan.Cut.Anchor}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, missing, in, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[999]), b); v != nil || err == nil {
+	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, missing, in, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[len(members)-1]), b); v != nil || err == nil {
 		t.Fatal("missing prior owner routes accepted", v, err)
 	}
 }
@@ -223,5 +238,24 @@ func checkActualSamePersonAdmission(t *testing.T, f candidateBuilt, members []fi
 	}
 	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, missing, in, &plan.Cut, member.pair.Identity, treeEditRecipient(existing), b); v != nil || err == nil {
 		t.Fatal("missing prior owner routes accepted", v, err)
+	}
+}
+
+func TestCandidatePositionalActualScaleAuthor1000AndPageBoundary(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		count        int
+		depth        uint64
+		tree, roster int
+	}{{64, 4, 5, 1}, {1000, 5, 6, 2}} {
+		t.Run(fmt.Sprint(c.count), func(t *testing.T) {
+			t.Parallel()
+			opt := multiFixtureOptions{depth: c.depth, count: c.count, positional: true}
+			members := multiMembers(t, opt)
+			f := buildMultiFixtureWithMembers(t, opt, members)
+			b := candidateBudget
+			b.Payload.MaxBytes = 1 << 20
+			checkIntegratedAdmissionAt(t, f, members, b, uint64(c.count), c.tree, c.roster, true)
+		})
 	}
 }

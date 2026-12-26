@@ -119,6 +119,23 @@ func (r *candidateScaleAuditReader) Get(ctx context.Context, loc *CandidateFixtu
 	}
 	return raw, err
 }
+func (r *candidateScaleAuditReader) candidateCanBatch() bool {
+	b, ok := r.reader.(candidateBatchObjectReader)
+	return ok && b.candidateCanBatch()
+}
+func (r *candidateScaleAuditReader) candidateBatch(ctx context.Context, loc *CandidateFixtureLocator, ids []nextwire.ObjectID, maxBytes int) ([][]byte, error) {
+	b, ok := r.reader.(candidateBatchObjectReader)
+	if !ok || !b.candidateCanBatch() {
+		return nil, ErrHandoverUnsupported
+	}
+	raw, err := b.candidateBatch(ctx, loc, ids, maxBytes)
+	if err == nil && *loc == r.control {
+		for _, id := range ids {
+			r.seen[id] = true
+		}
+	}
+	return raw, err
+}
 func CandidateCheckScaleAdmissionForTest(ctx context.Context, base *CandidateFixtureOCIReader, delta *CandidateDeltaFixtureReader, in *CandidateScaleAdmissionForTestInput, loc *CandidateFixtureCut, recipient *agefile.HybridIdentity, continuing CandidateTreeEditRecipientForTest, b CandidateFixtureBudget) (*CandidateScaleAdmissionReadbackForTest, error) {
 	return secretmem.Run(func() (*CandidateScaleAdmissionReadbackForTest, error) {
 		ir, err := base.candidateOperation()

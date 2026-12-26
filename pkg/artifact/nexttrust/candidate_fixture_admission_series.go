@@ -171,6 +171,22 @@ func (r *candidateCountingReader) Get(ctx context.Context, loc *CandidateFixture
 	return r.reader.Get(ctx, loc, id, maxBytes)
 }
 
+func (r *candidateCountingReader) candidateCanBatch() bool {
+	b, ok := r.reader.(candidateBatchObjectReader)
+	return ok && b.candidateCanBatch()
+}
+func (r *candidateCountingReader) candidateBatch(ctx context.Context, loc *CandidateFixtureLocator, ids []nextwire.ObjectID, maxBytes int) ([][]byte, error) {
+	b, ok := r.reader.(candidateBatchObjectReader)
+	if !ok || !b.candidateCanBatch() {
+		return nil, ErrHandoverUnsupported
+	}
+	raw, err := b.candidateBatch(ctx, loc, ids, maxBytes)
+	if err == nil {
+		r.reads += len(ids)
+	}
+	return raw, err
+}
+
 // Only completed successful exact local OCI manifest loads are counted.
 // This is not a provider-independent transport request count (retries,
 // redirects, and errors are not included).

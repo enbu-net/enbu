@@ -96,19 +96,14 @@ func candidateSealScaleAdmission(ctx context.Context, reader candidateObjectRead
 	}
 	cut.Keys.Roster = roster.index
 	cut.Keys.Seats = seat.index
-	// Direct-path fixture profile; sparse path-index mutation remains a
-	// separate proposal. The signed empty index is independently checked.
-	plain, err := artifact.EncodeBounded([]any{[]any{}, []any{}}, b.Fixture.Payload.MaxBytes)
-	if err != nil {
-		return nil, err
-	}
-	paths, pathID, err := nextwire.EncodePack(cut.Workspace, cut.Scope, nextwire.PathIndex, plain, b.Fixture.MaxPackBytes)
+	paths, pathID, err := candidateAdmissionPaths(ctx, reader, s, tree, intent.slot, cut, b.Fixture)
 	if err != nil {
 		return nil, err
 	}
 	cut.Keys.Paths = pathID
-	control := make([][]byte, 0, len(tree.introduced)+len(roster.introduced)+len(seat.introduced)+2)
-	control = append(control, cardWire, paths)
+	control := make([][]byte, 0, len(tree.introduced)+len(roster.introduced)+len(seat.introduced)+len(paths)+1)
+	control = append(control, cardWire)
+	control = append(control, paths...)
 	control = append(control, tree.introduced...)
 	control = append(control, roster.introduced...)
 	control = append(control, seat.introduced...)
@@ -122,4 +117,22 @@ func candidateSealScaleAdmission(ctx context.Context, reader candidateObjectRead
 		return nil, err
 	}
 	return &candidateScaleAdmissionPlan{Cut: plan.Cut, Bundles: plan.Bundles, Participant: device, Approval: approval, Generation: cut.Keys.Generation, TreeReads: tree.reads, TreeIntroduced: len(tree.introduced), RosterChanged: roster.changedPages, SeatChanged: seat.changedPages}, nil
+}
+
+func candidateAdmissionPaths(ctx context.Context, reader candidateObjectReader, s *candidateAuthenticatedScope, tree *candidateTreePathPlan, slot uint64, cut *nextwire.Anchor, b CandidateFixtureBudget) ([][]byte, nextwire.ObjectID, error) {
+	if s.trust.pathMode == CandidateFixturePositionalIndexedPath {
+		return candidateAuthorPositionalAdmission(ctx, reader, s, tree, slot, b)
+	}
+	if s.trust.pathMode != CandidateFixtureDirectPath {
+		return nil, nextwire.ObjectID{}, ErrHandoverUnsupported
+	}
+	plain, err := artifact.EncodeBounded([]any{[]any{}, []any{}}, b.Payload.MaxBytes)
+	if err != nil {
+		return nil, nextwire.ObjectID{}, err
+	}
+	paths, id, err := nextwire.EncodePack(cut.Workspace, cut.Scope, nextwire.PathIndex, plain, b.MaxPackBytes)
+	if err != nil {
+		return nil, nextwire.ObjectID{}, err
+	}
+	return [][]byte{paths}, id, nil
 }
