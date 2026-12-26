@@ -25,6 +25,7 @@ import (
 type publicPositionalSeries struct {
 	x        *actualScaleOutboxFixture
 	store    *nextpinlocal.Store
+	dir      string
 	budget   *nextfixtureoci.LocalFixturePublicationBudget
 	bindings []nexttrust.CandidateOCIRootBinding
 	routes   []nexttrust.CandidateDeltaControlBinding
@@ -35,7 +36,8 @@ type publicPositionalSeries struct {
 func newPublicPositionalSeries(t *testing.T) *publicPositionalSeries {
 	t.Helper()
 	x := buildActualScaleOutboxMode(t, false, true)
-	store, err := nextpinlocal.Open(t.TempDir())
+	dir := t.TempDir()
+	store, err := nextpinlocal.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func newPublicPositionalSeries(t *testing.T) *publicPositionalSeries {
 		t.Fatal(err)
 	}
 	old := x.f.input.Initial.Anchor
-	s := &publicPositionalSeries{x: x, store: store, budget: publicationBudget(5+1+16*4+3, nextfixtureoci.ReuseUploadedBlobInOperation), bindings: x.bindings, routes: []nexttrust.CandidateDeltaControlBinding{{Full: old, Owned: old}}, owners: make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator), prior: x.authority}
+	s := &publicPositionalSeries{x: x, store: store, dir: dir, budget: publicationBudget(5+1+16*4+3, nextfixtureoci.ReuseUploadedBlobInOperation), bindings: x.bindings, routes: []nexttrust.CandidateDeltaControlBinding{{Full: old, Owned: old}}, owners: make(map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator), prior: x.authority}
 	for _, raw := range x.f.bundles[2].Objects {
 		s.owners[nextwire.ObjectID(sha256.Sum256(raw))] = old
 	}
@@ -55,12 +57,12 @@ func (s *publicPositionalSeries) newJoin(t *testing.T, slot uint64) *nexttrust.C
 	if slot == 1 {
 		return s.x.input
 	}
-	if slot > 16 || slot < 2 {
+	if slot > 60 || slot < 2 {
 		t.Fatal("test slot outside range", slot)
 	}
 	x := s.x
 	initial := &x.f.input.Initial
-	seed := byte(slot) + 201
+	seed := byte(slot) + 120
 	d, p := fixtureDeviceSeed(t, seed)
 	name := fmt.Sprintf("public positional person %d", slot)
 	j, err := nextrepo.PrepareCandidateJoinRequest(t.Context(), &nexttrust.CandidateJoinAuthority{Genesis: initial.Genesis, Grant: initial.Grant.Owner, RootWire: x.f.bundles[0].Objects[0], GrantWire: x.f.bundles[1].Objects[0], AuthorityCard: x.f.bundles[1].Objects[1]}, d.signer, p.PublicKey, name, x.f.budget.Fixture)
