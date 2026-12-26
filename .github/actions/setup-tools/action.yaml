@@ -34,7 +34,7 @@ runs:
       uses: aquaproj/aqua-installer@v4.2.1
       continue-on-error: true
       with:
-        aqua_version: v2.66.2
+        aqua_version: v2.66.7
         skip_install_aqua: "true"
     - name: Wait before retrying aqua
       if: steps.aqua.outcome == 'failure'
@@ -44,5 +44,5 @@ runs:
       if: steps.aqua.outcome == 'failure'
       uses: aquaproj/aqua-installer@v4.2.1
       with:
-        aqua_version: v2.66.2
+        aqua_version: v2.66.7
         skip_install_aqua: "true"
