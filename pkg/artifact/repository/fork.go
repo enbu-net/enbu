@@ -164,7 +164,18 @@ func (w *Workspace) vouchedPrune(ctx context.Context, selected *Workspace, missi
 		return artifact.ErrDependency
 	}
 	planned := map[artifact.Digest]bool{}
+	vouched := func() bool {
+		for id := range missing {
+			if !planned[id] {
+				return false
+			}
+		}
+		return true
+	}
 	for _, v := range w.controls.since(selected.controls.Head.id) {
+		if vouched() {
+			break
+		}
 		space := v.control.space(w.epoch.Scope)
 		if space == nil || space.Checkpoint == nil || !writer(v.control.Author) {
 			continue
@@ -173,11 +184,7 @@ func (w *Workspace) vouchedPrune(ctx context.Context, selected *Workspace, missi
 		if cut, err := w.controls.epochOrigin(w.epoch.Scope, space.Keys); err != nil || cut != v {
 			continue
 		}
-		epoch, err := w.historicalEpoch(ctx, device, space.Keys, identity)
-		if err != nil {
-			return err
-		}
-		plan, err := w.readRetirement(ctx, epoch, *space.Checkpoint)
+		plan, err := w.retiredBy(ctx, space, device, identity)
 		if err != nil {
 			return err
 		}
@@ -187,12 +194,29 @@ func (w *Workspace) vouchedPrune(ctx context.Context, selected *Workspace, missi
 			}
 		}
 	}
-	for id := range missing {
-		if !planned[id] {
-			return artifact.ErrDependency
-		}
+	if !vouched() {
+		return artifact.ErrDependency
 	}
 	return nil
+}
+
+// retiredBy reads the plan of an earlier cut. The cut says without its key
+// whether it has one, so a device needs no access to an epoch from before it
+// joined unless a plan was signed there. A plan it cannot open vouches for
+// nothing.
+func (w *Workspace) retiredBy(ctx context.Context, space *Space, device artifact.Digest, identity agefile.Identity) ([]RetiredObject, error) {
+	c, err := w.readCheckpoint(ctx, &Epoch{Scope: w.epoch.Scope, Keys: space.Keys}, *space.Checkpoint)
+	if err != nil || c.Retirement == nil {
+		return nil, err
+	}
+	epoch, err := w.historicalEpoch(ctx, device, space.Keys, identity)
+	if errors.Is(err, artifact.ErrAuthority) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return w.readRetirement(ctx, epoch, c)
 }
 
 type branchUnion struct {

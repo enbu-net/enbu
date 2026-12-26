@@ -187,7 +187,11 @@ func (w *Workspace) readCheckpoint(ctx context.Context, epoch *Epoch, ref artifa
 }
 
 func (w *Workspace) retirement(ctx context.Context, epoch *Epoch, ref artifact.Digest) ([]RetiredObject, error) {
-	out, err := w.readRetirement(ctx, epoch, ref)
+	c, err := w.readCheckpoint(ctx, epoch, ref)
+	if err != nil {
+		return nil, err
+	}
+	out, err := w.readRetirement(ctx, epoch, c)
 	if err != nil {
 		return nil, err
 	}
@@ -201,10 +205,9 @@ func (w *Workspace) retirement(ctx context.Context, epoch *Epoch, ref artifact.D
 
 // readRetirement returns the plan a cut signs, whose author was allowed to
 // retire objects. It does not check the plan against the current register.
-func (w *Workspace) readRetirement(ctx context.Context, epoch *Epoch, ref artifact.Digest) ([]RetiredObject, error) {
-	c, err := w.readCheckpoint(ctx, epoch, ref)
-	if err != nil || c.Retirement == nil {
-		return nil, err
+func (w *Workspace) readRetirement(ctx context.Context, epoch *Epoch, c *Checkpoint) ([]RetiredObject, error) {
+	if c.Retirement == nil {
+		return nil, nil
 	}
 	out, err := readPages[RetiredObject](ctx, epoch, w.repo.Store, storage.ArtifactRetirement, *c.Retirement)
 	if err != nil {

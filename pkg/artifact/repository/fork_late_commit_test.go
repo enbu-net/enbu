@@ -262,16 +262,65 @@ func TestForkResolutionRefusesWithheldAndStrandedCommits(t *testing.T) {
 	}
 }
 
+// An administrator who joined both branches late resolves the fork without the
+// keys of the cuts from before it joined, when none of them retired anything.
+func TestForkResolutionNeedsNoKeysFromBeforeJoining(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, owner := newTestRepo(t)
+	admin, joiner := newTestDevice(t, 1), newTestDevice(t, 2)
+	start := owner.open(t, repo)
+	// Each branch admits the administrator after the fork, one of them only
+	// after a cut the administrator holds no key for.
+	left, err := start.Admit(ctx, owner.signer, owner.key.Identity, &admin.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left = promoteAt(t, repo, owner, left, admin)
+	right, err := start.Admit(ctx, owner.signer, owner.key.Identity, &joiner.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if right, err = owner.branch(t, repo, right).Admit(ctx, owner.signer, owner.key.Identity, &admin.Principal); err != nil {
+		t.Fatal(err)
+	}
+	right = promoteAt(t, repo, owner, right, admin)
+	_, pruned := owner.push(t, owner.branch(t, repo, right), edit(1, inline([]byte("A=1\n"))))
+	plan, err := owner.branch(t, repo, right).PreparePrune(ctx, owner.signer, owner.key.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.branch(t, repo, plan).PruneAt(ctx, owner.signer.Public(), owner.key.Identity, plan); err != nil {
+		t.Fatal(err)
+	}
+	// A later cut without a plan sits between the head and the one that has it.
+	later := newTestDevice(t, 3)
+	if _, err := owner.branch(t, repo, plan).Admit(ctx, owner.signer, owner.key.Identity, &later.Principal); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.resolve(t, repo, left); err != nil {
+		t.Fatal(err)
+	}
+	if !admin.open(t, repo).AcceptedCommit(pruned) {
+		t.Error("lost a pruned Commit the other branch still vouches for")
+	}
+}
+
 // promote makes a member an administrator, which leaves the epoch unchanged.
 func promote(t *testing.T, repo *Repository, by, device *testDevice) {
 	t.Helper()
-	next, err := by.open(t, repo).nextControl()
+	promoteAt(t, repo, by, by.open(t, repo).ControlID(), device)
+}
+
+func promoteAt(t *testing.T, repo *Repository, by *testDevice, head artifact.Digest, device *testDevice) artifact.Digest {
+	t.Helper()
+	next, err := by.branch(t, repo, head).nextControl()
 	if err != nil {
 		t.Fatal(err)
 	}
 	next.Bindings = append(next.Bindings, Binding{Device: device.Device, Role: "admin"})
 	slices.SortFunc(next.Bindings, compareBinding)
-	persistControl(t, repo.Store, next, by.signer)
+	return persistControl(t, repo.Store, next, by.signer)
 }
 
 // A removal on a branch that the resolution did not select ends no grant.
