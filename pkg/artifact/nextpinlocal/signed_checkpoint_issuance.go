@@ -13,7 +13,11 @@ import (
 // must re-establish actual checked intent/publication readback; this
 // local store never contacts the provider or infers success.
 func (s *SignedCheckpointStore) ReadIssuance(ctx context.Context) (*nexttrust.CandidateIssuance, error) {
-	return s.store.ReadIssuance(ctx)
+	p, err := s.store.ReadIssuance(ctx)
+	if err == nil && p.IsScaleOrdinary() {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
+	return p, err
 }
 
 // StageIssuance stages the exact verified candidate intent before any
@@ -29,6 +33,9 @@ func (s *SignedCheckpointStore) stageIssuance(ctx context.Context, p *nexttrust.
 	pending, err := nexttrust.DecodeCandidateIssuance(raw, nexttrust.MaxCandidateIssuanceBytes)
 	if err != nil {
 		return nil, err
+	}
+	if pending.IsScaleOrdinary() {
+		return nil, nexttrust.ErrHandoverUnsupported
 	}
 	lock, err := s.store.lock(ctx)
 	if err != nil {
@@ -62,6 +69,9 @@ func (s *SignedCheckpointStore) CompleteIssuance(ctx context.Context, receipt *n
 	return s.completeIssuance(ctx, receipt, prepared, card, expected, nil)
 }
 func (s *SignedCheckpointStore) completeIssuance(ctx context.Context, receipt *nexttrust.CandidatePinReceipt, prepared *nexttrust.CandidateSignedLocalCheckpoint, card []byte, expected uint64, hooks *signedCheckpointHooks) (*nexttrust.CandidateSignedLocalCheckpoint, error) {
+	if receipt.IsScaleOrdinary() {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	lock, err := s.store.lock(ctx)
 	if err != nil {
 		return nil, err
@@ -73,6 +83,9 @@ func (s *SignedCheckpointStore) completeIssuance(ctx context.Context, receipt *n
 	}
 	if err != nil {
 		return nil, err
+	}
+	if pending.IsScaleOrdinary() {
+		return nil, nexttrust.ErrHandoverUnsupported
 	}
 	if !nexttrust.MatchesCandidateIssuance(pending, receipt) {
 		return nil, nexttrust.ErrCandidateIssuanceConflict

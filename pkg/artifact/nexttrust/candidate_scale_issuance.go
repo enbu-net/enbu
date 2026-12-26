@@ -47,6 +47,14 @@ func verifyRecoveredCandidateScaleIssuance(ctx context.Context, base *CandidateD
 	if err := candidateCheckPendingSelection(input, &prior.proof.value, pending); err != nil {
 		return nil, err
 	}
+	return candidateVerifyPendingScale(ctx, base, initial, prior, pending, retained, b, func(reader candidateObjectReader, old *candidateMembershipContext) (*candidateMembershipContext, error) {
+		return candidateCheckScaleAdmission(ctx, reader, old, initial, input, &pending.cut, b)
+	})
+}
+func candidateVerifyPendingScale(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, pending *CandidateIssuance, retained map[nextwire.ObjectID]CandidateFixtureLocator, b CandidateFixtureBudget, check func(candidateObjectReader, *candidateMembershipContext) (*candidateMembershipContext, error)) (*VerifiedCandidateIssuance, error) {
+	if base == nil || initial == nil || !prior.valid() || pending == nil || pending.reader == nil || pending.body.Prior != prior.proof.value || check == nil {
+		return nil, artifact.ErrInvalid
+	}
 	if len(retained) > 8192 {
 		return nil, nextwire.ErrPayloadBudget
 	}
@@ -77,7 +85,7 @@ func verifyRecoveredCandidateScaleIssuance(ctx context.Context, base *CandidateD
 			return nil, artifact.ErrInvalid
 		}
 		audit := &candidateScalePendingAuditReader{base: delta, pending: pending.reader, anchor: pending.cut.Anchor, retained: retained, prior: old.scope.trust.anchor, priorOwners: owners, seen: make(map[CandidateFixtureLocator]map[nextwire.ObjectID]bool)}
-		next, err := candidateCheckScaleAdmission(ctx, audit, old, initial, input, &pending.cut, b)
+		next, err := check(audit, old)
 		if err != nil {
 			return nil, err
 		}

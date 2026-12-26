@@ -53,6 +53,9 @@ func candidateDeviceSelectionDigest(in *candidateScaleAdmissionIntent, prior *Ca
 	return sha512.Sum384(raw), nil
 }
 func candidateCheckPendingSelection(in *candidateScaleAdmissionIntent, prior *CandidatePinValue, pending *CandidateIssuance) error {
+	if pending == nil || pending.ordinarySelection != (candidateOrdinarySelection{}) {
+		return ErrCandidateIssuanceConflict
+	}
 	sel, err := candidateDeviceSelectionDigest(in, prior)
 	if err != nil {
 		return err

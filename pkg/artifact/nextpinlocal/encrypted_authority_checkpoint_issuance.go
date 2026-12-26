@@ -67,6 +67,9 @@ func (s *EncryptedAuthorityCheckpointStore) CompleteIssuance(ctx context.Context
 	return s.completeIssuance(ctx, receipt, prepared, card, expected, nil)
 }
 func (s *EncryptedAuthorityCheckpointStore) completeIssuance(ctx context.Context, receipt *nexttrust.CandidatePinReceipt, prepared *nexttrust.CandidateRoutedAuthorityCheckpoint, card []byte, expected uint64, hooks *signedCheckpointHooks) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {
+	if receipt.IsScaleOrdinary() {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	lock, err := s.store.lock(ctx)
 	if err != nil {
 		return nil, err

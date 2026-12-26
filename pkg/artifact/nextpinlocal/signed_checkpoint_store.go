@@ -55,6 +55,9 @@ func (s *SignedCheckpointStore) Commit(ctx context.Context, receipt *nexttrust.C
 	return s.commit(ctx, receipt, prepared, card, expected, nil)
 }
 func (s *SignedCheckpointStore) commit(ctx context.Context, receipt *nexttrust.CandidatePinReceipt, prepared *nexttrust.CandidateSignedLocalCheckpoint, card []byte, expected uint64, hooks *signedCheckpointHooks) (*nexttrust.CandidateSignedLocalCheckpoint, error) {
+	if receipt.IsScaleOrdinary() {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	lock, err := s.store.lock(ctx)
 	if err != nil {
 		return nil, err

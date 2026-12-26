@@ -54,6 +54,9 @@ func (s *EncryptedAuthorityCheckpointStore) Commit(ctx context.Context, receipt 
 	return s.commit(ctx, receipt, prepared, card, expected, nil)
 }
 func (s *EncryptedAuthorityCheckpointStore) commit(ctx context.Context, receipt *nexttrust.CandidatePinReceipt, prepared *nexttrust.CandidateRoutedAuthorityCheckpoint, card []byte, expected uint64, hooks *signedCheckpointHooks) (*nexttrust.CandidateRoutedAuthorityCheckpoint, error) {
+	if receipt.IsScaleOrdinary() {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	if _, bound := prepared.OutboxDigest(); bound {
 		return nil, artifact.ErrInvalid
 	}

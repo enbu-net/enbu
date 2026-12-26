@@ -42,14 +42,15 @@ const (
 // attestation of provider crash durability. A loaded local state or
 // zero-value receipt cannot manufacture verification.
 type CandidatePinReceipt struct {
-	proof      candidatePinProof
-	value      CandidatePinValue
-	prior      CandidatePinValue
-	cut        CandidateFixtureCut
-	bounded    *candidateBoundedPin
-	membership *candidateMembershipPin
-	scale      *candidateScaleAuthorityReceipt
-	selection  candidateDeviceSelection
+	proof             candidatePinProof
+	value             CandidatePinValue
+	prior             CandidatePinValue
+	cut               CandidateFixtureCut
+	bounded           *candidateBoundedPin
+	membership        *candidateMembershipPin
+	scale             *candidateScaleAuthorityReceipt
+	selection         candidateDeviceSelection
+	ordinarySelection candidateOrdinarySelection
 }
 
 var (
@@ -68,6 +69,9 @@ func (s *CandidatePinState) valid() bool {
 }
 func (r *CandidatePinReceipt) valid() bool {
 	if r == nil || !r.value.valid() {
+		return false
+	}
+	if r.ordinarySelection != (candidateOrdinarySelection{}) && (r.proof != candidatePinSuccessor || r.scale == nil || r.selection != (candidateDeviceSelection{})) {
 		return false
 	}
 	switch r.proof {

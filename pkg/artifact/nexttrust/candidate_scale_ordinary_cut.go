@@ -155,6 +155,10 @@ func VerifyCandidatePublishedScaleOrdinaryCut(ctx context.Context, source *Candi
 	if err := candidateScaleOrdinaryCommitBudget(commits, b.Replay); err != nil {
 		return nil, nil, err
 	}
+	selection, err := candidateOrdinarySelectionDigest(commits, &prior.proof.value, b.Replay)
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := candidateValidateScaleRoutes(source, prior.proof, &cut.Anchor); err != nil {
 		return nil, nil, err
 	}
@@ -192,7 +196,7 @@ func VerifyCandidatePublishedScaleOrdinaryCut(ctx context.Context, source *Candi
 		if err != nil {
 			return nil, err
 		}
-		pin := &CandidatePinReceipt{proof: candidatePinSuccessor, value: proof.value, prior: p.value, cut: *cut, scale: proof}
+		pin := &CandidatePinReceipt{proof: candidatePinSuccessor, value: proof.value, prior: p.value, cut: *cut, scale: proof, ordinarySelection: selection}
 		if !pin.valid() {
 			return nil, artifact.ErrInvalid
 		}

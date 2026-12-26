@@ -13,6 +13,7 @@ import (
 const candidateIssuanceKind = "enbu.next.issuance.candidate"
 const candidateMembershipIssuanceKind = "enbu.next.membership-issuance.candidate"
 const candidateScaleDeviceIssuanceKind = "enbu.next.scale-device-issuance.candidate"
+const candidateScaleOrdinaryIssuanceKind = "enbu.next.scale-ordinary-issuance.candidate"
 const candidateScaleIssuanceKind = "enbu.next.scale-issuance.candidate"
 const MaxCandidateIssuanceBytes = 64 << 20
 
@@ -37,11 +38,12 @@ type candidateIssuanceBody struct {
 // Decode cannot authorize publication. Recovery must independently verify
 // signatures, ciphertexts, complete exact inventory and the prior receipt.
 type CandidateIssuance struct {
-	body      candidateIssuanceBody
-	wire      []byte
-	selection candidateDeviceSelection
-	cut       CandidateFixtureCut
-	reader    *CandidateFixtureReader
+	body              candidateIssuanceBody
+	wire              []byte
+	selection         candidateDeviceSelection
+	ordinarySelection candidateOrdinarySelection
+	cut               CandidateFixtureCut
+	reader            *CandidateFixtureReader
 }
 
 // VerifiedCandidateIssuance is usable only after complete readback against
@@ -141,6 +143,13 @@ func encodeCandidateIssuanceValue(plan *CandidateCutPlan, prior *CandidatePinVal
 	return encodeCandidateIssuanceWithSelection(plan, prior, limit, kind, version, candidateDeviceSelection{})
 }
 func encodeCandidateIssuanceWithSelection(plan *CandidateCutPlan, prior *CandidatePinValue, limit int, kind string, version uint64, selection candidateDeviceSelection) (*CandidateIssuance, error) {
+	return encodeCandidateIssuanceWithSelections(plan, prior, limit, kind, version, selection, candidateOrdinarySelection{})
+}
+func encodeCandidateIssuanceWithSelections(plan *CandidateCutPlan, prior *CandidatePinValue, limit int, kind string, version uint64, selection candidateDeviceSelection, ordinarySelection candidateOrdinarySelection) (*CandidateIssuance, error) {
+	if selection != (candidateDeviceSelection{}) && (kind != candidateScaleDeviceIssuanceKind || version != 4) || ordinarySelection != (candidateOrdinarySelection{}) && (kind != candidateScaleOrdinaryIssuanceKind || version != 5) {
+		return nil, ErrCandidateIssuanceConflict
+	}
+
 	if err := checkIssuanceLimit(limit); err != nil {
 		return nil, err
 	}
@@ -173,6 +182,8 @@ func encodeCandidateIssuanceWithSelection(plan *CandidateCutPlan, prior *Candida
 	var err error
 	if kind == candidateScaleDeviceIssuanceKind && version == 4 {
 		raw, err = artifact.EncodeBounded(&candidateDeviceIssuanceBody{Body: body, Selection: selection}, limit-sha512.Size384)
+	} else if kind == candidateScaleOrdinaryIssuanceKind && version == 5 {
+		raw, err = artifact.EncodeBounded(&candidateOrdinaryIssuanceBody{Body: body, Selection: ordinarySelection}, limit-sha512.Size384)
 	} else {
 		raw, err = artifact.EncodeBounded(&body, limit-sha512.Size384)
 	}
@@ -205,23 +216,18 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 	if !bytes.Equal(h[:], wire[:sha512.Size384]) {
 		return nil, artifact.ErrInvalid
 	}
-	var body candidateIssuanceBody
-	var selection candidateDeviceSelection
-	if err := artifact.DecodeBounded(raw, &body, limit-sha512.Size384); err != nil {
-		var device candidateDeviceIssuanceBody
-		if err := artifact.DecodeBounded(raw, &device, limit-sha512.Size384); err != nil {
-			return nil, err
-		}
-		body, selection = device.Body, device.Selection
-		if body.Kind != candidateScaleDeviceIssuanceKind || body.Version != 4 || selection == (candidateDeviceSelection{}) {
-			return nil, artifact.ErrInvalid
-		}
+	decoded, err := decodeCandidateIssuanceEnvelope(raw, limit-sha512.Size384)
+	if err != nil {
+		return nil, err
 	}
+	body := &decoded.body
+	selection, ordinarySelection := decoded.selection, decoded.ordinarySelection
 	ordinary := body.Kind == candidateIssuanceKind && body.Version == 1
 	membership := body.Kind == candidateMembershipIssuanceKind && body.Version == 2
 	scale := body.Kind == candidateScaleIssuanceKind && body.Version == 3
 	device := body.Kind == candidateScaleDeviceIssuanceKind && body.Version == 4 && selection != (candidateDeviceSelection{})
-	if !ordinary && !membership && !scale && !device || !body.Prior.valid() || !body.Next.valid() ||
+	scaleOrdinary := body.Kind == candidateScaleOrdinaryIssuanceKind && body.Version == 5 && ordinarySelection != (candidateOrdinarySelection{})
+	if !ordinary && !membership && !scale && !device && !scaleOrdinary || !body.Prior.valid() || !body.Next.valid() ||
 		body.Prior.Sequence+1 != body.Next.Sequence || !sameCandidatePinIdentity(&body.Prior, &body.Next) ||
 		body.Prior.Anchor == body.Next.Anchor || len(body.Roots) != 3 {
 		return nil, artifact.ErrInvalid
@@ -231,7 +237,7 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 	for i := range body.Roots {
 		r := &body.Roots[i]
 		if r.Role != roles[i] || r.Owner != body.Next.Anchor || len(r.Objects) == 0 ||
-			(i == 2 && len(r.Objects) != 1) || (ordinary && i == 0 && len(r.Objects) != 1) {
+			(i == 2 && len(r.Objects) != 1) || ((ordinary || scaleOrdinary) && i == 0 && len(r.Objects) != 1) {
 			return nil, ErrCandidateIssuanceInventory
 		}
 		bundles[i] = CandidateFixtureBundle{Role: r.Role, Owner: r.Owner, Objects: r.Objects}
@@ -240,5 +246,38 @@ func DecodeCandidateIssuance(wire []byte, limit int) (*CandidateIssuance, error)
 	if err != nil {
 		return nil, err
 	}
-	return &CandidateIssuance{body: body, selection: selection, wire: bytes.Clone(wire), cut: CandidateFixtureCut{Anchor: locs[0], Snapshot: locs[1], Coverage: locs[2]}, reader: reader}, nil
+	return &CandidateIssuance{body: *body, selection: selection, ordinarySelection: ordinarySelection, wire: bytes.Clone(wire), cut: CandidateFixtureCut{Anchor: locs[0], Snapshot: locs[1], Coverage: locs[2]}, reader: reader}, nil
+}
+
+type candidateDecodedIssuance struct {
+	body              candidateIssuanceBody
+	selection         candidateDeviceSelection
+	ordinarySelection candidateOrdinarySelection
+}
+
+func decodeCandidateIssuanceEnvelope(raw []byte, limit int) (*candidateDecodedIssuance, error) {
+	out := new(candidateDecodedIssuance)
+	if err := artifact.DecodeBounded(raw, &out.body, limit); err == nil {
+		return out, nil
+	}
+	// Existing v4 and distinct local v5 have the same two-field envelope
+	// shape and checksum size. Their admissible kinds and digest types
+	// remain strictly disjoint; legacy unwrapped v1-3 is unchanged.
+	var wrapped candidateDeviceIssuanceBody
+	if err := artifact.DecodeBounded(raw, &wrapped, limit); err != nil {
+		return nil, err
+	}
+	if wrapped.Selection == (candidateDeviceSelection{}) {
+		return nil, artifact.ErrInvalid
+	}
+	out.body = wrapped.Body
+	switch {
+	case out.body.Kind == candidateScaleDeviceIssuanceKind && out.body.Version == 4:
+		out.selection = wrapped.Selection
+	case out.body.Kind == candidateScaleOrdinaryIssuanceKind && out.body.Version == 5:
+		out.ordinarySelection = candidateOrdinarySelection(wrapped.Selection)
+	default:
+		return nil, artifact.ErrInvalid
+	}
+	return out, nil
 }
