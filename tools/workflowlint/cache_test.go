@@ -59,6 +59,27 @@ func TestGoCacheSeparatesWorkloadsAndIncludesNestedModules(t *testing.T) {
 	}
 }
 
+// The ImDisk installer hangs on Windows ARM64, where a job that starts it runs
+// until its timeout instead of falling back to the D drive.
+func TestImDiskIsNotInstalledOnARM64(t *testing.T) {
+	t.Parallel()
+	steps := field(field(readYAML(t, "../../.github/actions/setup-go/action.yaml"), "runs"), "steps")
+	found := false
+	for _, step := range steps.Content {
+		run := field(step, "run")
+		if run == nil || !strings.Contains(run.Value, "imdiskinst.exe") {
+			continue
+		}
+		found = true
+		if condition := field(step, "if"); condition == nil || condition.Value != "runner.os == 'Windows' && runner.arch != 'ARM64'" {
+			t.Fatal("the ImDisk installer would run on ARM64")
+		}
+	}
+	if !found {
+		t.Fatal("no step installs ImDisk")
+	}
+}
+
 // A cache key fixed by go.sum is saved once and restored unchanged forever.
 // main saves a new entry on every run; every other run only restores.
 func TestOnlyMainSavesTheGoCaches(t *testing.T) {
