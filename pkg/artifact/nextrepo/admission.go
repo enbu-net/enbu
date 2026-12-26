@@ -49,3 +49,9 @@ func PrepareCandidateScaleAdmission(ctx context.Context, source *nexttrust.Candi
 func PrepareCandidateScaleDeviceAdmission(ctx context.Context, source *nexttrust.CandidateDeltaFixtureReader, initial *nexttrust.CandidateFixtureInput, prior *nexttrust.CandidateScaleAuthorityReceipt, input *nexttrust.CandidateScaleDeviceAdmissionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateCutPlan, error) {
 	return nexttrust.PrepareCandidateScaleDeviceAdmission(ctx, source, initial, prior, input, signer, b)
 }
+
+// PrepareCandidateScaleWriterPromotion is a proof-only single-device
+// promotion candidate. It does not publish or create a durable receipt.
+func PrepareCandidateScaleWriterPromotion(ctx context.Context, source *nexttrust.CandidateDeltaFixtureReader, initial *nexttrust.CandidateFixtureInput, prior *nexttrust.CandidateScaleAuthorityReceipt, input *nexttrust.CandidateScaleWriterPromotionInput, signer signing.Signer, b nexttrust.CandidateFirstCutBudget) (*nexttrust.CandidateCutPlan, error) {
+	return nexttrust.PrepareCandidateScaleWriterPromotion(ctx, source, initial, prior, input, signer, b)
+}

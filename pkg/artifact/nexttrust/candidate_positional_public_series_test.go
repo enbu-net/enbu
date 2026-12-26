@@ -35,7 +35,11 @@ type publicPositionalSeries struct {
 
 func newPublicPositionalSeries(t *testing.T) *publicPositionalSeries {
 	t.Helper()
-	x := buildActualScaleOutboxMode(t, false, true)
+	return newPublicPositionalSeriesMode(t, false)
+}
+func newPublicPositionalSeriesMode(t *testing.T, blob bool) *publicPositionalSeries {
+	t.Helper()
+	x := buildActualScaleOutboxMode(t, blob, true)
 	dir := t.TempDir()
 	store, err := nextpinlocal.Open(dir)
 	if err != nil {
