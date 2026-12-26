@@ -66,23 +66,27 @@ func PrepareCandidateMemberCommit(ctx context.Context, source *CandidateFixtureO
 			return nil, err
 		}
 		defer scope.close()
-		role := scope.roles[in.Device]
-		if role == nil || !slices.Contains(role.person.Rights, nextwire.WriteRight) || !signer.Public().Equal(role.card.Key) {
-			return nil, artifact.ErrAuthority
-		}
-		current, err := candidateOpenMemberWriterReplay(ctx, reader, scope, in, b.Fixture)
-		if err != nil {
-			return nil, err
-		}
-		defer current.close()
-		if err = candidateMemberWriterReplayAllowance(current.core, in.Edits); err != nil {
-			return nil, err
-		}
-		if err = candidateCheckMemberWriterBases(ctx, reader, scope, current, in.Edits, b.Fixture.Material); err != nil {
-			return nil, err
-		}
-		return candidateAuthorMemberEdits(ctx, scope, role.card, current.core, in.Edits, signer, b)
+		return candidateAuthorMemberCurrent(ctx, reader, scope, &in.Receipt.cut.Snapshot, in.Selected, in.Edits, signer, b)
 	})
+}
+
+func candidateAuthorMemberCurrent(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, snapshot *CandidateFixtureLocator, selected []CandidateFixtureLocator, edits []CandidateMemberEdit, signer signing.Signer, b CandidateCreationBudget) (*CandidateMemberCommitPlan, error) {
+	role := scope.roles[scope.trust.device]
+	if role == nil || !slices.Contains(role.person.Rights, nextwire.WriteRight) || !signer.Public().Equal(role.card.Key) {
+		return nil, artifact.ErrAuthority
+	}
+	current, err := candidateOpenMemberWriterReplay(ctx, reader, scope, snapshot, selected, b.Fixture)
+	if err != nil {
+		return nil, err
+	}
+	defer current.close()
+	if err = candidateMemberWriterReplayAllowance(current.core, edits); err != nil {
+		return nil, err
+	}
+	if err = candidateCheckMemberWriterBases(ctx, reader, scope, current, edits, b.Fixture.Material); err != nil {
+		return nil, err
+	}
+	return candidateAuthorMemberEdits(ctx, scope, role.card, current.core, edits, signer, b)
 }
 
 func candidateMemberWriterInput(in *CandidateMemberWriterInput, b CandidateCreationBudget) error {
@@ -95,21 +99,24 @@ func candidateMemberWriterInput(in *CandidateMemberWriterInput, b CandidateCreat
 	if in.Receipt.membership.rekey.pending() {
 		return ErrHandoverUnsupported
 	}
-	if len(in.Selected) >= b.Fixture.Replay.MaxCommits || len(in.Selected) > 4096 || len(in.Edits) > b.Fixture.Replay.MaxVersions || len(in.Edits) > b.Fixture.Payload.MaxItems || len(in.Edits) > 4096 || b.MaxMaterialBytes < 0 || b.MaxChunks < 0 || b.MaxChunks > 4096 || b.MaxPlanBytes <= 0 {
+	return candidateMemberPlanInput(in.Selected, in.Edits, b)
+}
+func candidateMemberPlanInput(selected []CandidateFixtureLocator, edits []CandidateMemberEdit, b CandidateCreationBudget) error {
+	if len(selected) >= b.Fixture.Replay.MaxCommits || len(selected) > 4096 || len(edits) > b.Fixture.Replay.MaxVersions || len(edits) > b.Fixture.Payload.MaxItems || len(edits) > 4096 || b.MaxMaterialBytes < 0 || b.MaxChunks < 0 || b.MaxChunks > 4096 || b.MaxPlanBytes <= 0 {
 		return nextwire.ErrPayloadBudget
 	}
-	if len(in.Edits) == 0 {
+	if len(edits) == 0 {
 		return artifact.ErrInvalid
 	}
-	seen := make(map[nextwire.StatementID]bool, len(in.Selected))
-	for i := range in.Selected {
-		loc := &in.Selected[i]
+	seen := make(map[nextwire.StatementID]bool, len(selected))
+	for i := range selected {
+		loc := &selected[i]
 		if loc.Owner.Statement == (nextwire.StatementID{}) || loc.Owner.Object == (nextwire.ObjectID{}) || !candidateScaleReceiptLocator(loc, loc.Owner, CandidateFixtureCommitRoot) || seen[loc.Owner.Statement] {
 			return ErrReference
 		}
 		seen[loc.Owner.Statement] = true
 	}
-	return candidateMemberEditInput(in.Edits, b)
+	return candidateMemberEditInput(edits, b)
 }
 func candidateMemberEditInput(edits []CandidateMemberEdit, b CandidateCreationBudget) error {
 	seen := make(map[nextwire.ArtifactID]bool, len(edits))

@@ -45,7 +45,7 @@ func InspectMemberDirectReplayForTest(ctx context.Context, source *CandidateFixt
 			return nil, err
 		}
 		defer scope.close()
-		w, err := candidateOpenMemberWriterReplay(ctx, reader, scope, in, b)
+		w, err := candidateOpenMemberWriterReplay(ctx, reader, scope, &in.Receipt.cut.Snapshot, in.Selected, b)
 		if err != nil {
 			return nil, err
 		}

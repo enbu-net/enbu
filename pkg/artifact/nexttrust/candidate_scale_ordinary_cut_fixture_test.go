@@ -67,6 +67,7 @@ type OrdinaryScalePageForTest struct {
 	Live, Tombstones []nextwire.VersionID
 	Groups           int
 	GroupEdits       map[nextwire.StatementID]uint64
+	GroupDetails     map[nextwire.StatementID]MultiScaleHistoryGroupForTest
 	Material         []CandidateFixtureMaterialObservation
 }
 
@@ -171,11 +172,17 @@ func inspectOrdinaryScalePage(ctx context.Context, a *historicalLateAuditForTest
 	out.PreviousAudience = page.Previous
 	out.Groups = len(page.Groups)
 	out.GroupEdits = make(map[nextwire.StatementID]uint64, len(page.Groups))
+	out.GroupDetails = make(map[nextwire.StatementID]MultiScaleHistoryGroupForTest, len(page.Groups))
 	for _, g := range page.Groups {
 		if _, dup := out.GroupEdits[g.Commit]; dup || uint64(len(g.Edits)) != g.EditCount {
 			return ErrCandidateHistoryMismatch
 		}
 		out.GroupEdits[g.Commit] = g.EditCount
+		detail := MultiScaleHistoryGroupForTest{Commit: g.Commit, Author: g.Author, EditCount: g.EditCount}
+		for _, e := range g.Edits {
+			detail.Edits = append(detail.Edits, MultiScaleHistoryEditForTest{Artifact: e.Artifact, Operation: e.Operation})
+		}
+		out.GroupDetails[g.Commit] = detail
 	}
 	return nil
 }

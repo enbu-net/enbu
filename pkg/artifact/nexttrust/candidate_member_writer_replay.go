@@ -44,8 +44,8 @@ func candidateClearMemberEdits(edits []nextwire.Edit) {
 		candidateClearMemberValue(edits[i].Value)
 	}
 }
-func candidateOpenMemberWriterReplay(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, in *CandidateMemberWriterInput, b CandidateFixtureBudget) (*candidateMemberWriterReplay, error) {
-	w := &candidateMemberWriterReplay{snapshotRoot: in.Receipt.cut.Snapshot}
+func candidateOpenMemberWriterReplay(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, snapshotRoot *CandidateFixtureLocator, selected []CandidateFixtureLocator, b CandidateFixtureBudget) (*candidateMemberWriterReplay, error) {
+	w := &candidateMemberWriterReplay{snapshotRoot: *snapshotRoot}
 	keep := false
 	defer func() {
 		if !keep {
@@ -63,7 +63,7 @@ func candidateOpenMemberWriterReplay(ctx context.Context, reader candidateObject
 			return nil, ErrHandoverUnsupported
 		}
 	}
-	w.records, err = candidateCommitRecords(ctx, reader, scope, in.Selected, b)
+	w.records, err = candidateCommitRecords(ctx, reader, scope, selected, b)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func candidateOpenMemberWriterReplay(ctx context.Context, reader candidateObject
 	if len(w.core.applied) != len(w.records) {
 		return nil, ErrCandidateCoverageMismatch
 	}
-	w.roots, err = candidateMembershipCommitRoots(w.records, in.Selected)
+	w.roots, err = candidateMembershipCommitRoots(w.records, selected)
 	if err != nil {
 		return nil, err
 	}

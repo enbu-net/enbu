@@ -24,7 +24,12 @@ func candidateValidateScaleRoutes(base *CandidateDeltaFixtureReader, r *candidat
 	if base == nil || !r.valid() {
 		return artifact.ErrInvalid
 	}
-	owners := candidateScaleOwnerMap(r)
+	return candidateValidatePublicOwnerRoutes(base, candidateScaleOwnerMap(r), r.verified, next)
+}
+
+// Reused for a distinct verified public writer witness; callers must
+// first independently establish the immutable chain and owner context.
+func candidateValidatePublicOwnerRoutes(base *CandidateDeltaFixtureReader, owners map[nextwire.RecordRef]CandidateFixtureLocator, verified map[nextwire.RecordRef]*AnchorProof, next *CandidateFixtureLocator) error {
 	want := len(owners)
 	if next != nil {
 		want++
@@ -37,7 +42,7 @@ func candidateValidateScaleRoutes(base *CandidateDeltaFixtureReader, r *candidat
 		if binding.Full != loc || binding.Owned != loc {
 			return ErrReference
 		}
-		proof := r.verified[loc.Owner]
+		proof := verified[loc.Owner]
 		if next == nil || loc != *next {
 			if owners[loc.Owner] != loc || !proof.valid() {
 				return ErrReference
@@ -45,7 +50,7 @@ func candidateValidateScaleRoutes(base *CandidateDeltaFixtureReader, r *candidat
 		}
 		for id := range binding.Retained {
 			owner := binding.Retained[id]
-			prior := r.verified[owner.Owner]
+			prior := verified[owner.Owner]
 			if owners[owner.Owner] != owner || !prior.valid() || proof != nil && prior.body.Seq >= proof.body.Seq {
 				return ErrReference
 			}
