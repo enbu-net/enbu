@@ -55,7 +55,7 @@ func (w *replayWork) apply(i int) error {
 }
 
 func (w *replayWork) result() *replayCoreResult {
-	r := &replayCoreResult{anchor: w.anchor, live: make([]nextwire.SnapshotCandidate, 0, len(w.live)), applied: []nextwire.StatementID{}, observations: make([]ReplayCommitObservation, 0, len(w.nodes)), transitionEvidenceNeeded: w.transitionEvidenceNeeded}
+	r := &replayCoreResult{anchor: w.anchor, live: make([]nextwire.SnapshotCandidate, 0, len(w.live)), applied: []nextwire.StatementID{}, observations: make([]ReplayCommitObservation, 0, len(w.nodes)), transitionEvidenceNeeded: w.transitionEvidenceNeeded, remainingVersions: w.remainingVersions, remainingDeps: w.remainingDeps}
 	for _, v := range w.live {
 		r.live = append(r.live, *v)
 	}

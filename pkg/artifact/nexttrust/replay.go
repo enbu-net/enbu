@@ -101,11 +101,14 @@ type replayRecord struct {
 func (c *replayRecord) valid() bool { return c != nil && c.anchor.valid() && c.changes != nil }
 
 type replayCoreResult struct {
-	anchor                   *AnchorProof
-	live                     []nextwire.SnapshotCandidate
-	applied                  []nextwire.StatementID
-	observations             []ReplayCommitObservation
-	transitionEvidenceNeeded bool
+	// Remaining local replay resource allowance after registering the
+	// entire supplied set. Internal observation only, not authorization.
+	remainingVersions, remainingDeps int
+	anchor                           *AnchorProof
+	live                             []nextwire.SnapshotCandidate
+	applied                          []nextwire.StatementID
+	observations                     []ReplayCommitObservation
+	transitionEvidenceNeeded         bool
 }
 
 type replayNode struct {

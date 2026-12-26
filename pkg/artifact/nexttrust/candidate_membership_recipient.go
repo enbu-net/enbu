@@ -47,7 +47,7 @@ func CheckCandidateMembershipRecipient(ctx context.Context, source *CandidateFix
 		return candidateReadMembershipRecipient(ctx, reader, t, in, b)
 	})
 }
-func candidateReadMembershipRecipient(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, in *CandidateMembershipRecipientInput, b CandidateFixtureBudget) (*CandidateMembershipRecipientObservation, error) {
+func candidateOpenVerifiedMembershipRecipientScope(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, in *CandidateMembershipRecipientInput, b CandidateFixtureBudget) (*candidateAuthenticatedScope, error) {
 	r := in.Receipt
 	p := r.membership
 	genesis := t.anchor
@@ -75,11 +75,23 @@ func candidateReadMembershipRecipient(ctx context.Context, reader candidateObjec
 	if err != nil {
 		return nil, err
 	}
-	defer scope.close()
-	role := scope.roles[in.Device]
-	if role == nil {
+	if scope.roles[in.Device] == nil {
+		scope.close()
 		return nil, artifact.ErrAuthority
 	}
+	return scope, nil
+}
+
+func candidateReadMembershipRecipient(ctx context.Context, reader candidateObjectReader, t *candidateInitialTrust, in *CandidateMembershipRecipientInput, b CandidateFixtureBudget) (*CandidateMembershipRecipientObservation, error) {
+	scope, err := candidateOpenVerifiedMembershipRecipientScope(ctx, reader, t, in, b)
+	if err != nil {
+		return nil, err
+	}
+	defer scope.close()
+	r := in.Receipt
+	p := r.membership
+	a := scope.trust.anchor
+	role := scope.roles[in.Device]
 	out := &CandidateMembershipRecipientObservation{Device: in.Device, Generation: p.generation, CanWrite: slices.Contains(role.person.Rights, nextwire.WriteRight)}
 	if in.Version == (nextwire.VersionID{}) {
 		return out, nil
