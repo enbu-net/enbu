@@ -47,6 +47,8 @@ var definitions = map[Code]definition{
 	CodeAuthExtraScopes:          {message: "GitHub granted enbu more permissions than it asked for, usually left over from an earlier approval. In GitHub, open Settings, Applications, Authorized OAuth Apps, revoke enbu, then sign in again.", params: []string{}},
 	CodeKeyringLocked:            {message: "The OS keyring is locked. Unlock it (for example by logging in to the desktop) and try again.", params: []string{}},
 	CodeUpdateUnverified:         {message: "The downloaded update failed signature verification and was not installed.", params: []string{}},
+	CodeInstallFolderDenied:      {message: "enbu cannot write to {path}. Choose another folder, such as one inside your user folder, and install again.", params: []string{paramPath}},
+	CodeInstallBusy:              {message: "Another enbu is installing, updating or running from this folder. Close every enbu window, start enbu once more if it has just updated, then install again.", params: []string{}},
 	CodeFilePathInvalid:          {message: "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.", params: []string{paramPath}},
 	CodeDotenvUnreadable:         {message: "enbu could not read the working file. Check that it exists and can be read, then try again.", params: []string{}},
 	CodeDotenvInvalid:            {message: "Check the dotenv file, variable names, and duplicate keys.", params: []string{}},
