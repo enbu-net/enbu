@@ -193,7 +193,7 @@ func TestCandidateStreamedOwnMemberCreateActualPrepare(t *testing.T) {
 	t.Logf("actual member streamed prepared two edits, local spool PUT%d read%d, prior verified GET%d/%d, one own signature, zero publication writes", spool.puts, spool.reads, m1-getM, b1-getB)
 }
 
-func assertStreamedPreparedLegacy(t *testing.T, out *nexttrust.CandidatePreparedStreamedCreates, spool *streamedCreateSpool, b nexttrust.CandidateCreationBudget, oci nexttrust.CandidateOCIBudget) {
+func assertStreamedPreparedLegacy(t *testing.T, out *nexttrust.CandidatePreparedStreamedEdits, spool *streamedCreateSpool, b nexttrust.CandidateCreationBudget, oci nexttrust.CandidateOCIBudget) {
 	t.Helper()
 	record, changes, err := out.Records()
 	if err != nil {

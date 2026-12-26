@@ -16,7 +16,7 @@ import (
 // prefix. It never substitutes staging for any existing trusted root.
 type candidateStreamedCreatePrefixReader struct {
 	base candidateObjectReader
-	p    *CandidatePreparedStreamedCreates
+	p    *CandidatePreparedStreamedEdits
 }
 
 func (r *candidateStreamedCreatePrefixReader) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, maxBytes int) ([]byte, error) {
@@ -44,7 +44,7 @@ func (r *candidateStreamedCreatePrefixReader) Get(ctx context.Context, loc *Cand
 	}
 	return nil, ErrFixtureObjectMissing
 }
-func candidateCheckPreparedStreamedCreates(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, current *candidateMemberWriterReplay, stage *candidateStreamedCreateStage, p *CandidatePreparedStreamedCreates, spool candidateMaterialSpool, b CandidateCreationBudget, oci CandidateOCIBudget) error {
+func candidateCheckPreparedStreamedEdits(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, current *candidateMemberWriterReplay, stage *candidateStreamedEditStage, p *CandidatePreparedStreamedEdits, shapes []CandidateMemberEdit, spool candidateMaterialSpool, b CandidateCreationBudget, oci CandidateOCIBudget) error {
 	r := &candidateStreamedCreatePrefixReader{base: reader, p: p}
 	fresh, err := candidateCommit(ctx, r, scope, &p.root.locator, b.Fixture)
 	if err != nil {
@@ -55,7 +55,13 @@ func candidateCheckPreparedStreamedCreates(ctx context.Context, reader candidate
 	if !rec.valid() || rec.ref != p.root.locator.Owner || rec.author != scope.trust.device || len(rec.changes.Edits) != len(stage.edits) || len(rec.changes.Edits) != len(p.versions) {
 		return ErrReference
 	}
-	blobs, err := candidateVerifyStreamedCreateEdits(scope, stage, p, rec)
+	blobs, err := candidateVerifyStreamedEdits(scope, current, stage, p, rec, shapes)
+	if err != nil {
+		return err
+	}
+	// Recheck actual old observed bases independently after signing, and
+	// charge the same existing material budget before checking new blobs.
+	remaining, err := candidateStreamedAfterBaseBudget(ctx, reader, scope, current, shapes, b)
 	if err != nil {
 		return err
 	}
@@ -68,11 +74,14 @@ func candidateCheckPreparedStreamedCreates(ctx context.Context, reader candidate
 		return ErrCandidateCoverageMismatch
 	}
 	a := scope.trust.anchor
-	observed, err := candidateObserveStreamedMaterials(ctx, a.body.Workspace, a.body.Scope, spool, blobs, b)
-	if err != nil {
-		return err
+	var observed []candidateStreamMaterialReadback
+	if len(blobs) > 0 {
+		observed, err = candidateObserveStreamedMaterials(ctx, a.body.Workspace, a.body.Scope, spool, blobs, remaining)
+		if err != nil {
+			return err
+		}
 	}
-	root, err := candidateDescribeObservedStreamedCommitRoots(rec.ref, p.record, p.changes, observed, b, oci)
+	root, err := candidateDescribePreparedStreamedRoot(scope, rec.ref, p.record, p.changes, observed, remaining, oci)
 	if err != nil {
 		return err
 	}
@@ -82,19 +91,52 @@ func candidateCheckPreparedStreamedCreates(ctx context.Context, reader candidate
 	return ctx.Err()
 }
 
-func candidateVerifyStreamedCreateEdits(scope *candidateAuthenticatedScope, stage *candidateStreamedCreateStage, p *CandidatePreparedStreamedCreates, rec *replayRecord) ([]*nextwire.BlobMaterial, error) {
-	if rec.changes.Origin != nil {
+func candidateVerifyStreamedEdits(scope *candidateAuthenticatedScope, current *candidateMemberWriterReplay, stage *candidateStreamedEditStage, p *CandidatePreparedStreamedEdits, rec *replayRecord, shapes []CandidateMemberEdit) ([]*nextwire.BlobMaterial, error) {
+	if rec.changes.Origin != nil || len(shapes) != len(rec.changes.Edits) {
 		return nil, ErrReference
 	}
 	blobs := make([]*nextwire.BlobMaterial, 0, len(rec.changes.Edits))
 	for i := range rec.changes.Edits {
 		e, want := &rec.changes.Edits[i], &stage.edits[i]
-		if e.Create == nil || *e.Create != *want.Create || e.Create.Anchor != scope.trust.anchor.ref || e.Base != nil || len(e.Observed) != 0 || e.Artifact != want.Artifact || p.versions[i] != (nextwire.VersionID{Commit: rec.ref.Statement, Artifact: e.Artifact}) || !candidateExactStreamedValue(e.Value, want.Value) {
-			return nil, ErrReference
+		if err := candidateExactStreamedEdit(scope, current, e, want, &shapes[i], p.versions[i], rec.ref.Statement); err != nil {
+			return nil, err
 		}
-		blobs = append(blobs, e.Value.Material.Blob)
+		if e.Value != nil {
+			blobs = append(blobs, e.Value.Material.Blob)
+		}
 	}
 	return blobs, nil
+}
+func candidateExactStreamedEdit(scope *candidateAuthenticatedScope, current *candidateMemberWriterReplay, e, want *nextwire.Edit, shape *CandidateMemberEdit, version nextwire.VersionID, statement nextwire.StatementID) error {
+	if e.Base != nil || !slices.Equal(e.Observed, want.Observed) || e.Artifact != want.Artifact || version != (nextwire.VersionID{Commit: statement, Artifact: e.Artifact}) {
+		return ErrReference
+	}
+	if shape.Kind == CandidateMemberCreate {
+		if e.Create == nil || want.Create == nil || *e.Create != *want.Create || e.Create.Anchor != scope.trust.anchor.ref || len(e.Observed) != 0 {
+			return ErrReference
+		}
+	} else if e.Create != nil || want.Create != nil || e.Artifact != shape.Artifact || !slices.Equal(e.Observed, shape.Observed) {
+		return ErrReference
+	}
+	if shape.Kind == CandidateMemberDelete {
+		if e.Value != nil || want.Value != nil {
+			return ErrReference
+		}
+		return nil
+	}
+	if !candidateExactStreamedValue(e.Value, want.Value) {
+		return ErrReference
+	}
+	if shape.Kind == CandidateMemberReplace {
+		base, err := candidateMemberSingleBase(current.core, shape)
+		if err != nil {
+			return err
+		}
+		if prior := base.Value.Material.Blob; prior != nil && subtle.ConstantTimeCompare(prior.DEK, e.Value.Material.Blob.DEK) == 1 {
+			return ErrReference
+		}
+	}
+	return nil
 }
 func candidateExactStreamedValue(got, want *nextwire.ArtifactValue) bool {
 	if got == nil || want == nil || got.Material.Blob == nil || want.Material.Blob == nil || got.Material.Inline != nil || want.Material.Inline != nil {

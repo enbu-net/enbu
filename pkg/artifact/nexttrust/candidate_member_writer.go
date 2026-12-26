@@ -159,16 +159,20 @@ func candidateMemberEditInput(edits []CandidateMemberEdit, b CandidateCreationBu
 	return nil
 }
 func candidateMemberEditShape(e *CandidateMemberEdit, seen map[nextwire.ArtifactID]bool) error {
-	switch e.Kind {
+	return candidateMemberEditFields(e.Kind, e.Artifact, e.Observed, e.Value != nil, seen)
+}
+
+func candidateMemberEditFields(kind CandidateMemberEditKind, id nextwire.ArtifactID, observed []nextwire.VersionID, hasValue bool, seen map[nextwire.ArtifactID]bool) error {
+	switch kind {
 	case CandidateMemberCreate:
-		if e.Artifact != (nextwire.ArtifactID{}) || len(e.Observed) != 0 || e.Value == nil {
+		if id != (nextwire.ArtifactID{}) || len(observed) != 0 || !hasValue {
 			return artifact.ErrInvalid
 		}
 	case CandidateMemberReplace, CandidateMemberDelete:
-		if e.Artifact == (nextwire.ArtifactID{}) || len(e.Observed) != 1 || e.Observed[0].Artifact != e.Artifact || e.Observed[0].Commit == (nextwire.StatementID{}) || seen[e.Artifact] || (e.Kind == CandidateMemberDelete) != (e.Value == nil) {
+		if id == (nextwire.ArtifactID{}) || len(observed) != 1 || observed[0].Artifact != id || observed[0].Commit == (nextwire.StatementID{}) || seen[id] || (kind == CandidateMemberDelete) != (!hasValue) {
 			return artifact.ErrInvalid
 		}
-		seen[e.Artifact] = true
+		seen[id] = true
 	default:
 		return artifact.ErrInvalid
 	}

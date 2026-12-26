@@ -57,7 +57,7 @@ func candidateDescribeObservedStreamedCommitRoots(owner nextwire.RecordRef, reco
 	if first.workspace == (nextwire.WorkspaceID{}) || first.scope == (nextwire.ScopeID{}) {
 		return nil, artifact.ErrInvalid
 	}
-	prefix, e := candidateStreamedCommitPrefix(owner, recordWire, changesWire, first, b)
+	prefix, e := candidateStreamedCommitPrefix(owner, recordWire, changesWire, first.workspace, first.scope, b)
 	if e != nil {
 		return nil, e
 	}
@@ -66,6 +66,10 @@ func candidateDescribeObservedStreamedCommitRoots(owner nextwire.RecordRef, reco
 		return nil, e
 	}
 
+	return candidateBuildStreamedRoot(owner, inventory, b, oci)
+}
+
+func candidateBuildStreamedRoot(owner nextwire.RecordRef, inventory []candidateFixtureDescriptor, b CandidateCreationBudget, oci CandidateOCIBudget) (*candidateStreamedCommitDescriptorRoot, error) {
 	loc, e := candidateStreamedDescriptorLocator(owner, inventory, b.MaxPlanBytes, b.MaxChunks+2, oci)
 	if e != nil {
 		return nil, e
@@ -81,7 +85,7 @@ func candidateDescribeObservedStreamedCommitRoots(owner nextwire.RecordRef, reco
 	return &candidateStreamedCommitDescriptorRoot{locator: loc, inventory: inventory, layers: layers, encoding: encoding}, nil
 }
 
-func candidateStreamedCommitPrefix(owner nextwire.RecordRef, recordWire, changesWire []byte, observed *candidateStreamMaterialReadback, b CandidateCreationBudget) ([]candidateFixtureDescriptor, error) {
+func candidateStreamedCommitPrefix(owner nextwire.RecordRef, recordWire, changesWire []byte, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, b CandidateCreationBudget) ([]candidateFixtureDescriptor, error) {
 	if len(recordWire) == 0 || len(changesWire) == 0 || b.Fixture.MaxRecordBytes <= 0 || b.Fixture.MaxPackBytes <= 0 || len(recordWire) > b.Fixture.MaxRecordBytes || len(changesWire) > b.Fixture.MaxPackBytes {
 		return nil, nextwire.ErrPayloadBudget
 	}
@@ -89,14 +93,14 @@ func candidateStreamedCommitPrefix(owner nextwire.RecordRef, recordWire, changes
 	if e != nil {
 		return nil, e
 	}
-	if commit.Ref != owner || commit.Commit.Workspace != observed.workspace || commit.Commit.Scope != observed.scope {
+	if commit.Ref != owner || commit.Commit.Workspace != workspace || commit.Commit.Scope != scope {
 		return nil, ErrReference
 	}
 	changes, id, e := nextwire.DecodePack(changesWire, b.Fixture.MaxPackBytes)
 	if e != nil {
 		return nil, e
 	}
-	if id != commit.Commit.Changes || changes.Workspace != observed.workspace || changes.Scope != observed.scope || changes.Content != nextwire.Changes {
+	if id != commit.Commit.Changes || changes.Workspace != workspace || changes.Scope != scope || changes.Content != nextwire.Changes {
 		return nil, ErrReference
 	}
 	if owner.Object == id {
@@ -163,7 +167,7 @@ func candidateObserveStreamedMaterials(ctx context.Context, workspace nextwire.W
 func candidateStreamedUniqueInventory(prefix []candidateFixtureDescriptor, observed []candidateStreamMaterialReadback, b CandidateCreationBudget) ([]candidateFixtureDescriptor, error) {
 	// Prefix is exactly Commit and Changes; material references can
 	// repeat across positions/materials, but inventory layers are unique.
-	if len(prefix) != 2 || prefix[0].Object == prefix[1].Object || len(observed) == 0 || b.MaxChunks < 1 || b.MaxChunks > 4096 {
+	if len(prefix) != 2 || prefix[0].Object == prefix[1].Object || b.MaxChunks < 0 || b.MaxChunks > 4096 {
 		return nil, artifact.ErrInvalid
 	}
 	out := make([]candidateFixtureDescriptor, 0, 2+min(b.MaxChunks, 64))

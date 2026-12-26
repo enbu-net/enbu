@@ -54,3 +54,56 @@ validation was factored. Reader may block like any io.Reader.
 The fixture status here proves preparation only. Future publication
 must recheck actual immutable ciphertext availability and require
 a separately designed durable crash/retry contract.
+
+## Mixed direct create/replace/delete extension
+
+The original create-only entry now delegates to the shared typed
+streamed edit candidate. Create and replace carry actual declared
+length/Reader opaque Blob input; delete explicitly has no value or
+stream. Shared buffered/streamed field-shape validation is exact
+(including duplicate artifact, creation versus existing ID and
+observed version constraints). The projection into existing replay
+and base-check helpers contains no fabricated data. Every replace
+and delete requires the sole exact current live observed value from
+verified selected replay, then independently fetches its old material
+before any new ciphertext staging. The existing material budget
+charges old base requests and Blob chunk/fetched plaintext, and the
+remaining budget must also fit new materials. Inline bases retain
+their existing zero-fetch semantics. Candidate MaxMaterialBytes and
+MaxPlanBytes remain new material/root limits. Before signing, exact
+new-value inventory and conservative record/index/OCI reservation
+still apply. Post-sign signed whole Changes verification compares
+actual edits and order, explicit tombstone, exact observed base and
+new metadata/material, independently checks old base bytes again
+under the same total material budget, requires distinct replacement
+DEK when prior was a Blob, and verifies whole replay plus all new
+material and descriptor bindings. No partial root escapes. Deletion
+alone uses the actual checked Commit and encrypted Changes prefix
+(two layers), never a fake/empty material proof.
+
+Actual synthetic mixed edit fixture: previously verified two distinct
+buffered Blob artifacts seeded in existing literal-loopback fixture;
+then one streamed replace, one delete, one streamed create in exact
+signed order. With exact combined verifier budget (four requests,
+five chunk positions and total fetched plaintext), candidate prepare
+observed GET6 manifests/20 blobs, new local spool PUT3/read9, one
+own signer and zero publication writes. Independent comparison to
+legacy full bundle produced exact five-layer physical binding. A
+separate delete-only prepare with zero *new* material/chunk budget
+needed no spool writes/reads and yielded exact two-layer root.
+Malformed/duplicate/stale/missing/really concurrent same-base selected
+roots, insufficient combined request/chunk/plaintext budget fail
+before stage/sign; a short later new stream fails after prior staging
+but without signature/plan, and actual old Pack removal immediately
+after a valid signature fails the independent old-material recheck.
+
+To verify consequences without adding a new publisher, tests explicitly
+reassembled the already prepared bytes in the existing buffered local
+test fixture, then the independent existing authority ordinary Cut
+and a separate admitted recipient verified both new plaintext digests,
+exact tombstone, whole ordered versions and live result. This test-only
+loopback fixture seeding is not a streamed publication implementation,
+nor a new remote write or product activation. Scope remains known
+explicit selected current roots; no discovery/global newest claim.
+Future durable staging/publication must independently bind and
+revalidate actual immutable objects and old observed bases.
