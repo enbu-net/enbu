@@ -6,13 +6,15 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/desktop"
 )
 
 func TestCandidateMemberStrictJSONPositional(t *testing.T) {
 	t.Parallel()
 	anchor := strings.Repeat("01", 32)
 	valid := `[["` + anchor + `","9007199254740993","18446744073709551615"],[],[[1,"",[],["\ud83d\ude00","application/octet-stream",1,[],[],"AAE=",true]]]]`
-	p, e := decodeMemberBegin([]byte(valid))
+	p, e := desktop.DecodeNextCandidateMemberBegin([]byte(valid))
 	if e != nil || len(p.Edits) != 1 || p.Edits[0].Value.Name != "😀" || p.Position.Term != "9007199254740993" {
 		t.Fatal(e)
 	}
@@ -26,7 +28,7 @@ func TestCandidateMemberStrictJSONPositional(t *testing.T) {
 		strings.Replace(valid, `[1,""`, `[1.0,""`, 1),
 		valid + "[]",
 	} {
-		if _, e := decodeMemberBegin([]byte(s)); e == nil {
+		if _, e := desktop.DecodeNextCandidateMemberBegin([]byte(s)); e == nil {
 			t.Fatal("invalid positional JSON accepted", s)
 		}
 	}
