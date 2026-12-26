@@ -15,10 +15,13 @@ import (
 
 const streamLockName = "next-candidate-stream-member.lock"
 const streamIntentName = "next-candidate-stream-member-intent.cbor"
+const streamCleanupName = "next-candidate-stream-member-cleanup.cbor"
 const streamPackPrefix = "next-candidate-stream-pack-"
 const streamDirectoryScanLimit = 8192
 
 var ErrNoStreamIntent = errors.New("no candidate streamed member intent")
+var ErrStreamCleanupWitness = errors.New("candidate streamed cleanup witness prevents new or ordinary pending operations")
+var ErrNoStreamCleanupWitness = errors.New("no candidate streamed cleanup witness")
 var ErrStreamStageConflict = errors.New("different exact streamed intent or immutable Pack conflict")
 var ErrStreamStageBoundary = errors.New("candidate streamed stage requires regular rooted files and active lock")
 var ErrStreamStageBudget = errors.New("candidate streamed local storage budget exceeded")

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"os"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
@@ -23,11 +22,17 @@ func (s *StreamSession) ReadIntent(ctx context.Context) ([]byte, error) {
 	return s.readIntent()
 }
 func (s *StreamSession) readIntent() ([]byte, error) {
-	raw, err := readStreamRegular(s.root, streamIntentName, s.budget.MaxIntentBytes)
-	if errors.Is(err, os.ErrNotExist) {
+	pending, marker, err := streamIntentMarkerFiles(s.root)
+	if err != nil {
+		return nil, err
+	}
+	if marker != nil {
+		return nil, ErrStreamCleanupWitness
+	}
+	if pending == nil {
 		return nil, ErrNoStreamIntent
 	}
-	return raw, err
+	return readStreamRegular(s.root, streamIntentName, s.budget.MaxIntentBytes)
 }
 
 // StageIntent accepts only an actual verified signed member intent,
@@ -105,6 +110,9 @@ func (s *StreamSession) stageIntent(ctx context.Context, raw []byte, descs []nex
 			if err := before(); err != nil {
 				return err
 			}
+		}
+		if err := s.noPending(); err != nil {
+			return err
 		}
 		return s.checkRequired(ctx, descs)
 	}

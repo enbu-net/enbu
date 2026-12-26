@@ -43,10 +43,11 @@ func scanStreamStorage(root *os.Root, b StreamBudget) (streamUsage, error) {
 		return streamUsage{}, ErrStreamStageBudget
 	}
 	var used streamUsage
+	var pending, marker bool
 	for _, entry := range entries {
 		name := entry.Name()
 		pack := strings.HasPrefix(name, streamPackPrefix)
-		if !pack && name != streamIntentName && !strings.HasPrefix(name, fsutil.TempPrefix) {
+		if !pack && name != streamIntentName && name != streamCleanupName && !strings.HasPrefix(name, fsutil.TempPrefix) {
 			continue
 		}
 		if pack && !streamPackNameValid(name) {
@@ -55,6 +56,15 @@ func scanStreamStorage(root *os.Root, b StreamBudget) (streamUsage, error) {
 		info, err := entry.Info()
 		if err != nil {
 			return streamUsage{}, err
+		}
+		if name == streamIntentName {
+			pending = true
+		}
+		if name == streamCleanupName {
+			marker = true
+		}
+		if pending && marker {
+			return streamUsage{}, ErrStreamStageConflict
 		}
 		if err := chargeStreamStorage(&used, b, name, pack, info); err != nil {
 			return streamUsage{}, err
@@ -74,7 +84,7 @@ func chargeStreamStorage(used *streamUsage, b StreamBudget, name string, pack bo
 			return ErrStreamStageBudget
 		}
 	}
-	if name == streamIntentName && (size == 0 || size > int64(b.MaxIntentBytes)) {
+	if (name == streamIntentName || name == streamCleanupName) && (size == 0 || size > int64(b.MaxIntentBytes)) {
 		return ErrStreamStageBudget
 	}
 	n := uint64(size)
@@ -220,18 +230,19 @@ func (s *StreamSession) putPack(ctx context.Context, id nextwire.ObjectID, raw [
 	return nil
 }
 func (s *StreamSession) noPending() error {
-	info, err := s.root.Lstat(streamIntentName)
-	if err == nil {
-		if !info.Mode().IsRegular() {
-			return ErrStreamStageBoundary
-		}
+	pending, marker, err := streamIntentMarkerFiles(s.root)
+	if err != nil {
+		return err
+	}
+	if marker != nil {
+		return ErrStreamCleanupWitness
+	}
+	if pending != nil {
 		return ErrStreamStageConflict
 	}
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return nil
 }
+
 func (s *StreamSession) writeNew(ctx context.Context, name string, raw []byte, before, after func() error) error {
 	opts := fsutil.AtomicOptions{BeforeRename: func() error {
 		if before != nil {

@@ -3,6 +3,7 @@
 package nextmemberlocal
 
 import (
+	"bytes"
 	"context"
 
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
@@ -20,4 +21,17 @@ func (s *StreamSession) StageStreamBytesCrashFixture(ctx context.Context, raw []
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.stageIntent(ctx, raw, descs, before, after)
+}
+
+// Mechanical fixture-only handoff for real OS death at the rename.
+// Parent separately derives actual remote-only signed completion.
+func (s *StreamSession) MarkStreamCompletionCrashFixture(ctx context.Context, wire []byte, descs []nexttrust.CandidateStreamedMaterialDescriptor, before, after func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.markCompletionWitness(ctx, func(_ context.Context, actual []byte) ([]nexttrust.CandidateStreamedMaterialDescriptor, error) {
+		if !bytes.Equal(wire, actual) {
+			return nil, ErrStreamStageConflict
+		}
+		return descs, nil
+	}, before, after)
 }
