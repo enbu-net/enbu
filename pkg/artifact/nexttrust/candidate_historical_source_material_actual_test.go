@@ -95,6 +95,28 @@ func TestHistoricalLateSourceFullMaterialAndCreationHorizon(t *testing.T) {
 		t.Fatal(sourceState, e)
 	}
 	check(nexttrust.HistoricalCreationAnchorInWindowForTest)
+	conditions := func(loc nexttrust.CandidateFixtureLocator, maxPlain uint64) (*nexttrust.HistoricalCreationConditionsForTest, error) {
+		t.Helper()
+		before := x.r.publicationCounts()
+		old, e := st.store.Read(t.Context())
+		if e != nil {
+			t.Fatal(e)
+		}
+		out, err := nexttrust.ObserveHistoricalDirectCreationConditionsForTest(t.Context(), view.source, view.witness, initial, st.prior, genesis, loc, covers, b, maxPlain)
+		after, e := st.store.Read(t.Context())
+		if e != nil || after == nil || *after != *old || before != x.r.publicationCounts() {
+			t.Fatal("condition observation wrote", e)
+		}
+		return out, err
+	}
+	assertConditional := func() {
+		t.Helper()
+		out, e := conditions(good.Locator, total)
+		if e != nil || out == nil || out.Disposition != nexttrust.HistoricalCreationConditionalKnownPinForTest || out.Source == nil || out.Source.Coverage != nexttrust.HistoricalLateUnlistedKnownWindowForTest || out.Material == nil || out.Material.VerifiedBytes != total {
+			t.Fatal("conditional known-pin creation", out, e)
+		}
+	}
+	assertConditional()
 	// The previously covered creation is present in actual current
 	// Snapshot. Presence is not a claim about arbitrary observed base.
 	existing, e := observe(x.f.creation.Locator, b, uint64(len(x.f.data)))
@@ -174,8 +196,34 @@ func TestHistoricalLateSourceFullMaterialAndCreationHorizon(t *testing.T) {
 	if e != nil || state == nil || state.Coverage != nexttrust.HistoricalLateUnlistedKnownWindowForTest || state.CheckedCuts != 2 {
 		t.Fatal("coverage boundary", state, e)
 	}
-	// Status is still known via the successor at horizon, but a fresh
-	// creation under genesis is now before horizon and needs review.
+	// The source is exactly the predecessor of horizon; the CDDL
+	// rule permits this boundary if the actual successor status and
+	// independent conditions verify. Still not actual import approval.
+	check(nexttrust.HistoricalCreationSuccessorAtHorizonForTest)
+	assertConditional()
+	t.Log("source creation predecessor-of-horizon + fully authenticated known unlisted window/continuous writer/full material/no base: conditional known-pin observation")
+	// Covered sources never reapply, even with no material budget.
+	done, e := conditions(x.f.creation.Locator, 0)
+	if e != nil || done == nil || done.Disposition != nexttrust.HistoricalCreationAlreadySettledForTest || done.Material != nil {
+		t.Fatal("covered source no-op", done, e)
+	}
+	requiredCoverage := historicalFixtureManifestPath(t, st.bindings, plan1.Cut.Coverage)
+	cmp.withDamagedRetainedObject(t, requiredCoverage, false, func() {
+		unknown, e := conditions(good.Locator, total)
+		if e == nil || unknown == nil || unknown.Disposition != nexttrust.HistoricalCreationUnknownRetryForTest || unknown.Material != nil {
+			t.Fatal("missing boundary Coverage did not stay unknown", unknown, e)
+		}
+	})
+	plan3 := st.step(t, st.newJoin(t, 3))
+	covers = append(covers, plan3.Cut.Coverage)
+	view = makeHistoricalLateFixtureView(t, st)
+	// Now the source's successor itself is before horizon. Full old
+	// bytes still verify, but status is Unknown and the creation
+	// observation requires original-author review, not reapplication.
 	check(nexttrust.HistoricalCreationBehindHorizonReviewForTest)
-	t.Log("known unlisted boundary does not make genesis creation eligible; missing/size/order/digest/AEAD/budget/current Snapshot negatives return no partial source proof")
+	review, e := conditions(good.Locator, total)
+	if e != nil || review == nil || review.Disposition != nexttrust.HistoricalCreationAuthorReviewForTest || review.Source == nil || review.Source.Coverage != nexttrust.HistoricalLateUnknownForTest || review.Material != nil {
+		t.Fatal("older creation review", review, e)
+	}
+	t.Log("older source review, covered no-op and missing boundary Coverage Unknown; no import or approval")
 }

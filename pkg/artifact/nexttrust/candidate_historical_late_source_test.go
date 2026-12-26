@@ -236,6 +236,10 @@ func observeHistoricalLateDeltaForTest(state HistoricalLateCoverageStateForTest,
 // readback, observed-base resolution, replay, import or permission proof.
 // Coverage and writer continuity remain separately typed observations.
 func ObserveHistoricalLateSourceForTest(ctx context.Context, source *CandidateDeltaFixtureReader, w *HistoricalControlWitnessForTest, initial *CandidateFixtureInput, current *CandidateScaleAuthorityReceipt, sourceAnchor nextwire.RecordRef, commit CandidateFixtureLocator, coverage []CandidateFixtureLocator, b CandidateFixtureBudget) (*HistoricalLateSourceObservationForTest, error) {
+	out, _, err := observeHistoricalLateSourceWithSignerForTest(ctx, source, w, initial, current, sourceAnchor, commit, coverage, b)
+	return out, err
+}
+func observeHistoricalLateSourceWithSignerForTest(ctx context.Context, source *CandidateDeltaFixtureReader, w *HistoricalControlWitnessForTest, initial *CandidateFixtureInput, current *CandidateScaleAuthorityReceipt, sourceAnchor nextwire.RecordRef, commit CandidateFixtureLocator, coverage []CandidateFixtureLocator, b CandidateFixtureBudget) (*HistoricalLateSourceObservationForTest, nextwire.DeviceID, error) {
 	type authenticated struct {
 		out           *HistoricalLateSourceObservationForTest
 		signer        nextwire.DeviceID
@@ -259,17 +263,17 @@ func ObserveHistoricalLateSourceForTest(ctx context.Context, source *CandidateDe
 		return &authenticated{out: out, signer: signer, coverageError: e}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nextwire.DeviceID{}, err
 	}
 	if got.coverageError != nil {
-		return got.out, got.coverageError
+		return got.out, got.signer, got.coverageError
 	}
 	role, err := ObserveHistoricalWriterContinuityForTest(ctx, source, w, initial, current, sourceAnchor, got.signer, got.signer, b)
 	if role != nil {
 		got.out.WriterState = role.State
 		got.out.WriterPositions = role.Checked
 	}
-	return got.out, err
+	return got.out, got.signer, err
 }
 
 func TestHistoricalLateCoverageObservationRules(t *testing.T) {

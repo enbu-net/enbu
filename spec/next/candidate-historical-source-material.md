@@ -30,10 +30,10 @@ current Snapshot, including whether a current candidate has a nonnil
 live value. It does not establish an arbitrary observed/base version's
 validity or a proposed late edit's merge. A direct creation's exact
 Create.Anchor must equal its signed source Anchor, and a canonical
-creation ID binds it; if that Anchor is older than the current signed
-horizon, this test-only candidate conservatively returns review even
-when coverage status is still known from the successor exactly at the
-horizon. An in-window creation observation
+creation ID binds it; if that Anchor is the exact predecessor of horizon, this is a distinct
+SuccessorAtHorizon observation, conditional on separate actual retained
+Coverage and other requirements. An older source whose successor is
+already behind horizon needs review. An in-window creation observation
 does not authorize import either. Non-creation edits remain
 BaseUnresolved until actual retained version proofs are implemented.
 
@@ -68,18 +68,34 @@ Removing the old genesis Snapshot root and pack in the local registry
 does not prevent source material and actual current Snapshot verification.
 After a second actual admission, the source remains unlisted in the
 complete retained known Coverage window at the predecessor-of-horizon
-boundary, while both creation anchors now precede that horizon and
-return a review observation despite successful full material verification.
-The distinction is deliberately fail-closed pending the specification
-decision. In the current upstream 2a12551 README (lines 311–316), the
-creation rule says an import may name an older Anchor "whose next Anchor
-is at or after the horizon, so the creation's status is known". The
-Late edits Acceptance wording (lines 587–590) instead describes a
-creation "from an Anchor between the horizon and its own". At the exact
-predecessor-of-horizon boundary these descriptions need reconciliation.
-This candidate's conservative review observation is not a claim that
-the boundary creation is normatively invalid. No actual import is
-performed while the boundary rule is unresolved.
+boundary. Both creation anchors return the exact SuccessorAtHorizon
+observation with successful full material verification.
+
+The upstream 2a12551 README lines 311–316, protocol.cddl lines 247–253
+and next_cut.qnt lines 824–831 (creationAtHorizonImportedTest and
+creationBehindHorizonNotImportedTest) agree that the immediately
+preceding creation remains conditional when its successor is at the
+horizon. This was already resolved in #932 review discussion r4900207215
+and commit 6d045aa. The earlier local conservative Review prototype
+is superseded; the Late edits summary here is aligned to the existing
+CDDL/model contract, without changing the wire or model.
+
+An additional test-only direct fresh creation composition independently
+rechecks the actual signed source, retained Coverage and all later handles,
+known-chain writer continuity, every full material value, no observed/base
+dependency, and exact current absence. At the predecessor-of-horizon
+boundary these actual observations satisfy ConditionalKnownPin (not
+newest discovery, permission or actual import). The same source at a
+third actual admission remains fully readable but its successor is now
+behind horizon: Unknown/Review. An already covered source gives a no-op,
+including with no material budget, and missing required boundary Coverage
+remains Unknown with no material claim. Supplied Handles-only status
+also maps no-op; no actual handled import is produced. An actual
+current authenticated nonwriter is prohibited, and an authenticated
+current writer after an observed historical break or approval change
+needs original-author review; missing role evidence stays Unknown.
+Those latter classifications have pure boundary tests, not a claim
+of an actual scale-writer removal/reapproval fixture.
 
 It says nothing about production GHCR
 liveness or retention, newer head discovery, cross-term cases, actual

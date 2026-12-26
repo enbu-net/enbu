@@ -17,6 +17,7 @@ type HistoricalCreationStateForTest uint8
 const (
 	HistoricalCreationBaseUnresolvedForTest HistoricalCreationStateForTest = iota
 	HistoricalCreationAnchorInWindowForTest
+	HistoricalCreationSuccessorAtHorizonForTest
 	HistoricalCreationBehindHorizonReviewForTest
 )
 
@@ -25,6 +26,8 @@ type HistoricalSourceEditObservationForTest struct {
 	Material                                  *CandidateFixtureMaterialObservation
 	MetadataDigest                            nextwire.Digest
 	Creation                                  HistoricalCreationStateForTest
+	ObservedCount                             int
+	MergeBasePresent                          bool
 	CurrentCandidatePresent, CurrentLiveValue bool
 }
 type HistoricalSourceMaterialObservationForTest struct {
@@ -110,7 +113,7 @@ func historicalVerifyAllMaterialForTest(ctx context.Context, r candidateObjectRe
 	material := &candidateMaterialContext{reader: r, budget: b.Material}
 	for i := range edits {
 		e := &edits[i]
-		row := HistoricalSourceEditObservationForTest{Version: nextwire.VersionID{Artifact: e.Artifact, Commit: commit.Owner.Statement}}
+		row := HistoricalSourceEditObservationForTest{Version: nextwire.VersionID{Artifact: e.Artifact, Commit: commit.Owner.Statement}, ObservedCount: len(e.Observed), MergeBasePresent: e.Base != nil}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -183,15 +186,17 @@ func (a *historicalLateAuditForTest) observeCreationWindow(ctx context.Context, 
 			if e.Create.Anchor != a.p.anchors[sourceSeq] || nextwire.CreatedArtifactID(*e.Create) != e.Artifact {
 				return ErrReference
 			}
-			// The README creation rule refers to the source's next
-			// Anchor at the horizon, while Late edits says creation
-			// between the horizon and the import. Until resolved, this
-			// test-only observation conservatively requests review at
-			// the boundary; it is not normative invalidity.
-			if sourceSeq < uint64(h) {
-				row.Creation = HistoricalCreationBehindHorizonReviewForTest
-			} else {
+			// CDDL 247–250 and next_cut creationAtHorizonImportedTest
+			// distinguish a source whose successor is exactly at the
+			// retained horizon from an older one. This is only shape:
+			// actual coverage/status, writer/base/material proofs are
+			// separate requirements, not an authorization.
+			if sourceSeq >= uint64(h) {
 				row.Creation = HistoricalCreationAnchorInWindowForTest
+			} else if sourceSeq+1 == uint64(h) {
+				row.Creation = HistoricalCreationSuccessorAtHorizonForTest
+			} else {
+				row.Creation = HistoricalCreationBehindHorizonReviewForTest
 			}
 		}
 		p, ok := currentByArtifact[e.Artifact]

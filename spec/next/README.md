@@ -586,7 +586,8 @@ author it names (`origin.author`, or the signer when there is no origin)
 are writers there, its observed versions are known, and its shape is
 valid (each touched artifact is observed, already exists for the reader,
 or is created under the Commit's own Anchor; an import may also carry a
-creation from an Anchor between the horizon and its own; a reviewed
+creation from an earlier Anchor whose next Anchor is at or after the
+verifier's horizon, so the creation's Coverage status is known; a reviewed
 recovery may bring back an artifact behind the horizon). No reader fetches
 an import's source, compares values with it, or walks an Origin chain.
 A reader that joined after the source's Anchor therefore needs nothing it
