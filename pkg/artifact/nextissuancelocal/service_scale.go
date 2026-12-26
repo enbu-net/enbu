@@ -7,6 +7,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
 // ScaleAdmissionContext is an isolated loopback candidate operation.
@@ -85,8 +86,8 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, device *nexttrus
 	if err := nexttrust.CheckCandidateScaleRouteBudget(in.PriorRoutes, in.Retained, in.MaxRoutes, s.publication.Roots.MaxRoots); err != nil {
 		return issuanceStep{}, err
 	}
-	if len(in.Admission.Commits) > 1 {
-		return issuanceStep{}, nexttrust.ErrHandoverUnsupported
+	if err := scaleAdmissionCommitBudget(len(in.Admission.Commits), device != nil, b.Replay); err != nil {
+		return issuanceStep{}, err
 	}
 	prior, err := in.Prior.Value()
 	if err != nil {
@@ -149,4 +150,14 @@ func (s *Service) checkScaleAdmissionMode(in *ScaleAdmissionContext) error {
 func candidateScaleReadbackDelta(r *nexttrust.CandidateFixtureOCIReader, routes []nexttrust.CandidateDeltaControlBinding, retained nexttrust.CandidateScaleRetainedRoutes, cut *nexttrust.CandidateFixtureCut, maxRoutes int) (*nexttrust.CandidateDeltaFixtureReader, error) {
 	all := append(slices.Clone(routes), nexttrust.CandidateDeltaControlBinding{Full: cut.Anchor, Owned: cut.Anchor, Retained: retained})
 	return nexttrust.NewCandidateDeltaFixtureReader(r, all, maxRoutes)
+}
+
+func scaleAdmissionCommitBudget(n int, device bool, b nexttrust.ReplayBudget) error {
+	if n > b.MaxCommits {
+		return nextwire.ErrPayloadBudget
+	}
+	if device && n > 1 {
+		return nexttrust.ErrHandoverUnsupported
+	}
+	return nil
 }

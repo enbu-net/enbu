@@ -70,6 +70,9 @@ func candidateCheckMembershipStep(ctx context.Context, reader candidateObjectRea
 	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, layout: layout, history: history, rekey: rekey}, nil
 }
 func candidateMembershipData(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, next *candidateAuthenticatedScope, change *CandidateMembershipChange, loc *CandidateFixtureCut, keyChanged bool, b CandidateFixtureBudget) (*candidateVerifiedCut, []candidateMembershipHistoryPage, error) {
+	return candidateMembershipDataMode(ctx, reader, old, next, change, loc, keyChanged, b, false)
+}
+func candidateMembershipDataMode(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, next *candidateAuthenticatedScope, change *CandidateMembershipChange, loc *CandidateFixtureCut, keyChanged bool, b CandidateFixtureBudget, multiDirect bool) (*candidateVerifiedCut, []candidateMembershipHistoryPage, error) {
 	s := old.scope
 	prev := s.trust.anchor
 	cut := next.trust.anchor
@@ -107,7 +110,7 @@ func candidateMembershipData(ctx context.Context, reader candidateObjectReader, 
 	if err = candidateCheckMembershipMaterial(ctx, reader, proof, loc, b.Material); err != nil {
 		return nil, nil, err
 	}
-	history, err := candidateCheckMembershipHistory(ctx, reader, old, next, records, loc, b)
+	history, err := candidateCheckMembershipHistoryMode(ctx, reader, old, next, records, loc, b, multiDirect)
 	if err != nil {
 		return nil, nil, err
 	}

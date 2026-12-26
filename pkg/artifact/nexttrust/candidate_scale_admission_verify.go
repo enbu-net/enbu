@@ -15,8 +15,11 @@ import (
 func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, initial *CandidateFixtureInput, intent *candidateScaleAdmissionIntent, loc *CandidateFixtureCut, b CandidateFixtureBudget) (*candidateMembershipContext, error) {
 	s := old.scope
 	prev := s.trust.anchor
-	if s.trust.device != s.trust.grant.body.Authority || s.membership == nil || old.rekey.pending() || len(intent.commits) > 1 || prev.body.Seq >= CandidateBoundedHistoryLimit {
+	if s.trust.device != s.trust.grant.body.Authority || s.membership == nil || old.rekey.pending() || prev.body.Seq >= CandidateBoundedHistoryLimit {
 		return nil, artifact.ErrAuthority
+	}
+	if err := candidateScaleAdmissionCommitBudget(intent, b.Replay); err != nil {
+		return nil, err
 	}
 	join, _, err := candidateVerifyAuthorityJoin(ctx, reader, s.trust, initial.Identity, &intent.approval, b)
 	if err != nil {
@@ -58,23 +61,25 @@ func candidateCheckScaleAdmission(ctx context.Context, reader candidateObjectRea
 		}
 	}
 	change := &CandidateMembershipChange{Mode: CandidateMembershipReaderAdmission, Participant: join.Device, Join: &intent.approval, Commits: intent.commits}
-	proof, history, err := candidateMembershipData(ctx, reader, old, next, change, loc, true, b)
+	proof, history, err := candidateMembershipDataMode(ctx, reader, old, next, change, loc, true, b, intent.existing == nil)
 	if err != nil {
 		return nil, err
 	}
-	// Carry only the verified in-operation initial inventory and additions.
-	// This is not a durable restart proof.
-	next.membership = &candidateRosterMembership{initial: s.membership.initial, addedDevices: maps.Clone(s.membership.addedDevices), addedLeaves: maps.Clone(s.membership.addedLeaves)}
-	if intent.existing != nil {
-		err = next.membership.addDevice(join.Device, intent.slot)
-	} else {
-		err = next.membership.add(join.Device, intent.slot)
-	}
-	if err != nil {
+	if err = candidateCarryScaleAdmissionInventory(s, next, intent, join.Device); err != nil {
 		return nil, err
 	}
 	keep = true
 	return &candidateMembershipContext{scope: next, snapshot: proof.snapshot, snapshotRoot: loc.Snapshot, anchors: append(slices.Clone(old.anchors), cut.ref), scaleOwners: append(slices.Clone(old.scaleOwners), loc.Anchor), history: history, retiredScaleDevices: maps.Clone(old.retiredScaleDevices)}, nil
+}
+
+// Carry only the verified in-operation initial inventory and additions.
+// This is not a durable restart proof.
+func candidateCarryScaleAdmissionInventory(old, next *candidateAuthenticatedScope, intent *candidateScaleAdmissionIntent, device nextwire.DeviceID) error {
+	next.membership = &candidateRosterMembership{initial: old.membership.initial, addedDevices: maps.Clone(old.membership.addedDevices), addedLeaves: maps.Clone(old.membership.addedLeaves)}
+	if intent.existing != nil {
+		return next.membership.addDevice(device, intent.slot)
+	}
+	return next.membership.add(device, intent.slot)
 }
 
 func candidateCheckScaleAdmissionControl(ctx context.Context, reader candidateObjectReader, s, next *candidateAuthenticatedScope, intent *candidateScaleAdmissionIntent, join *nextwire.UnverifiedJoinRequest, b CandidateFixtureBudget) error {

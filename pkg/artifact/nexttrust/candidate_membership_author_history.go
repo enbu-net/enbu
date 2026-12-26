@@ -9,9 +9,12 @@ import (
 )
 
 func candidateAuthorMembershipHistory(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, records []*replayRecord, cut *nextwire.Anchor, key []byte, b CandidateFixtureBudget) ([][]byte, error) {
+	return candidateAuthorMembershipHistoryMode(ctx, reader, old, records, cut, key, b, false)
+}
+func candidateAuthorMembershipHistoryMode(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, records []*replayRecord, cut *nextwire.Anchor, key []byte, b CandidateFixtureBudget, multiDirect bool) ([][]byte, error) {
 	prev := old.scope.trust.anchor
 	carried := make([][]byte, 0, len(old.history)+1)
-	ids := make([]nextwire.ObjectID, 0, len(old.history)+len(records))
+	ids := make([]nextwire.ObjectID, 0, len(old.history)+1)
 	remaining := candidateBoundedHistoryMaxBytes
 	for _, h := range old.history {
 		if h.size > remaining {
@@ -42,8 +45,8 @@ func candidateAuthorMembershipHistory(ctx context.Context, reader candidateObjec
 		cut.History = prev.body.History
 		return append([][]byte{raw}, carried...), nil
 	}
-	if len(records) == 1 {
-		page, id, err := candidateAuthorMembershipHistoryPage(old, records[0], cut, b)
+	if len(records) > 0 {
+		page, id, err := candidateAuthorMembershipPageMode(old, records, cut, b, multiDirect)
 		if err != nil {
 			return nil, err
 		}
@@ -65,6 +68,16 @@ func candidateAuthorMembershipHistory(ctx context.Context, reader candidateObjec
 	cut.History = id
 	return append([][]byte{index}, carried...), nil
 }
+func candidateAuthorMembershipPageMode(old *candidateMembershipContext, records []*replayRecord, cut *nextwire.Anchor, b CandidateFixtureBudget, multiDirect bool) ([]byte, nextwire.ObjectID, error) {
+	if multiDirect {
+		return candidateAuthorMultiMembershipHistoryPage(old, records, cut, b)
+	}
+	if len(records) != 1 {
+		return nil, nextwire.ObjectID{}, ErrHandoverUnsupported
+	}
+	return candidateAuthorMembershipHistoryPage(old, records[0], cut, b)
+}
+
 func candidateAuthorMembershipHistoryPage(old *candidateMembershipContext, r *replayRecord, cut *nextwire.Anchor, b CandidateFixtureBudget) ([]byte, nextwire.ObjectID, error) {
 	if len(r.changes.Edits) != 1 || r.changes.Edits[0].Value == nil {
 		return nil, nextwire.ObjectID{}, ErrHandoverUnsupported
@@ -83,5 +96,24 @@ func candidateAuthorMembershipHistoryPage(old *candidateMembershipContext, r *re
 		return nil, nextwire.ObjectID{}, err
 	}
 	defer clear(raw)
+	return nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.HistoryPage, old.scope.key, raw, limit, b.MaxPackBytes)
+}
+
+func candidateAuthorMultiMembershipHistoryPage(old *candidateMembershipContext, records []*replayRecord, cut *nextwire.Anchor, b CandidateFixtureBudget) ([]byte, nextwire.ObjectID, error) {
+	under := old.scope.trust.anchor
+	groups, err := candidateMembershipHistoryGroups(records, under)
+	if err != nil {
+		return nil, nextwire.ObjectID{}, err
+	}
+	previous := candidateMembershipPreviousAudience(old.history, under.body.Keys.Generation)
+	raw, err := candidateMembershipCanonicalHistoryPage(&candidateFirstHistoryPage{Under: under.ref, Term: under.grant.body.Term, Seq: cut.Seq, Previous: previous}, groups)
+	if err != nil {
+		return nil, nextwire.ObjectID{}, err
+	}
+	defer clear(raw)
+	limit := min(b.Payload.MaxBytes, candidateHistoryPageBytes)
+	if len(raw) > limit {
+		return nil, nextwire.ObjectID{}, nextwire.ErrPayloadBudget
+	}
 	return nextcandidate.SealPack(cut.Workspace, cut.Scope, nextwire.HistoryPage, old.scope.key, raw, limit, b.MaxPackBytes)
 }

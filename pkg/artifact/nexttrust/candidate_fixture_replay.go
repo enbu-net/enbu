@@ -195,6 +195,9 @@ func candidateCommit(ctx context.Context, reader candidateObjectReader, s *candi
 }
 
 func candidateCommitRecords(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, locs []CandidateFixtureLocator, b CandidateFixtureBudget) ([]*replayRecord, error) {
+	if len(locs) > b.Replay.MaxCommits {
+		return nil, nextwire.ErrPayloadBudget
+	}
 	records := make([]*replayRecord, 0, len(locs))
 	for i := range locs {
 		c, err := candidateCommit(ctx, reader, scope, &locs[i], b)

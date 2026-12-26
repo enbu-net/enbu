@@ -30,8 +30,11 @@ type candidateScaleAdmissionPlan struct {
 // resolved from actually verified prior roots, not global lookup.
 func candidateAuthorScaleAdmission(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, initial *CandidateFixtureInput, intent *candidateScaleAdmissionIntent, signer signing.Signer, b CandidateFirstCutBudget) (*candidateScaleAdmissionPlan, error) {
 	s := old.scope
-	if s.trust.device != s.trust.grant.body.Authority || !signer.Public().Equal(s.trust.card.Key) || s.membership == nil || old.rekey.pending() || len(intent.commits) > 1 {
+	if s.trust.device != s.trust.grant.body.Authority || !signer.Public().Equal(s.trust.card.Key) || s.membership == nil || old.rekey.pending() {
 		return nil, artifact.ErrAuthority
+	}
+	if err := candidateScaleAdmissionCommitBudget(intent, b.Fixture.Replay); err != nil {
+		return nil, err
 	}
 	join, wire, err := candidateVerifyAuthorityJoin(ctx, reader, s.trust, initial.Identity, &intent.approval, b.Fixture)
 	if err != nil {
@@ -108,7 +111,7 @@ func candidateSealScaleAdmission(ctx context.Context, reader candidateObjectRead
 	control = append(control, roster.introduced...)
 	control = append(control, seat.introduced...)
 	change := &CandidateMembershipChange{Mode: CandidateMembershipReaderAdmission, Participant: device, Join: &intent.approval, Commits: intent.commits}
-	snap, cov, _, err := candidateAuthorMembershipData(ctx, reader, old, change, cut, key, b)
+	snap, cov, _, err := candidateAuthorMembershipDataMode(ctx, reader, old, change, cut, key, b, intent.existing == nil)
 	if err != nil {
 		return nil, err
 	}
@@ -135,4 +138,20 @@ func candidateAdmissionPaths(ctx context.Context, reader candidateObjectReader, 
 		return nil, nextwire.ObjectID{}, err
 	}
 	return [][]byte{paths}, id, nil
+}
+
+func candidateScaleAdmissionCommitBudget(in *candidateScaleAdmissionIntent, b ReplayBudget) error {
+	if in == nil {
+		return artifact.ErrInvalid
+	}
+	return candidateScaleAdmissionCommitCount(len(in.commits), in.existing != nil, b)
+}
+func candidateScaleAdmissionCommitCount(n int, existing bool, b ReplayBudget) error {
+	if n > b.MaxCommits {
+		return nextwire.ErrPayloadBudget
+	}
+	if existing && n > 1 {
+		return ErrHandoverUnsupported
+	}
+	return nil
 }

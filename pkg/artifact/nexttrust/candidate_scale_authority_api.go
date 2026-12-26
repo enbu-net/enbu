@@ -122,6 +122,9 @@ func PrepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFix
 	if input == nil {
 		return nil, artifact.ErrInvalid
 	}
+	if err := candidateScaleAdmissionCommitCount(len(input.Commits), false, b.Fixture.Replay); err != nil {
+		return nil, err
+	}
 	return prepareCandidateScaleAdmission(ctx, base, initial, prior, input.intent(), signer, b)
 }
 func PrepareCandidateScaleDeviceAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateCutPlan, error) {
@@ -131,8 +134,11 @@ func PrepareCandidateScaleDeviceAdmission(ctx context.Context, base *CandidateDe
 	return prepareCandidateScaleAdmission(ctx, base, initial, prior, input.intent(), signer, b)
 }
 func prepareCandidateScaleAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateCutPlan, error) {
-	if base == nil || initial == nil || !prior.valid() || input == nil || signer == nil || len(input.commits) > 1 {
+	if base == nil || initial == nil || !prior.valid() || input == nil || signer == nil {
 		return nil, artifact.ErrInvalid
+	}
+	if err := candidateScaleAdmissionCommitBudget(input, b.Fixture.Replay); err != nil {
+		return nil, err
 	}
 	return secretmem.Run(func() (*CandidateCutPlan, error) {
 		r, err := base.openScaleOperation(prior.proof, nil)
@@ -160,6 +166,9 @@ func VerifyCandidatePublishedScaleAdmission(ctx context.Context, base *Candidate
 	if input == nil {
 		return nil, nil, artifact.ErrInvalid
 	}
+	if err := candidateScaleAdmissionCommitCount(len(input.Commits), false, b.Replay); err != nil {
+		return nil, nil, err
+	}
 	return verifyCandidatePublishedScaleAdmission(ctx, base, initial, prior, input.intent(), cut, b)
 }
 func VerifyCandidatePublishedScaleDeviceAdmission(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleDeviceAdmissionInput, cut *CandidateFixtureCut, b CandidateFixtureBudget) (*CandidatePinReceipt, *CandidateScaleAuthorityReceipt, error) {
@@ -184,8 +193,11 @@ type candidateScalePublishedResult struct {
 }
 
 func verifyCandidatePublishedScaleAdmissionChecked(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, cut *CandidateFixtureCut, b CandidateFixtureBudget, capture bool) (*candidateScalePublishedResult, error) {
-	if base == nil || initial == nil || !prior.valid() || input == nil || cut == nil || len(input.commits) > 1 {
+	if base == nil || initial == nil || !prior.valid() || input == nil || cut == nil {
 		return nil, artifact.ErrInvalid
+	}
+	if err := candidateScaleAdmissionCommitBudget(input, b.Replay); err != nil {
+		return nil, err
 	}
 	if err := candidateValidateScaleRoutes(base, prior.proof, &cut.Anchor); err != nil {
 		return nil, err

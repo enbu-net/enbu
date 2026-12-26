@@ -16,8 +16,11 @@ import (
 // verified prior Anchor and strict actual OCI object ownership. The
 // original explicit Join approval remains in memory, not pending bytes.
 func PrepareCandidateScaleAdmissionIssuance(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *CandidateScaleAdmissionInput, plan *CandidateCutPlan, retained map[nextwire.ObjectID]CandidateFixtureLocator, b CandidateFixtureBudget, limit int) (*VerifiedCandidateIssuance, error) {
-	if !prior.valid() {
+	if !prior.valid() || input == nil {
 		return nil, artifact.ErrInvalid
+	}
+	if err := candidateScaleAdmissionCommitCount(len(input.Commits), false, b.Replay); err != nil {
+		return nil, err
 	}
 	pending, err := encodeCandidateIssuanceValue(plan, &prior.proof.value, limit, candidateScaleIssuanceKind, 3)
 	if err != nil {
@@ -29,11 +32,17 @@ func VerifyRecoveredCandidateScaleAdmissionIssuance(ctx context.Context, base *C
 	if input == nil {
 		return nil, artifact.ErrInvalid
 	}
+	if err := candidateScaleAdmissionCommitCount(len(input.Commits), false, b.Replay); err != nil {
+		return nil, err
+	}
 	return verifyRecoveredCandidateScaleIssuance(ctx, base, initial, prior, input.intent(), pending, retained, b)
 }
 func verifyRecoveredCandidateScaleIssuance(ctx context.Context, base *CandidateDeltaFixtureReader, initial *CandidateFixtureInput, prior *CandidateScaleAuthorityReceipt, input *candidateScaleAdmissionIntent, pending *CandidateIssuance, retained map[nextwire.ObjectID]CandidateFixtureLocator, b CandidateFixtureBudget) (*VerifiedCandidateIssuance, error) {
-	if base == nil || initial == nil || !prior.valid() || input == nil || len(input.commits) > 1 || pending == nil || pending.reader == nil || pending.body.Prior != prior.proof.value {
+	if base == nil || initial == nil || !prior.valid() || input == nil || pending == nil || pending.reader == nil || pending.body.Prior != prior.proof.value {
 		return nil, artifact.ErrInvalid
+	}
+	if err := candidateScaleAdmissionCommitBudget(input, b.Replay); err != nil {
+		return nil, err
 	}
 	if err := candidateCheckPendingSelection(input, &prior.proof.value, pending); err != nil {
 		return nil, err

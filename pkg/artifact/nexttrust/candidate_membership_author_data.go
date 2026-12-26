@@ -10,6 +10,9 @@ import (
 )
 
 func candidateAuthorMembershipData(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, change *CandidateMembershipChange, cut *nextwire.Anchor, key []byte, b CandidateFirstCutBudget) ([][]byte, []byte, bool, error) {
+	return candidateAuthorMembershipDataMode(ctx, reader, old, change, cut, key, b, false)
+}
+func candidateAuthorMembershipDataMode(ctx context.Context, reader candidateObjectReader, old *candidateMembershipContext, change *CandidateMembershipChange, cut *nextwire.Anchor, key []byte, b CandidateFirstCutBudget, multiDirect bool) ([][]byte, []byte, bool, error) {
 	s := old.scope
 	records, err := candidateCommitRecords(ctx, reader, s, change.Commits, b.Fixture)
 	if err != nil {
@@ -30,7 +33,7 @@ func candidateAuthorMembershipData(ctx context.Context, reader candidateObjectRe
 	if err != nil {
 		return nil, nil, false, err
 	}
-	history, err := candidateAuthorMembershipHistory(ctx, reader, old, records, cut, key, b.Fixture)
+	history, err := candidateAuthorMembershipHistoryMode(ctx, reader, old, records, cut, key, b.Fixture, multiDirect)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -54,6 +57,10 @@ func candidateAuthorMembershipMaterial(ctx context.Context, reader candidateObje
 	var out [][]byte
 	seen := make(map[nextwire.ObjectID]bool)
 	remaining := b.MaxPlanBytes
+	origins, err := candidateMembershipCommitRoots(records, change.Commits)
+	if err != nil {
+		return nil, err
+	}
 	for i := range core.live {
 		v := &core.live[i]
 		if v.Previous != nil {
@@ -63,8 +70,8 @@ func candidateAuthorMembershipMaterial(ctx context.Context, reader candidateObje
 			continue
 		}
 		loc := &old.snapshotRoot
-		if len(records) == 1 && v.Version.Commit == records[0].ref.Statement {
-			loc = &change.Commits[0]
+		if origin, ok := origins[v.Version.Commit]; ok {
+			loc = &origin
 		}
 		chunks, err := candidateAuthorValueChunks(ctx, reader, old.scope.trust.anchor, v.Value, loc, b)
 		if err != nil {
@@ -118,4 +125,28 @@ func candidateSealGenericMembership(ctx context.Context, s *candidateAuthenticat
 		return nil, err
 	}
 	return &CandidateCutPlan{Cut: CandidateFixtureCut{Anchor: locs[0], Snapshot: locs[1], Coverage: locs[2]}, Bundles: bundles}, nil
+}
+
+// Each introducing root is independently authenticated by candidateCommitRecords.
+// Require exact ref/index correspondence and unique statement, not an implicit
+// first-root fallback. Snapshot versions are handled by their existing own root.
+func candidateMembershipCommitRoots(records []*replayRecord, locs []CandidateFixtureLocator) (map[nextwire.StatementID]CandidateFixtureLocator, error) {
+	if len(records) != len(locs) {
+		return nil, ErrReference
+	}
+	if len(records) == 0 {
+		return map[nextwire.StatementID]CandidateFixtureLocator{}, nil
+	}
+	out := make(map[nextwire.StatementID]CandidateFixtureLocator, len(records))
+	for i, r := range records {
+		loc := locs[i]
+		if !r.valid() || !candidateScaleReceiptLocator(&loc, r.ref, CandidateFixtureCommitRoot) {
+			return nil, ErrReference
+		}
+		if _, duplicate := out[r.ref.Statement]; duplicate {
+			return nil, ErrCandidateCoverageMismatch
+		}
+		out[r.ref.Statement] = loc
+	}
+	return out, nil
 }
