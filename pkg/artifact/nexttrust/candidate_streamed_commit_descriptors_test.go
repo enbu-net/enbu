@@ -36,6 +36,11 @@ type streamedDescriptorTestFixture struct {
 // not accepted authority proof. No new production authoring flow.
 func streamedDescriptorTestPrefix(t *testing.T, w nextwire.WorkspaceID, s nextwire.ScopeID, blob *nextwire.BlobMaterial, b CandidateCreationBudget) ([]byte, []byte, nextwire.RecordRef) {
 	t.Helper()
+	return streamedDescriptorTestMultiPrefix(t, w, s, []*nextwire.BlobMaterial{blob}, b)
+}
+
+func streamedDescriptorTestMultiPrefix(t *testing.T, w nextwire.WorkspaceID, s nextwire.ScopeID, blobs []*nextwire.BlobMaterial, b CandidateCreationBudget) ([]byte, []byte, nextwire.RecordRef) {
+	t.Helper()
 	signer, e := signing.NewSoftwareSigner(bytes.Repeat([]byte{207}, signing.SoftwareSeedSize))
 	if e != nil {
 		t.Fatal(e)
@@ -54,9 +59,13 @@ func streamedDescriptorTestPrefix(t *testing.T, w nextwire.WorkspaceID, s nextwi
 		t.Fatal(e)
 	}
 	anchor := nextwire.RecordRef{Statement: nextwire.StatementID{41}, Object: nextwire.ObjectID{42}}
-	creation := &nextwire.Creation{Anchor: anchor, Nonce: artifact.ID{43}}
-	val := &nextwire.ArtifactValue{Metadata: nextwire.Metadata{Name: "synthetic streamed descriptor", MediaType: "application/octet-stream", Merge: nextwire.MergeOpaque, Tags: []string{}, Annotations: map[string]string{}}, Material: nextwire.ArtifactMaterial{Blob: blob}}
-	ch := &nextwire.ChangesPayload{ObservedAnchor: anchor, Edits: []nextwire.Edit{{Artifact: nextwire.CreatedArtifactID(*creation), Create: creation, Observed: []nextwire.VersionID{}, Value: val}}}
+	ch := &nextwire.ChangesPayload{ObservedAnchor: anchor, Edits: make([]nextwire.Edit, 0, len(blobs))}
+	for i, blob := range blobs {
+		creation := &nextwire.Creation{Anchor: anchor, Nonce: artifact.ID{43 + byte(i)}}
+		val := &nextwire.ArtifactValue{Metadata: nextwire.Metadata{Name: "synthetic streamed descriptor", MediaType: "application/octet-stream", Merge: nextwire.MergeOpaque, Tags: []string{}, Annotations: map[string]string{}}, Material: nextwire.ArtifactMaterial{Blob: blob}}
+		ch.Edits = append(ch.Edits, nextwire.Edit{Artifact: nextwire.CreatedArtifactID(*creation), Create: creation, Observed: []nextwire.VersionID{}, Value: val})
+	}
+
 	plain, e := nextwire.EncodeChangesPayload(ch, b.Fixture.Payload)
 	if e != nil {
 		t.Fatal(e)
@@ -97,14 +106,20 @@ func streamedDescriptorTestPrefix(t *testing.T, w nextwire.WorkspaceID, s nextwi
 	}
 	defer clear(decrypted)
 	decoded, e := nextwire.DecodeChangesPayload(decrypted, b.Fixture.Payload)
-	if e != nil || len(decoded.Edits) != 1 || decoded.Edits[0].Value == nil || decoded.Edits[0].Value.Material.Blob == nil {
+	if e != nil || len(decoded.Edits) != len(blobs) {
 		t.Fatal(e)
 	}
-	observed := decoded.Edits[0].Value.Material.Blob
-	defer clear(observed.DEK)
-	if observed.Size != blob.Size || observed.SHA256 != blob.SHA256 || !slices.Equal(observed.Chunks, blob.Chunks) || !bytes.Equal(observed.DEK, blob.DEK) {
-		t.Fatal("fixture Changes do not reference exact streamed material")
+	for i, blob := range blobs {
+		if decoded.Edits[i].Artifact != ch.Edits[i].Artifact || decoded.Edits[i].Value == nil || decoded.Edits[i].Value.Material.Blob == nil {
+			t.Fatal("exact signed edit order/identity")
+		}
+		observed := decoded.Edits[i].Value.Material.Blob
+		defer clear(observed.DEK)
+		if observed.Size != blob.Size || observed.SHA256 != blob.SHA256 || !slices.Equal(observed.Chunks, blob.Chunks) || !bytes.Equal(observed.DEK, blob.DEK) {
+			t.Fatal("fixture Changes do not reference exact streamed material")
+		}
 	}
+
 	return record, changes, ref
 }
 

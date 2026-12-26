@@ -86,3 +86,41 @@ This slice does not address multiple materials, durable availability,
 actual signing authorization, publication, product activation or
 live registry behavior. Prior streamed-memory measurements refer to
 the separately tested primitive, not this descriptor refactoring.
+
+## Multiple material observations, separate extension
+
+Candidate-only batch readback accepts an explicitly bounded ordered
+list of materials, each independently verified through the existing
+digest/AEAD/size path. The operation decreases remaining plaintext,
+material-request, chunk-position, fetched-plaintext and cumulative
+ciphertext-occurrence budgets before the next material. Any failure,
+including after an earlier material completes, returns no observation
+list. Descriptor construction independently subtracts the same bounds
+again, rejects mixed workspace/scope or incomplete observations, and
+preserves material order and first-occurrence unique physical layers.
+Repeated valid Pack references across materials remain repeated
+logical positions; all reads count against budget, and only matching
+wire and plaintext sizes may share a unique layer. The physical root
+budget separately accounts for unique blob bytes plus the canonical
+index and exact owner-prefix bytes.
+
+Two independently generated material keys and 3 actual readback
+positions yielded five unique root layers and a 1,427-byte physical
+manifest. A separate third signed artifact referring to exact already
+existing material raised independent readback positions to five, with
+the same five unique root layers and a 1,428-byte manifest (distinct
+signed/encrypted Changes prefix). Both fixtures use actual temporary
+ciphertext readback, independently verify the synthetic Commit
+signature and the exact decrypted ordered Changes edits, and compare
+the legacy full byte-bundle locator, layer descriptors, exact OCI
+bytes and physical digest. Reordered material inventory retains the
+logical index but is rejected against the expected original physical
+manifest. The cumulative exact plaintext/chunk/wire boundaries pass
+readback; adding prefix/index must still fit physical-root budget.
+One-unit overages in each aggregate limit, incomplete or mixed
+scope/workspace, contradictory repeated IDs/sizes and missing later
+blob reject without partial result.
+
+This is still structural descriptor evidence, not actual writer
+authorization, a production material reuse rule, durable availability,
+outbox, provider publication, or a deployed/activated path.

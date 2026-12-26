@@ -2,6 +2,7 @@ package nexttrust
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
@@ -39,17 +40,24 @@ func (r *candidateStreamedCommitDescriptorRoot) matches(expected *CandidateOCIRo
 // (actual decrypted matching belongs to the future writer proof).
 // No raw key, material digest or plaintext enters the OCI manifest.
 func candidateDescribeObservedStreamedCommitRoot(owner nextwire.RecordRef, recordWire, changesWire []byte, observed *candidateStreamMaterialReadback, b CandidateCreationBudget, oci CandidateOCIBudget) (*candidateStreamedCommitDescriptorRoot, error) {
-	if observed == nil || !observed.complete || owner.Statement == (nextwire.StatementID{}) || owner.Object == (nextwire.ObjectID{}) || observed.workspace == (nextwire.WorkspaceID{}) || observed.scope == (nextwire.ScopeID{}) {
+	if observed == nil {
 		return nil, artifact.ErrInvalid
 	}
-	count, e := candidateStreamChunkCount(observed.size, b)
-	if e != nil {
-		return nil, e
-	}
-	if len(observed.ordered) != count {
+	return candidateDescribeObservedStreamedCommitRoots(owner, recordWire, changesWire, []candidateStreamMaterialReadback{*observed}, b, oci)
+}
+
+// candidateDescribeObservedStreamedCommitRoots combines independently
+// observed materials in signed edit order. No material/Changes author
+// authorization follows from this structural descriptor result.
+func candidateDescribeObservedStreamedCommitRoots(owner nextwire.RecordRef, recordWire, changesWire []byte, observed []candidateStreamMaterialReadback, b CandidateCreationBudget, oci CandidateOCIBudget) (*candidateStreamedCommitDescriptorRoot, error) {
+	if len(observed) == 0 || len(observed) > b.Fixture.Material.MaxRequests || len(observed) > b.MaxChunks || owner.Statement == (nextwire.StatementID{}) || owner.Object == (nextwire.ObjectID{}) {
 		return nil, artifact.ErrInvalid
 	}
-	prefix, e := candidateStreamedCommitPrefix(owner, recordWire, changesWire, observed, b)
+	first := &observed[0]
+	if first.workspace == (nextwire.WorkspaceID{}) || first.scope == (nextwire.ScopeID{}) {
+		return nil, artifact.ErrInvalid
+	}
+	prefix, e := candidateStreamedCommitPrefix(owner, recordWire, changesWire, first, b)
 	if e != nil {
 		return nil, e
 	}
@@ -57,6 +65,7 @@ func candidateDescribeObservedStreamedCommitRoot(owner nextwire.RecordRef, recor
 	if e != nil {
 		return nil, e
 	}
+
 	loc, e := candidateStreamedDescriptorLocator(owner, inventory, b.MaxPlanBytes, b.MaxChunks+2, oci)
 	if e != nil {
 		return nil, e
@@ -101,16 +110,84 @@ type candidateStreamedDescriptorOccurrence struct {
 	plainBytes uint64
 }
 
-func candidateStreamedUniqueInventory(prefix []candidateFixtureDescriptor, observed *candidateStreamMaterialReadback, b CandidateCreationBudget) ([]candidateFixtureDescriptor, error) {
-	// Prefix is exactly Commit and Changes; a material object cannot
-	// alias their role. Multiple full material positions may repeat
-	// the same checked object, which has one unique inventory layer.
-	if len(prefix) != 2 || prefix[0].Object == prefix[1].Object {
+// Consume a complete material observation using subtraction before casting
+// or addition. MaxFetchedBytes is the existing verifier plaintext budget;
+// MaxPlanBytes additionally bounds cumulative fetched ciphertext
+// occurrences (not merely unique physical root layers).
+func candidateConsumeStreamObservation(remaining *CandidateCreationBudget, observed *candidateStreamMaterialReadback) error {
+	if observed == nil || !observed.complete {
+		return artifact.ErrInvalid
+	}
+	count, e := candidateStreamChunkCount(observed.size, *remaining)
+	if e != nil {
+		return e
+	}
+	if count <= 0 || len(observed.ordered) != count || observed.size > math.MaxInt {
+		return artifact.ErrInvalid
+	}
+	for _, d := range observed.ordered {
+		if d.Bytes == 0 || d.Bytes > math.MaxInt || remaining.MaxPlanBytes <= 0 || d.Bytes > uint64(remaining.MaxPlanBytes) {
+			return nextwire.ErrPayloadBudget
+		}
+		remaining.MaxPlanBytes -= int(d.Bytes)
+	}
+	remaining.MaxMaterialBytes -= int(observed.size)
+	remaining.MaxChunks -= count
+	remaining.Fixture.Material.MaxRequests--
+	remaining.Fixture.Material.MaxChunks -= uint64(count)
+	remaining.Fixture.Material.MaxFetchedBytes -= observed.size
+	return nil
+}
+
+// Fresh readback of every material, with operation-wide budgets consumed
+// before fetching the next. Any failed later material yields no partial
+// observation. No durable retention or authorization claim.
+func candidateObserveStreamedMaterials(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blobs []*nextwire.BlobMaterial, b CandidateCreationBudget) ([]candidateStreamMaterialReadback, error) {
+	if len(blobs) == 0 || len(blobs) > b.Fixture.Material.MaxRequests || len(blobs) > b.MaxChunks || b.MaxChunks > 4096 {
+		return nil, nextwire.ErrPayloadBudget
+	}
+	out := make([]candidateStreamMaterialReadback, 0, len(blobs))
+	for _, blob := range blobs {
+		observed, e := observeCandidateStreamMaterialDescriptors(ctx, workspace, scope, spool, blob, b)
+		if e != nil {
+			return nil, e
+		}
+		if e = candidateConsumeStreamObservation(&b, &observed); e != nil {
+			return nil, e
+		}
+		out = append(out, observed)
+	}
+	return out, nil
+}
+
+func candidateStreamedUniqueInventory(prefix []candidateFixtureDescriptor, observed []candidateStreamMaterialReadback, b CandidateCreationBudget) ([]candidateFixtureDescriptor, error) {
+	// Prefix is exactly Commit and Changes; material references can
+	// repeat across positions/materials, but inventory layers are unique.
+	if len(prefix) != 2 || prefix[0].Object == prefix[1].Object || len(observed) == 0 || b.MaxChunks < 1 || b.MaxChunks > 4096 {
 		return nil, artifact.ErrInvalid
 	}
-	out := make([]candidateFixtureDescriptor, 0, 2+len(observed.ordered))
+	out := make([]candidateFixtureDescriptor, 0, 2+min(b.MaxChunks, 64))
 	out = append(out, prefix...)
-	seen := make(map[nextwire.ObjectID]candidateStreamedDescriptorOccurrence, len(observed.ordered))
+	seen := make(map[nextwire.ObjectID]candidateStreamedDescriptorOccurrence)
+	remaining := b
+	for i := range observed {
+		o := &observed[i]
+		if o.workspace != observed[0].workspace || o.scope != observed[0].scope {
+			return nil, ErrReference
+		}
+		if e := candidateConsumeStreamObservation(&remaining, o); e != nil {
+			return nil, e
+		}
+		var e error
+		out, e = candidateAppendStreamedMaterialInventory(out, o, seen, b)
+		if e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
+}
+
+func candidateAppendStreamedMaterialInventory(out []candidateFixtureDescriptor, observed *candidateStreamMaterialReadback, seen map[nextwire.ObjectID]candidateStreamedDescriptorOccurrence, b CandidateCreationBudget) ([]candidateFixtureDescriptor, error) {
 	left := observed.size
 	for _, d := range observed.ordered {
 		plain := min(left, nextwire.MaterialChunkBytes)
@@ -118,8 +195,7 @@ func candidateStreamedUniqueInventory(prefix []candidateFixtureDescriptor, obser
 		if packLimit <= 0 {
 			return nil, nextwire.ErrPayloadBudget
 		}
-		limit := uint64(packLimit)
-		if plain == 0 || d.Object == (nextwire.ObjectID{}) || d.Object == prefix[0].Object || d.Object == prefix[1].Object || d.Bytes <= plain || d.Bytes > limit {
+		if plain == 0 || d.Object == (nextwire.ObjectID{}) || d.Object == out[0].Object || d.Object == out[1].Object || d.Bytes <= plain || d.Bytes > uint64(packLimit) {
 			return nil, ErrReference
 		}
 		left -= plain
