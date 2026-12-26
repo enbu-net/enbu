@@ -36,8 +36,24 @@ func (s *memberPortSigner) Sign(domain string, body []byte) ([]byte, error) {
 }
 func (s *memberPortSigner) Close() error { (*s.closes)++; return nil }
 
-func TestCandidateAppMemberPortActual(t *testing.T) {
-	t.Parallel()
+type memberPortTestFixture struct {
+	f                          *taggedWorkspaceFixture
+	b                          nexttrust.CandidateCreationBudget
+	readerSigner, writerSigner signing.Signer
+	readerPair                 *age.KeyPair
+	readerID                   nextwire.DeviceID
+	accessFor                  func(nextwire.DeviceID, *age.KeyPair) *nexttrust.CandidateScaleMemberPublicationAccess
+	access                     func() *nexttrust.CandidateScaleMemberPublicationAccess
+	scope                      func() *nextmemberflow.ScopeContext
+	writesNow                  func() int
+	counts                     func() (int, int)
+	open                       func() *nextmemberlocal.Store
+	service                    func(*nextmemberlocal.Store) *nextmemberflow.Service
+	pendingLimit               int
+}
+
+func newMemberPortTestFixture(t *testing.T) *memberPortTestFixture {
+	t.Helper()
 	ctx := t.Context()
 	f := newTaggedWorkspaceFixture(t)
 	ownerSigner, ownerPair := device(t, 1)
@@ -143,8 +159,6 @@ func TestCandidateAppMemberPortActual(t *testing.T) {
 		return s
 	}
 	const pendingLimit = 16 << 20
-	store := open()
-	defer func() { _ = store.Close() }()
 	service := func(s *nextmemberlocal.Store) *nextmemberflow.Service {
 		t.Helper()
 		v, e := nextmemberflow.New(s, f.host, controlRepo, dataRepo, pub, b, pendingLimit)
@@ -153,6 +167,20 @@ func TestCandidateAppMemberPortActual(t *testing.T) {
 		}
 		return v
 	}
+
+	return &memberPortTestFixture{f: f, b: b, readerSigner: readerSigner, writerSigner: writerSigner, readerPair: readerPair, readerID: readerID, accessFor: accessFor, access: access, scope: scope, writesNow: writesNow, counts: counts, open: open, service: service, pendingLimit: pendingLimit}
+}
+func TestCandidateAppMemberPortActual(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newMemberPortTestFixture(t)
+	f, b := fx.f, fx.b
+	readerSigner, writerSigner, readerPair, readerID := fx.readerSigner, fx.writerSigner, fx.readerPair, fx.readerID
+	accessFor, access, scope := fx.accessFor, fx.access, fx.scope
+	writesNow, counts := fx.writesNow, fx.counts
+	open, service, pendingLimit := fx.open, fx.service, fx.pendingLimit
+	store := open()
+	defer func() { _ = store.Close() }()
 
 	a := access()
 	owner := app.NextCandidateMemberIdentity{Workspace: a.Expected.Workspace, Scope: a.Expected.Scope, Device: a.Device}

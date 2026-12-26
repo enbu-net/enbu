@@ -31,7 +31,7 @@ func HandleNextCandidateApproval(ctx context.Context, w *desktop.NextCandidateAp
 	}
 	method := candidateApprovalMethod(ctx, w, msg.Method)
 	if !method.IsValid() {
-		reply.Error = &Error{Code: codeMethodNotFound, Message: "method not found"}
+		reply.Error = &Error{Code: codeMethodNotFound, Message: candidateMethodNotFound}
 		return json.Marshal(reply)
 	}
 	args, err := decodeCandidateApprovalParams(method.Type(), msg.Params)
@@ -92,9 +92,12 @@ func decodeCandidateApprovalParams(t reflect.Type, raw json.RawMessage) ([]refle
 // encoding/json v1 otherwise silently resolves duplicate keys and matches
 // field names case-insensitively. Inputs here are primitive positional args.
 func decodeCandidateApprovalMessage(raw []byte) (message, error) {
+	return decodeCandidateMessageBounded(raw, 16<<10)
+}
+func decodeCandidateMessageBounded(raw []byte, limit int) (message, error) {
 	var out message
 	invalid := errors.New("invalid approval request")
-	if len(raw) > 16<<10 || !utf8.Valid(raw) {
+	if len(raw) > limit || !utf8.Valid(raw) {
 		return out, invalid
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
