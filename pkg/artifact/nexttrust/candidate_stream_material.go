@@ -201,58 +201,109 @@ func verifyCandidateStreamedMaterial(ctx context.Context, workspace nextwire.Wor
 	return err
 }
 func verifyCandidateStreamedMaterialInner(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) error {
+	_, err := candidateReadStreamedMaterial(ctx, workspace, scope, spool, blob, b, false)
+	return err
+}
+
+// candidateStreamMaterialReadback contains only exact observed public
+// material descriptor facts, never a DEK or ciphertext/clear bytes.
+// Descriptor collection is opt-in: prior verifier/primitive do not
+// allocate an inventory that they do not use.
+type candidateStreamMaterialReadback struct {
+	workspace nextwire.WorkspaceID
+	scope     nextwire.ScopeID
+	size      uint64
+	digest    nextwire.Digest
+	ordered   []candidateFixtureDescriptor
+	complete  bool
+}
+
+// The full same independent check derives this inventory freshly;
+// no caller or spool controls declared object size or trust result.
+func observeCandidateStreamMaterialDescriptors(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) (candidateStreamMaterialReadback, error) {
+	return secretmem.Run(func() (candidateStreamMaterialReadback, error) {
+		return candidateReadStreamedMaterial(ctx, workspace, scope, spool, blob, b, true)
+	})
+}
+func candidateReadStreamedMaterial(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget, collect bool) (candidateStreamMaterialReadback, error) {
 	if spool == nil || blob == nil || len(blob.DEK) != 32 || workspace == (nextwire.WorkspaceID{}) || scope == (nextwire.ScopeID{}) {
-		return artifact.ErrInvalid
+		return candidateStreamMaterialReadback{}, artifact.ErrInvalid
 	}
 	count, err := candidateStreamChunkCount(blob.Size, b)
 	if err != nil {
-		return err
+		return candidateStreamMaterialReadback{}, err
 	}
 	if len(blob.Chunks) != count {
-		return artifact.ErrInvalid
+		return candidateStreamMaterialReadback{}, artifact.ErrInvalid
 	}
 	h := sha256.New()
+	var observed []candidateFixtureDescriptor
+	if collect {
+		observed = make([]candidateFixtureDescriptor, 0, count)
+	}
 	left, planLeft := blob.Size, b.MaxPlanBytes
 	for _, id := range blob.Chunks {
 		if err := ctx.Err(); err != nil {
-			return err
+			return candidateStreamMaterialReadback{}, err
 		}
 		expected := int(min(left, nextwire.MaterialChunkBytes))
 		limit := min(b.Fixture.MaxPackBytes, b.Fixture.Material.MaxPackBytes, expected+512, planLeft)
 		if limit <= 0 {
-			return nextwire.ErrPayloadBudget
+			return candidateStreamMaterialReadback{}, nextwire.ErrPayloadBudget
 		}
-		raw, e := spool.ReadMaterial(ctx, id, limit)
+		plain, wireBytes, e := candidateReadStreamedChunk(ctx, workspace, scope, spool, id, blob.DEK, expected, limit)
 		if e != nil {
-			return e
+			return candidateStreamMaterialReadback{}, e
 		}
-		if len(raw) == 0 || len(raw) > limit {
-			return nextwire.ErrPayloadBudget
-		}
-		planLeft -= len(raw)
-		p, got, e := nextwire.DecodePack(raw, limit)
-		if e != nil {
-			return e
-		}
-		if got != id || p.Workspace != workspace || p.Scope != scope || p.Content != nextwire.Material {
-			return ErrReference
-		}
-		plain, e := candidateOpenPack(p, blob.DEK, expected)
-		if e != nil {
-			return e
-		}
-		if len(plain) != expected {
+		if wireBytes <= 0 || wireBytes > planLeft {
 			clear(plain)
-			return ErrReference
+			return candidateStreamMaterialReadback{}, nextwire.ErrPayloadBudget
 		}
+		planLeft -= wireBytes
 		_, _ = h.Write(plain)
 		clear(plain)
+		if collect {
+			observed = append(observed, candidateFixtureDescriptor{Object: id, Bytes: uint64(wireBytes)})
+		}
 		left -= uint64(expected)
 	}
 	var got nextwire.Digest
 	copy(got[:], h.Sum(nil))
 	if left != 0 || got != blob.SHA256 {
-		return ErrCandidateMaterialDigest
+		return candidateStreamMaterialReadback{}, ErrCandidateMaterialDigest
 	}
-	return ctx.Err()
+	if err = ctx.Err(); err != nil {
+		return candidateStreamMaterialReadback{}, err
+	}
+	return candidateStreamMaterialReadback{workspace: workspace, scope: scope, size: blob.Size, digest: got, ordered: observed, complete: true}, nil
+}
+
+// Independently check the exact one bounded encrypted Pack before
+// returning ephemeral plaintext and observed wire size to the caller's
+// aggregate digest loop. The caller clears plaintext and never retains
+// the raw ciphertext object.
+func candidateReadStreamedChunk(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, id nextwire.ObjectID, dek []byte, expected, limit int) ([]byte, int, error) {
+	raw, e := spool.ReadMaterial(ctx, id, limit)
+	if e != nil {
+		return nil, 0, e
+	}
+	if len(raw) == 0 || len(raw) > limit {
+		return nil, 0, nextwire.ErrPayloadBudget
+	}
+	p, got, e := nextwire.DecodePack(raw, limit)
+	if e != nil {
+		return nil, 0, e
+	}
+	if got != id || p.Workspace != workspace || p.Scope != scope || p.Content != nextwire.Material {
+		return nil, 0, ErrReference
+	}
+	plain, e := candidateOpenPack(p, dek, expected)
+	if e != nil {
+		return nil, 0, e
+	}
+	if len(plain) != expected {
+		clear(plain)
+		return nil, 0, ErrReference
+	}
+	return plain, len(raw), nil
 }

@@ -38,17 +38,43 @@ func EncodeCandidateOCIFixtureRoot(bundle *CandidateFixtureBundle, loc *Candidat
 		return nil, ErrReference
 	}
 	config := []byte("{}")
-	m := ocispec.Manifest{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageManifest, Config: ocispec.Descriptor{MediaType: ocispec.MediaTypeEmptyJSON, Digest: digest.FromBytes(config), Size: int64(len(config))}, Annotations: candidateFixtureOCIAnnotations(loc), Layers: make([]ocispec.Descriptor, 0, len(bundle.Objects))}
+	configDescriptor := candidateFixtureOCIConfig()
+	layers := make([]ocispec.Descriptor, 0, len(bundle.Objects))
 	blobs := make([]CandidateOCIFixtureBlob, 0, len(bundle.Objects)+1)
-	blobs = append(blobs, CandidateOCIFixtureBlob{Descriptor: m.Config, Bytes: config})
+	blobs = append(blobs, CandidateOCIFixtureBlob{Descriptor: configDescriptor, Bytes: config})
 	for _, raw := range bundle.Objects {
 		if len(raw) == 0 {
 			return nil, artifact.ErrInvalid
 		}
 		d := ocispec.Descriptor{MediaType: candidateObjectMedia, Digest: digest.FromBytes(raw), Size: int64(len(raw))}
-		m.Layers = append(m.Layers, d)
+		layers = append(layers, d)
 		blobs = append(blobs, CandidateOCIFixtureBlob{Descriptor: d, Bytes: raw})
 	}
+	enc, err := candidateEncodeFixtureOCIManifest(loc, layers, b)
+	if err != nil {
+		return nil, err
+	}
+	return &CandidateOCIFixtureEncodedRoot{Binding: enc.binding, Manifest: enc.manifest, ManifestBytes: enc.wire, Blobs: blobs}, nil
+}
+
+type candidateFixtureOCIManifestEncoding struct {
+	binding  CandidateOCIRootBinding
+	manifest ocispec.Descriptor
+	wire     []byte
+}
+
+func candidateFixtureOCIConfig() ocispec.Descriptor {
+	config := []byte("{}")
+	return ocispec.Descriptor{MediaType: ocispec.MediaTypeEmptyJSON, Digest: digest.FromBytes(config), Size: int64(len(config))}
+}
+
+// Shared exact existing fixture encoding; descriptor-only result does
+// not accidentally occupy the full-bundle publisher type.
+func candidateEncodeFixtureOCIManifest(loc *CandidateFixtureLocator, layers []ocispec.Descriptor, b CandidateOCIBudget) (*candidateFixtureOCIManifestEncoding, error) {
+	if loc == nil || len(layers) == 0 || len(layers) > b.MaxObjectsPerRoot || b.MaxManifestBytes <= 0 || b.MaxManifestBytes > 64<<20 {
+		return nil, artifact.ErrInvalid
+	}
+	m := ocispec.Manifest{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageManifest, Config: candidateFixtureOCIConfig(), Annotations: candidateFixtureOCIAnnotations(loc), Layers: layers}
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
@@ -60,8 +86,9 @@ func EncodeCandidateOCIFixtureRoot(bundle *CandidateFixtureBundle, loc *Candidat
 		return nil, err
 	}
 	binding := CandidateOCIRootBinding{Locator: *loc, Manifest: CandidateOCIManifestID(sha256.Sum256(raw))}
-	return &CandidateOCIFixtureEncodedRoot{Binding: binding, Manifest: ocispec.Descriptor{MediaType: m.MediaType, Digest: digest.FromBytes(raw), Size: int64(len(raw))}, ManifestBytes: raw, Blobs: blobs}, nil
+	return &candidateFixtureOCIManifestEncoding{binding: binding, manifest: ocispec.Descriptor{MediaType: m.MediaType, Digest: digest.FromBytes(raw), Size: int64(len(raw))}, wire: raw}, nil
 }
+
 func candidateFixtureOCIAnnotations(loc *CandidateFixtureLocator) map[string]string {
 	return map[string]string{
 		"enbu.fixture.root":            hex.EncodeToString(loc.Root[:]),
