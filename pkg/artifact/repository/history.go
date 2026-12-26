@@ -119,6 +119,9 @@ func (w *Workspace) openHistoryGrant(ctx context.Context, store storage.Store, e
 		if parent == nil || !w.controls.approvedGrant(g, &grant) || !parent.decision.Allowed(deviceName(grant.Author), policy.PolicyChange, policy.Target{}) {
 			return nil, artifact.ErrAuthority
 		}
+		if w.controls.lapsedGrant(g, &grant) {
+			continue // a newer grant may follow
+		}
 		manager := parent.control.principal(grant.Author)
 		if manager == nil {
 			return nil, artifact.ErrAuthority

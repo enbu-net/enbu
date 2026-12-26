@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha512"
 	"encoding/hex"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -154,5 +155,46 @@ func decodeHex(t *testing.T, dst []byte, s string) {
 	t.Helper()
 	if _, err := hex.Decode(dst, []byte(s)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The storage goes back to what it held before a removal. A device that
+// already accepted the removal keeps it, from its verified local copies, instead
+// of returning to the older members, key or files.
+func TestArtifactStorageRollbackDoesNotUndoARemoval(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	backend, older := storagetest.NewMemory(), storagetest.NewMemory()
+	admin := artifactSimulationApp(t, backend)
+	writer := artifactSimulationApp(t, backend)
+	loc, err := admin.ArtifactInit(ctx, artifactFixtureURL)
+	artifactOK(t, err)
+	device := enrollArtifactActor(t, admin, writer, loc)
+	_, err = writer.ArtifactApply(ctx, loc, artifactInputs())
+	artifactOK(t, err)
+	for _, kind := range []storage.Kind{
+		storage.ArtifactControl, storage.ArtifactKeys, storage.ArtifactCheckpoint, storage.ArtifactBaseline,
+		storage.ArtifactInventory, storage.ArtifactManifest, storage.ArtifactChunk, storage.ArtifactChanges, storage.ArtifactCommit,
+	} {
+		revs, err := backend.Discover(ctx, kind)
+		artifactOK(t, err)
+		for _, rev := range revs {
+			head, err := backend.FetchHead(ctx, kind, rev)
+			artifactOK(t, err)
+			artifactOK(t, older.Publish(ctx, storage.Object{Kind: kind, Rev: rev, Head: head}))
+		}
+	}
+	_, err = admin.ArtifactRemoveMember(ctx, loc, device)
+	artifactOK(t, err)
+	before, err := admin.ArtifactQuery(ctx, loc)
+	artifactOK(t, err)
+
+	for _, source := range []storage.Store{older, backend} {
+		admin.Storage = source
+		after, err := admin.ArtifactQuery(ctx, loc)
+		artifactOK(t, err)
+		if after.Control != before.Control || after.Keys != before.Keys || !reflect.DeepEqual(after.Artifacts, before.Artifacts) {
+			t.Fatal("older storage changed what the device had accepted")
+		}
 	}
 }

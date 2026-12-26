@@ -191,6 +191,21 @@ func (w *Workspace) retirement(ctx context.Context, epoch *Epoch, ref artifact.D
 	if err != nil {
 		return nil, err
 	}
+	out, err := w.readRetirement(ctx, epoch, c)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) > 0 {
+		if err := w.verifyRetirement(ctx, out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// readRetirement returns the plan a cut signs, whose author was allowed to
+// retire objects. It does not check the plan against the current register.
+func (w *Workspace) readRetirement(ctx context.Context, epoch *Epoch, c *Checkpoint) ([]RetiredObject, error) {
 	if c.Retirement == nil {
 		return nil, nil
 	}
@@ -203,12 +218,18 @@ func (w *Workspace) retirement(ctx context.Context, epoch *Epoch, ref artifact.D
 			return nil, artifact.ErrInvalid
 		}
 	}
-	if len(out) > 0 {
-		if err := w.verifyRetirement(ctx, c, out); err != nil {
-			return nil, err
-		}
+	if len(out) > 0 && !w.mayRetire(c) {
+		return nil, artifact.ErrAuthority
 	}
 	return out, nil
+}
+
+func (w *Workspace) mayRetire(c *Checkpoint) bool {
+	if len(c.Parents) != 1 {
+		return false
+	}
+	parent := w.controls.records[c.Parents[0]]
+	return parent != nil && parent.decision.Allowed(deviceName(c.Author), policy.HistoryCompact, policy.Target{Env: scopeName(c.Scope)})
 }
 
 func (w *Workspace) canPrune(key signing.PublicKey) error {
@@ -226,12 +247,7 @@ func (w *Workspace) canPrune(key signing.PublicKey) error {
 	return nil
 }
 
-func (w *Workspace) verifyRetirement(ctx context.Context, c *Checkpoint, jobs []RetiredObject) error {
-	parent := w.controls.records[c.Parents[0]]
-	target := policy.Target{Env: scopeName(c.Scope)}
-	if len(c.Parents) != 1 || parent == nil || !parent.decision.Allowed(deviceName(c.Author), policy.HistoryCompact, target) {
-		return artifact.ErrAuthority
-	}
+func (w *Workspace) verifyRetirement(ctx context.Context, jobs []RetiredObject) error {
 	live := objectSet{}
 	space := w.controls.Head.control.space(w.epoch.Scope)
 	if space == nil || space.Checkpoint == nil {
@@ -247,7 +263,10 @@ func (w *Workspace) verifyRetirement(ctx context.Context, c *Checkpoint, jobs []
 		}
 	}
 	for _, job := range jobs {
-		if live[job] {
+		// Deleting a Commit is safe only while its receipts keep the edits
+		// based on it verifiable. One without receipts was never accepted
+		// here: it may be waiting for recovery on some device.
+		if live[job] || job.Kind == storage.ArtifactCommit && !w.register.Applied(job.ID) {
 			return artifact.ErrInvalid
 		}
 	}
