@@ -64,8 +64,9 @@ func compareLocal(f *os.File, size int64, expected []byte) error {
 		end := min(start+len(buf), len(expected))
 		part := buf[:end-start]
 		if _, err := io.ReadFull(f, part); err != nil {
-			if start > 0 && errors.Is(err, io.EOF) {
-				return io.ErrUnexpectedEOF
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				// The file became shorter after the stat.
+				return storage.ErrCorrupt
 			}
 			return err
 		}
@@ -130,10 +131,11 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 	path := revisionDir + "/" + name
 	if existing, size, err := openLocal(root, path); err == nil {
 		defer func() { _ = existing.Close() }()
-		if err := compareLocal(existing, size, data); err != nil {
+		err := compareLocal(existing, size, data)
+		if errors.Is(err, storage.ErrCorrupt) {
 			return fmt.Errorf("%s already holds different content: %w", name, err)
 		}
-		return nil
+		return err
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}

@@ -192,7 +192,9 @@ func TestCompareLocalWholeFile(t *testing.T) {
 	}{
 		{"equal", data, nil},
 		{"wrong-last-byte", append(bytes.Clone(data[:len(data)-1]), 8), storage.ErrCorrupt},
-		{"shortened", data[:len(data)-1], io.ErrUnexpectedEOF},
+		{"shortened", data[:len(data)-1], storage.ErrCorrupt},
+		{"shortened-at-a-chunk", data[:32<<10], storage.ErrCorrupt},
+		{"emptied", nil, storage.ErrCorrupt},
 		{"extended", append(bytes.Clone(data), 9), storage.ErrCorrupt},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
