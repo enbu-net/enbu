@@ -112,6 +112,8 @@
   "error_auth_extra_scopes": "GitHub が enbu の求めた以上の権限を付けました。以前の承認が残っていることが多いです。GitHub の Settings → Applications → Authorized OAuth Apps で enbu を取り消してから、もう一度サインインしてください。",
   "error_keyring_locked": "OS のキーリングがロックされています。デスクトップにログインするなどしてロックを解除し、もう一度試してください。",
   "error_output_unreadable": "{file} は enbu が読める dotenv ファイルではありません。",
+  "error_install_folder_denied": "{path} に書き込めません。ユーザーフォルダの中など、別のフォルダを選んでからもう一度インストールしてください。",
+  "error_install_busy": "このフォルダの enbu が、インストールや更新の途中か、まだ動いています。enbu のウィンドウをすべて閉じ、更新した直後なら一度起動し直してから、もう一度インストールしてください。",
   "error_file_path_invalid": "{path} にはファイルを置けません。このフォルダの中の相対パスで、.git・エディタの設定・enbu 自身のファイル以外の場所を選んでください。",
   "error_file_too_large": "{path} はこの操作で扱えるサイズを超えています。",
   "error_update_unverified": "ダウンロードした更新は署名の検証に失敗したため、インストールしていません。",

@@ -4,10 +4,13 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -322,5 +325,109 @@ func TestRetryCanStageBesideAnUnremovableDirectory(t *testing.T) {
 	}
 	if got := readFile(t, target); got != "complete" {
 		t.Fatalf("installed %q", got)
+	}
+}
+
+// Installing while another enbu holds the installation says so, so the
+// setup program can tell the person to close it instead of failing blindly.
+func TestInstallExecutableReportsAHeldInstallation(t *testing.T) {
+	t.Parallel()
+	target := filepath.Join(t.TempDir(), "enbu")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := LockInstallation(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	err = InstallExecutable(target, strings.NewReader("new"))
+	if !errors.Is(err, ErrInUse) {
+		t.Fatalf("InstallExecutable() = %v, want ErrInUse", err)
+	}
+	if body, _ := os.ReadFile(target); string(body) != "old" {
+		t.Fatalf("installation changed to %q", body)
+	}
+}
+
+// A target.old that cannot be removed (on Windows, the copy an update moved
+// aside and that still runs) reports the installation as in use and leaves
+// the app in place.
+func TestInstallWindowsReportsAnOldCopyInTheWay(t *testing.T) { //nolint:paralleltest // replaces removeOld and renameAside.
+	dir := t.TempDir()
+	target := filepath.Join(dir, "enbu-desktop.exe")
+	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target+".old", []byte("running"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Windows refuses to delete or replace the running copy in target.old.
+	removeOld = func(string) error { return fs.ErrPermission }
+	renameAside = func(string, string) error { return fs.ErrPermission }
+	t.Cleanup(func() { removeOld, renameAside = os.Remove, os.Rename })
+	archive := filepath.Join(dir, "update.exe")
+	if err := os.WriteFile(archive, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Install(context.Background(), "windows", open(t, archive), target)
+	if !errors.Is(err, ErrInUse) {
+		t.Fatalf("Install() = %v, want ErrInUse", err)
+	}
+	if got := readFile(t, target); got != "old" {
+		t.Errorf("target = %q, want old", got)
+	}
+}
+
+func TestInstallWindowsTreatsOtherObstructionsAsErrors(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "enbu-desktop.exe")
+	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(target+".old", "something"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(dir, "update.exe")
+	if err := os.WriteFile(archive, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Install(context.Background(), "windows", open(t, archive), target)
+	if err == nil || errors.Is(err, ErrInUse) {
+		t.Fatalf("Install() = %v, want an error that is not ErrInUse", err)
+	}
+	if got := readFile(t, target); got != "old" {
+		t.Errorf("target = %q, want old", got)
+	}
+}
+
+// A folder that refuses the lock or the staging copy is reported as not
+// writable, so the setup program can ask for another folder.
+func TestInstallExecutableReportsAnUnwritableFolder(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory modes do not stop this user from writing")
+	}
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{"lock", 0o300},
+		{"staging", 0o500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.Chmod(dir, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			target := filepath.Join(dir, "enbu")
+			err := InstallExecutable(target, strings.NewReader("new"))
+			if !errors.Is(err, ErrNotWritable) || !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("InstallExecutable() = %v, want ErrNotWritable and its cause", err)
+			}
+		})
 	}
 }
