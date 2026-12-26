@@ -8,6 +8,7 @@ export {
 
 export {
     AuthStatus,
+    DisplayPreferencesState,
     IdentityDiagnosis,
     OAuthStart,
     OAuthState,

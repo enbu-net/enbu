@@ -1,11 +1,12 @@
 import { createStore } from "./store";
+import { AppError } from "./app-error";
 import { isOneOf, isRecord } from "./guards";
 
 /**
  * The person's display and clipboard settings, one JSON object like VS Code's
  * settings.json. The settings screen edits it as a form or as JSON; both
- * write the same object. It lives in localStorage, so each host (the desktop
- * app, VS Code, the browser preview) keeps its own. The language is not here:
+ * write the same object. Desktop uses durable native storage; VS Code and
+ * the browser preview keep their own localStorage. The language is not here:
  * Paraglide keeps it, and the settings screen shows it beside these.
  */
 
@@ -107,16 +108,24 @@ export function parseSettings(value: unknown, allowed: readonly string[] = []): 
   });
 }
 
-/** The saved settings; a value that is missing or invalid takes its default. */
-export function readSettings(): Settings {
+function decodeLocalSettings(raw: string | null): Settings {
   let saved: unknown;
   try {
-    saved = JSON.parse(localStorage.getItem(settingsStorageKey) ?? "{}");
+    saved = JSON.parse(raw ?? "{}");
   } catch {
     return { ...defaultSettings };
   }
   if (!isRecord(saved)) return { ...defaultSettings };
   return fromRecord(saved, () => {});
+}
+
+/** The saved settings; a value that is missing or invalid takes its default. */
+export function readSettings(): Settings {
+  try {
+    return decodeLocalSettings(localStorage.getItem(settingsStorageKey));
+  } catch {
+    return { ...defaultSettings };
+  }
 }
 
 function saveSettings(settings: Settings) {
@@ -127,24 +136,213 @@ function saveSettings(settings: Settings) {
   }
 }
 
-const store = createStore<Settings>(readSettings());
+/** The desktop writes a complete preference document through its native host. */
+export type SettingsPersistence = {
+  load: () => Promise<unknown>;
+  save: (previous: Settings | null, settings: Settings) => Promise<void>;
+  setBusy?: (busy: boolean) => Promise<void>;
+};
 
-export const getSettings = store.get;
+type Pending = {
+  patch: Partial<Settings>;
+  result: Promise<boolean>;
+  complete: (saved: boolean) => void;
+};
 
-export const subscribeSettings = store.subscribe;
-
-/** Reads the saved settings again, as on startup. */
-export function loadSettings(): Settings {
-  store.set(readSettings());
-  return store.get();
+function pendingWrite(patch: Partial<Settings>): Pending {
+  let complete!: (saved: boolean) => void;
+  const result = new Promise<boolean>((resolve) => {
+    complete = resolve;
+  });
+  return { patch, result, complete };
 }
 
-/** Saves and applies settings at once. Throws SettingsError for an invalid value. */
-export function updateSettings(change: Partial<Settings>) {
-  const next = parseSettings({ ...store.get(), ...change });
-  saveSettings(next);
-  store.set(next);
+// Keep committed preferences separate from pending UI requests. Coalesce
+// queued patches, never carry a failed write into an unrelated later edit.
+export function createSettingsState(
+  read: () => Settings,
+  write: (settings: Settings) => void,
+  migrate: () => Settings = read,
+) {
+  const store = createStore<Settings>(read());
+  const requested = createStore<Settings>(store.get());
+  const status = createStore({ saving: false, failed: false, available: true });
+  let persistence: SettingsPersistence | undefined;
+  let initialized = false;
+  let draining = false;
+  let releasing = false;
+  let queued: Pending | undefined;
+  let writing: Pending | undefined;
+  let drainResult: Promise<boolean> | undefined;
+  let closing = false;
+
+  function updateRequested() {
+    requested.set({ ...store.get(), ...writing?.patch, ...queued?.patch });
+  }
+
+  function apply(next: Settings) {
+    write(next);
+    store.set(next);
+    updateRequested();
+  }
+
+  async function initialize(native: SettingsPersistence): Promise<void> {
+    persistence = native;
+    status.set({ saving: true, available: false });
+    initialized = false;
+    try {
+      const saved = await native.load();
+      const next = saved === null ? migrate() : parseSettings(saved);
+      if (saved === null) await native.save(null, next);
+      apply(next);
+      initialized = true;
+      status.set({ failed: false, available: true });
+    } catch (err) {
+      console.error("loading desktop preferences failed", err);
+      initialized = false;
+      status.set({ failed: true });
+    } finally {
+      status.set({ saving: false });
+    }
+  }
+
+  async function writeQueued(native: SettingsPersistence): Promise<boolean> {
+    let allSaved = true;
+    while (queued) {
+      const job = queued;
+      queued = undefined;
+      writing = job;
+      let saved = false;
+      try {
+        if (!initialized) throw new Error("native settings not available");
+        const previous = store.get();
+        const next = parseSettings({ ...previous, ...job.patch });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- native writes must commit in order.
+        await Promise.resolve().then(() => native.save(previous, next));
+        apply(next);
+        saved = true;
+      } catch (err) {
+        console.error("saving desktop preferences failed", err);
+        if (err instanceof AppError && err.payload.code === "conflict") {
+          initialized = false;
+          status.set({ available: false });
+        }
+        status.set({ failed: true });
+        allSaved = false;
+      } finally {
+        writing = undefined;
+        updateRequested();
+        job.complete(saved);
+      }
+    }
+    return allSaved;
+  }
+
+  async function drain(native: SettingsPersistence): Promise<boolean> {
+    let allSaved = true;
+    try {
+      if (native.setBusy) await native.setBusy(true);
+      do {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one queue owner.
+        if (!(await writeQueued(native))) allSaved = false;
+        // A completion callback can enqueue another edit on this microtask
+        // boundary. Do not release the host gate until that queue is empty.
+      } while (queued);
+      if (native.setBusy) {
+        // The host clears its busy flag before the response reaches JS.
+        // Do not accept or display new requests during that interval: an
+        // application quit may be allowed by the host before the reply.
+        releasing = true;
+        status.set({ available: false });
+        await native.setBusy(false);
+      }
+    } catch (err) {
+      console.error("native preference save gate failed", err);
+      initialized = false;
+      status.set({ failed: true, available: false });
+      allSaved = false;
+      queued?.complete(false);
+      queued = undefined;
+      updateRequested();
+    }
+    drainResult = undefined;
+    draining = false;
+    releasing = false;
+    status.set({ saving: false, available: initialized });
+    return allSaved;
+  }
+
+  function update(change: Partial<Settings>): Promise<boolean> {
+    const next = parseSettings({ ...requested.get(), ...change });
+    if (closing || releasing || (persistence && !initialized)) return Promise.resolve(false);
+    const native = persistence;
+    if (!native) {
+      apply(next);
+      return Promise.resolve(true);
+    }
+    if (queued) {
+      queued.patch = { ...queued.patch, ...change };
+      updateRequested();
+      return queued.result;
+    }
+    const pending = pendingWrite(change);
+    queued = pending;
+    updateRequested();
+    if (!draining) {
+      draining = true;
+      status.set({ saving: true, failed: false });
+      drainResult = drain(native);
+    }
+    return pending.result;
+  }
+
+  // Called on a normal native close request. Freeze new edits until the host
+  // has decided whether to close; no native callback waits on the WebView.
+  async function prepareClose(): Promise<boolean> {
+    closing = true;
+    return (await drainResult) ?? true;
+  }
+
+  return {
+    get: store.get,
+    subscribe: store.subscribe,
+    getRequested: requested.get,
+    subscribeRequested: requested.subscribe,
+    load: () => {
+      store.set(read());
+      updateRequested();
+      return store.get();
+    },
+    initialize,
+    update,
+    prepareClose,
+    cancelClose: () => {
+      closing = false;
+    },
+    clipboardAvailable: () => !persistence || initialized,
+    getStatus: status.get,
+    subscribeStatus: status.subscribe,
+  };
 }
+
+const settings = createSettingsState(readSettings, saveSettings, () =>
+  decodeLocalSettings(localStorage.getItem(settingsStorageKey)),
+);
+
+export const getSettings = settings.get;
+export const subscribeSettings = settings.subscribe;
+export const getRequestedSettings = settings.getRequested;
+export const subscribeRequestedSettings = settings.subscribeRequested;
+export const prepareSettingsClose = settings.prepareClose;
+export const cancelSettingsClose = settings.cancelClose;
+export const clipboardSettingsAvailable = settings.clipboardAvailable;
+/** Reads the local settings again when running without native storage. */
+export const loadSettings = settings.load;
+export const initializeSettingsPersistence = settings.initialize;
+/** Validates immediately, then applies only after persistence succeeds. */
+export const updateSettings = settings.update;
+export const getSettingsStatus = settings.getStatus;
+export const subscribeSettingsStatus = settings.subscribeStatus;
 
 const textScaleVariable = "--enbu-text-scale";
 

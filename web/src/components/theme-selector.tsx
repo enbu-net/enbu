@@ -4,7 +4,7 @@ import { NativeSelect } from "./ui/native-select";
 import { isOneOf } from "../lib/guards";
 import { themePreferences, type ThemePreference } from "../lib/settings";
 import { useHost, type Host } from "../lib/use-host";
-import { useThemePreference } from "../lib/use-settings";
+import { useThemePreference, useSettingsStatus } from "../lib/use-settings";
 import { m } from "../paraglide/messages";
 
 type ThemeSelectorProps = ComponentProps<typeof Flex> & {
@@ -26,6 +26,7 @@ function preferenceName(preference: ThemePreference, host: Host): string {
 
 export function ThemeSelector({ label = true, ...props }: ThemeSelectorProps) {
   const [preference, setPreference] = useThemePreference();
+  const { available } = useSettingsStatus();
   const host = useHost();
   return (
     <Flex alignItems="center" gap="2" {...props}>
@@ -37,6 +38,7 @@ export function ThemeSelector({ label = true, ...props }: ThemeSelectorProps) {
       <NativeSelect
         id="theme-select"
         value={preference}
+        disabled={!available}
         onChange={(event) => {
           const next = event.target.value;
           if (isOneOf(themePreferences, next)) setPreference(next);

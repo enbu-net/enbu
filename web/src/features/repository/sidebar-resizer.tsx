@@ -10,6 +10,8 @@ export function SidebarResizer({
   visibleWidth,
   maxVisibleWidth,
   resize,
+  resizeBy,
+  available,
 }: {
   sidebar: RefObject<HTMLElement | null>;
 } & ReturnType<typeof useSidebarWidth>) {
@@ -22,19 +24,20 @@ export function SidebarResizer({
       aria-valuemin={sidebarWidthRange.min}
       aria-valuemax={maxVisibleWidth}
       aria-valuenow={visibleWidth}
-      tabIndex={0}
+      tabIndex={available ? 0 : -1}
+      aria-disabled={!available}
       position="absolute"
       right="-4px"
       top="0"
       w="8px"
       h="full"
-      cursor="col-resize"
+      cursor={available ? "col-resize" : "not-allowed"}
       touchAction="none"
       zIndex="1"
       _hover={{ bg: "border.strong" }}
       _focusVisible={{ outline: "2px solid", outlineColor: "accent.default" }}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (!available || event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
@@ -48,16 +51,24 @@ export function SidebarResizer({
       }}
       onDoubleClick={() => resize(defaultSettings.sidebarWidth)}
       onKeyDown={(event) => {
-        const values: Record<string, number> = {
-          ArrowLeft: visibleWidth - 10,
-          ArrowRight: visibleWidth + 10,
-          Home: sidebarWidthRange.min,
-          End: maxVisibleWidth,
-        };
-        const width = values[event.key];
-        if (width === undefined) return;
+        if (!available) return;
+        switch (event.key) {
+          case "ArrowLeft":
+            resizeBy(-10);
+            break;
+          case "ArrowRight":
+            resizeBy(10);
+            break;
+          case "Home":
+            resize(sidebarWidthRange.min);
+            break;
+          case "End":
+            resize(maxVisibleWidth);
+            break;
+          default:
+            return;
+        }
         event.preventDefault();
-        resize(width);
       }}
     />
   );

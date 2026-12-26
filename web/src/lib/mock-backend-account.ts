@@ -107,6 +107,18 @@ export const accountMethods = {
       keyring_locked: false,
     };
   },
+  async GetDisplayPreferences() {
+    return {
+      found: false,
+      preferences: { theme: "", sidebarWidth: 0, fontSize: 0, clipboardClearSeconds: 0 },
+    };
+  },
+  async SaveDisplayPreferences(): Promise<void> {},
+  async EnableDisplayCloseFlush(): Promise<void> {},
+  async SetDisplayPreferencesBusy(): Promise<void> {},
+  async CompleteDisplayCloseFlush(): Promise<boolean> {
+    return false;
+  },
   async GetAppVersion(): Promise<string> {
     return "";
   },

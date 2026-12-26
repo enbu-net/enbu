@@ -35,7 +35,7 @@ describe("sidebar resizing", () => {
   it("keeps room for the content when a saved sidebar width is wider than a half-screen window", async () => {
     const originalWidth = window.innerWidth;
     try {
-      updateSettings({ sidebarWidth: 420 });
+      void updateSettings({ sidebarWidth: 420 });
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
       act(() => root.render(withSession(<Sidebar />)));
       await settle();
