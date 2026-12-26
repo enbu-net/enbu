@@ -16,9 +16,12 @@ import (
 // It is not a durable pending receipt, provider, writer authorization
 // or cleanup contract. Read must respect the passed byte bound; the
 // verifier independently rejects an oversized returned value.
-type candidateMaterialSpool interface {
-	PutMaterial(ctx context.Context, id nextwire.ObjectID, raw []byte) error
+type candidateMaterialReadSpool interface {
 	ReadMaterial(ctx context.Context, id nextwire.ObjectID, limit int) ([]byte, error)
+}
+type candidateMaterialSpool interface {
+	candidateMaterialReadSpool
+	PutMaterial(ctx context.Context, id nextwire.ObjectID, raw []byte) error
 }
 
 const candidateStreamNoProgress = 16
@@ -194,13 +197,13 @@ func candidateSealStreamedChunks(ctx context.Context, workspace nextwire.Workspa
 // object, independently checks the canonical wire identity and AEAD,
 // exact chunk length/order, aggregate plaintext SHA256 and budgets.
 // This is not authority proof or persistence/GC acceptance.
-func verifyCandidateStreamedMaterial(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) error {
+func verifyCandidateStreamedMaterial(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialReadSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) error {
 	_, err := secretmem.Run(func() (struct{}, error) {
 		return struct{}{}, verifyCandidateStreamedMaterialInner(ctx, workspace, scope, spool, blob, b)
 	})
 	return err
 }
-func verifyCandidateStreamedMaterialInner(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) error {
+func verifyCandidateStreamedMaterialInner(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialReadSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) error {
 	_, err := candidateReadStreamedMaterial(ctx, workspace, scope, spool, blob, b, false)
 	return err
 }
@@ -220,12 +223,12 @@ type candidateStreamMaterialReadback struct {
 
 // The full same independent check derives this inventory freshly;
 // no caller or spool controls declared object size or trust result.
-func observeCandidateStreamMaterialDescriptors(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) (candidateStreamMaterialReadback, error) {
+func observeCandidateStreamMaterialDescriptors(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialReadSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget) (candidateStreamMaterialReadback, error) {
 	return secretmem.Run(func() (candidateStreamMaterialReadback, error) {
 		return candidateReadStreamedMaterial(ctx, workspace, scope, spool, blob, b, true)
 	})
 }
-func candidateReadStreamedMaterial(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget, collect bool) (candidateStreamMaterialReadback, error) {
+func candidateReadStreamedMaterial(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialReadSpool, blob *nextwire.BlobMaterial, b CandidateCreationBudget, collect bool) (candidateStreamMaterialReadback, error) {
 	if spool == nil || blob == nil || len(blob.DEK) != 32 || workspace == (nextwire.WorkspaceID{}) || scope == (nextwire.ScopeID{}) {
 		return candidateStreamMaterialReadback{}, artifact.ErrInvalid
 	}
@@ -282,7 +285,7 @@ func candidateReadStreamedMaterial(ctx context.Context, workspace nextwire.Works
 // returning ephemeral plaintext and observed wire size to the caller's
 // aggregate digest loop. The caller clears plaintext and never retains
 // the raw ciphertext object.
-func candidateReadStreamedChunk(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, id nextwire.ObjectID, dek []byte, expected, limit int) ([]byte, int, error) {
+func candidateReadStreamedChunk(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialReadSpool, id nextwire.ObjectID, dek []byte, expected, limit int) ([]byte, int, error) {
 	raw, e := spool.ReadMaterial(ctx, id, limit)
 	if e != nil {
 		return nil, 0, e

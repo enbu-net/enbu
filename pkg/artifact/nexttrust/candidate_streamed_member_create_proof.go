@@ -14,23 +14,25 @@ import (
 
 // A private operation-only reader exposes exactly the new checked root
 // prefix. It never substitutes staging for any existing trusted root.
-type candidateStreamedCreatePrefixReader struct {
-	base candidateObjectReader
-	p    *CandidatePreparedStreamedEdits
+type candidateStreamedPrefixReader struct {
+	base            candidateObjectReader
+	loc             CandidateFixtureLocator
+	prefix          []candidateFixtureDescriptor
+	record, changes []byte
 }
 
-func (r *candidateStreamedCreatePrefixReader) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, maxBytes int) ([]byte, error) {
+func (r *candidateStreamedPrefixReader) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, maxBytes int) ([]byte, error) {
 	if loc == nil {
 		return nil, artifact.ErrInvalid
 	}
-	if *loc != r.p.root.locator {
+	if *loc != r.loc {
 		return r.base.Get(ctx, loc, id, maxBytes)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	for i, raw := range [][]byte{r.p.record, r.p.changes} {
-		d := r.p.root.inventory[i]
+	for i, raw := range [][]byte{r.record, r.changes} {
+		d := r.prefix[i]
 		if id != d.Object {
 			continue
 		}
@@ -44,8 +46,8 @@ func (r *candidateStreamedCreatePrefixReader) Get(ctx context.Context, loc *Cand
 	}
 	return nil, ErrFixtureObjectMissing
 }
-func candidateCheckPreparedStreamedEdits(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, current *candidateMemberWriterReplay, stage *candidateStreamedEditStage, p *CandidatePreparedStreamedEdits, shapes []CandidateMemberEdit, spool candidateMaterialSpool, b CandidateCreationBudget, oci CandidateOCIBudget) error {
-	r := &candidateStreamedCreatePrefixReader{base: reader, p: p}
+func candidateCheckPreparedStreamedEdits(ctx context.Context, reader candidateObjectReader, scope *candidateAuthenticatedScope, current *candidateMemberWriterReplay, stage *candidateStreamedEditStage, p *CandidatePreparedStreamedEdits, shapes []CandidateMemberEdit, spool candidateMaterialReadSpool, b CandidateCreationBudget, oci CandidateOCIBudget) error {
+	r := &candidateStreamedPrefixReader{base: reader, loc: p.root.locator, prefix: p.root.inventory[:2], record: p.record, changes: p.changes}
 	fresh, err := candidateCommit(ctx, r, scope, &p.root.locator, b.Fixture)
 	if err != nil {
 		return err

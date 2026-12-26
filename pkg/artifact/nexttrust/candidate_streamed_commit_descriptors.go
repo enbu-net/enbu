@@ -146,7 +146,7 @@ func candidateConsumeStreamObservation(remaining *CandidateCreationBudget, obser
 // Fresh readback of every material, with operation-wide budgets consumed
 // before fetching the next. Any failed later material yields no partial
 // observation. No durable retention or authorization claim.
-func candidateObserveStreamedMaterials(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialSpool, blobs []*nextwire.BlobMaterial, b CandidateCreationBudget) ([]candidateStreamMaterialReadback, error) {
+func candidateObserveStreamedMaterials(ctx context.Context, workspace nextwire.WorkspaceID, scope nextwire.ScopeID, spool candidateMaterialReadSpool, blobs []*nextwire.BlobMaterial, b CandidateCreationBudget) ([]candidateStreamMaterialReadback, error) {
 	if len(blobs) == 0 || len(blobs) > b.Fixture.Material.MaxRequests || len(blobs) > b.MaxChunks || b.MaxChunks > 4096 {
 		return nil, nextwire.ErrPayloadBudget
 	}
