@@ -92,10 +92,13 @@ func (w *Workspace) openBranch(ctx context.Context, id artifact.Digest, scope ar
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range pending {
-		_, header, err := view.verifiedHeader(ctx, w.repo.Store, id)
-		if err != nil {
+	for _, commit := range pending {
+		_, header, err := view.verifiedHeader(ctx, w.repo.Store, commit)
+		if errors.Is(err, storage.ErrNotFound) {
 			return nil, artifact.ErrDependency
+		}
+		if err != nil {
+			return nil, err
 		}
 		if _, err := w.controls.Head.Writer(scope, header.Author); err == nil {
 			return nil, artifact.ErrDependency
