@@ -39,7 +39,7 @@ var graph = map[string][]string{
 	artifactNextRepoPkg:       {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg, artifactNextCandidatePkg, "pkg/age", "pkg/secretmem", "pkg/signing"},
 	artifactNextCandidatePkg:  {artifactPkg, artifactNextWirePkg},
 	artifactNextPinLocalPkg:   {artifactPkg, artifactNextTrustPkg, "pkg/clock", "pkg/fsutil"},
-	artifactNextMemberPkg:     {artifactPkg, artifactNextTrustPkg, "pkg/clock", "pkg/fsutil"},
+	artifactNextMemberPkg:     {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg, "pkg/clock", "pkg/fsutil"},
 	artifactNextMemberFlowPkg: {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg, artifactNextMemberPkg, artifactNextFixtureOCIPkg, "pkg/signing"},
 	artifactNextIssuePkg:      {artifactPkg, artifactNextTrustPkg, artifactNextPinLocalPkg, artifactNextFixtureOCIPkg, "pkg/signing", artifactNextWirePkg},
 	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},

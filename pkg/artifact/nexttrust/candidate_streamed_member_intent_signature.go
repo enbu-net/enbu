@@ -196,3 +196,26 @@ func RecoverCandidateStreamedIntent(ctx context.Context, source *CandidateDeltaF
 		return &VerifiedCandidateStreamedIntent{wire: bytes.Clone(wire), reopened: reopened}, nil
 	})
 }
+
+// CandidateStreamedMaterialDescriptor exposes only a verified immutable
+// ciphertext object's exact SHA256 identity and wire size; no DEK,
+// plaintext or material ordering. It is not later availability proof.
+type CandidateStreamedMaterialDescriptor struct {
+	Object    nextwire.ObjectID
+	WireBytes uint64
+}
+
+func (p *VerifiedCandidateStreamedIntent) MaterialDescriptors() ([]CandidateStreamedMaterialDescriptor, error) {
+	if p == nil || p.reopened == nil || p.reopened.checked == nil || p.reopened.checked.root == nil || len(p.wire) == 0 {
+		return nil, artifact.ErrInvalid
+	}
+	root := p.reopened.checked.root
+	if len(root.inventory) < 2 {
+		return nil, artifact.ErrInvalid
+	}
+	out := make([]CandidateStreamedMaterialDescriptor, 0, len(root.inventory)-2)
+	for _, d := range root.inventory[2:] {
+		out = append(out, CandidateStreamedMaterialDescriptor{Object: d.Object, WireBytes: d.Bytes})
+	}
+	return out, nil
+}
