@@ -26,6 +26,18 @@ func (p *CandidateScaleAuthorityReceipt) Value() (CandidatePinValue, error) {
 	return p.proof.value, nil
 }
 
+// CheckPathMode binds the explicitly supplied local context to the
+// verified candidate mode. No caller can change how its receipt opens.
+func (p *CandidateScaleAuthorityReceipt) CheckPathMode(mode CandidateFixturePathMode) error {
+	if !p.valid() {
+		return artifact.ErrInvalid
+	}
+	if p.proof.pathMode != mode {
+		return ErrCandidatePinIdentity
+	}
+	return nil
+}
+
 type CandidateScaleAdmissionInput struct {
 	Approval CandidateReaderApproval
 	Slot     uint64
@@ -72,7 +84,7 @@ func (in *CandidateScaleAdmissionInput) intent() *candidateScaleAdmissionIntent 
 // read actual OCI single-owner genesis/empty material and complete
 // emergency membership evidence. No client-asserted inventory accepted.
 func VerifyCandidateScaleGenesisAuthority(ctx context.Context, base *CandidateFixtureOCIReader, in *CandidateFixtureInput, coverage *CandidateFixtureLocator, b CandidateFixtureBudget) (*CandidateScaleAuthorityReceipt, error) {
-	if base == nil || in == nil || coverage == nil || in.Identity == nil || in.PathMode != CandidateFixtureDirectPath || len(in.Commits) != 0 || in.Cut != nil || len(in.MaterialReads) != 0 {
+	if base == nil || in == nil || coverage == nil || in.Identity == nil || (in.PathMode != CandidateFixtureDirectPath && in.PathMode != CandidateFixturePositionalIndexedPath) || len(in.Commits) != 0 || in.Cut != nil || len(in.MaterialReads) != 0 {
 		return nil, artifact.ErrInvalid
 	}
 	return secretmem.Run(func() (*CandidateScaleAuthorityReceipt, error) {

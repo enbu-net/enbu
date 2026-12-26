@@ -153,7 +153,7 @@ func candidateLocalAuthorityStateFromPrivate(public *candidateLocalAuthorityPubl
 	if err != nil {
 		return nil, false, err
 	}
-	p := &candidateScaleAuthorityReceipt{value: public.Pin.Value, cut: CandidateFixtureCut{Anchor: public.Anchor.locator(), Snapshot: public.Snapshot.locator(), Coverage: public.Coverage.locator()},
+	p := &candidateScaleAuthorityReceipt{pathMode: CandidateFixtureDirectPath, value: public.Pin.Value, cut: CandidateFixtureCut{Anchor: public.Anchor.locator(), Snapshot: public.Snapshot.locator(), Coverage: public.Coverage.locator()},
 		anchors: make([]nextwire.RecordRef, 0, len(public.Owners)), owners: make([]CandidateFixtureLocator, 0, len(public.Owners)), verified: make(map[nextwire.RecordRef]*AnchorProof, len(public.Owners)), history: make([]candidateMembershipHistoryPage, len(payload.History)), retired: make(map[nextwire.DeviceID]bool, len(payload.Retired)), rekey: rekey}
 	for i, h := range payload.History {
 		p.history[i] = candidateMembershipHistoryPage{id: h.ID, size: h.Size, generation: h.Generation}

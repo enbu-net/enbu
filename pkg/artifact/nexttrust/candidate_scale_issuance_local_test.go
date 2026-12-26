@@ -2,6 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
+	"github.com/enbu-net/enbu/pkg/signing"
 )
 
 type actualScaleOutboxFixture struct {
@@ -35,7 +37,11 @@ func buildActualScaleOutboxFixture(t *testing.T) *actualScaleOutboxFixture {
 }
 func buildActualScaleOutboxMaterialFixture(t *testing.T, blob bool) *actualScaleOutboxFixture {
 	t.Helper()
-	f := buildActualCutAuthor(t, blob)
+	return buildActualScaleOutboxMode(t, blob, false)
+}
+func buildActualScaleOutboxMode(t *testing.T, blob, positional bool) *actualScaleOutboxFixture {
+	t.Helper()
+	f := buildActualCutAuthorMode(t, blob, positional)
 	initial := &f.input.Initial
 	d, pair := fixtureDeviceSeed(t, 201)
 	j, err := nextrepo.PrepareCandidateJoinRequest(t.Context(), &nexttrust.CandidateJoinAuthority{Genesis: initial.Genesis, Grant: initial.Grant.Owner, RootWire: f.bundles[0].Objects[0], GrantWire: f.bundles[1].Objects[0], AuthorityCard: f.bundles[1].Objects[1]}, d.signer, pair.PublicKey, "actual outbox reader", f.budget.Fixture)
@@ -99,7 +105,15 @@ func (x *actualScaleOutboxFixture) prepare(t *testing.T) (*nexttrust.CandidateCu
 }
 func TestCandidateScaleOutboxActualAdmissionRestart(t *testing.T) {
 	t.Parallel()
-	x := buildActualScaleOutboxFixture(t)
+	checkActualScaleOutboxRestart(t, false)
+}
+func TestCandidatePositionalScaleOutboxActualAdmissionRestart(t *testing.T) {
+	t.Parallel()
+	checkActualScaleOutboxRestart(t, true)
+}
+func checkActualScaleOutboxRestart(t *testing.T, positional bool) {
+	t.Helper()
+	x := buildActualScaleOutboxMode(t, false, positional)
 	ctx := t.Context()
 	plan, retained, prepared := x.prepare(t)
 	baseCounts := x.r.publicationCounts()
@@ -245,7 +259,15 @@ func checkExtraScalePendingObject(t *testing.T, x *actualScaleOutboxFixture, pla
 
 func TestCandidateScaleOutboxServiceResumeAndIdempotentBegin(t *testing.T) {
 	t.Parallel()
-	x := buildActualScaleOutboxFixture(t)
+	checkActualScaleServiceResume(t, false)
+}
+func TestCandidatePositionalScaleOutboxServiceResume(t *testing.T) {
+	t.Parallel()
+	checkActualScaleServiceResume(t, true)
+}
+func checkActualScaleServiceResume(t *testing.T, positional bool) {
+	t.Helper()
+	x := buildActualScaleOutboxMode(t, false, positional)
 	ctx := t.Context()
 	plan, retained, prepared := x.prepare(t)
 	exact, err := prepared.Wire()
@@ -270,6 +292,9 @@ func TestCandidateScaleOutboxServiceResumeAndIdempotentBegin(t *testing.T) {
 	initial := &x.f.input.Initial
 	request := &nextissuancelocal.ScaleAdmissionContext{Initial: initial, Prior: x.authority, Admission: x.input, PriorRoutes: []nexttrust.CandidateDeltaControlBinding{{Full: initial.Anchor, Owned: initial.Anchor}}, Retained: retained, MaxRoutes: len(retained)}
 	svc := newService(store)
+	if positional {
+		checkPositionalAuthorityMode(t, x, store, svc, request, prepared)
+	}
 	x.r.mu.Lock()
 	x.r.dropNextBlob = true
 	x.r.mu.Unlock()
@@ -322,4 +347,57 @@ func TestCandidateScaleOutboxServiceResumeAndIdempotentBegin(t *testing.T) {
 		t.Fatal("completed retry wrote or failed", again, err)
 	}
 	t.Logf("actual scale service interrupted first publication, exact pending restored and seq%d/gen%d advanced with independent readback; duplicate Begin no new remote writes", got.Pin.Value.Sequence, got.Pin.LocalGeneration)
+}
+
+func checkPositionalAuthorityMode(t *testing.T, x *actualScaleOutboxFixture, store *nextpinlocal.Store, svc *nextissuancelocal.Service, req *nextissuancelocal.ScaleAdmissionContext, prepared *nexttrust.VerifiedCandidateIssuance) {
+	t.Helper()
+	ctx := t.Context()
+	before := x.r.publicationCounts()
+	m0, b0, _ := x.r.counts()
+	wrongInitial := *req.Initial
+	wrongInitial.PathMode = nexttrust.CandidateFixtureDirectPath
+	wrong := *req
+	wrong.Initial = &wrongInitial
+	if got, err := svc.BeginScaleAdmission(ctx, prepared, &wrong, x.f.budget.Fixture, 1); got != nil || !errors.Is(err, nexttrust.ErrCandidatePinIdentity) {
+		t.Fatal(got, err)
+	}
+	if _, err := store.ReadIssuance(ctx); !errors.Is(err, nextpinlocal.ErrNoCandidateIssuance) {
+		t.Fatal("wrong mode staged", err)
+	}
+	state, err := store.Read(ctx)
+	if err != nil || state.LocalGeneration != 1 {
+		t.Fatal(state, err)
+	}
+	card := x.f.bundles[1].Objects[1]
+	if v, err := nexttrust.PrepareCandidateSignedLocalCheckpoint(state, x.genesis, x.authority, card, x.f.device.signer); v != nil || !errors.Is(err, nexttrust.ErrHandoverUnsupported) {
+		t.Fatal("positional accepted signed checkpoint", err)
+	}
+	if v, err := nexttrust.PrepareCandidateEncryptedAuthorityCheckpoint(state, x.genesis, x.authority, card, x.f.device.signer); v != nil || !errors.Is(err, nexttrust.ErrHandoverUnsupported) {
+		t.Fatal("positional accepted encrypted checkpoint", err)
+	}
+	if v, err := nexttrust.NewCandidatePinnedCheckpointWitness(x.authority); v != nil || !errors.Is(err, nexttrust.ErrHandoverUnsupported) {
+		t.Fatal("positional accepted direct-only witness", err)
+	}
+	access := &nexttrust.CandidatePinnedCheckpointAccess{Genesis: req.Initial.Genesis, Root: req.Initial.Root, Grant: req.Initial.Grant, Device: req.Initial.Device, Identity: req.Initial.Identity}
+	if v, err := nexttrust.PrepareCandidateRoutedAuthorityCheckpoint(ctx, state, x.genesis, x.authority, x.prior, access, card, x.f.device.signer); v != nil || !errors.Is(err, nexttrust.ErrHandoverUnsupported) {
+		t.Fatal("positional accepted routed checkpoint", err)
+	}
+	signedStore, err := nextpinlocal.OpenSignedCheckpoint(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = signedStore.Close() }()
+	provider := func(context.Context) (signing.Signer, error) {
+		t.Fatal("unsupported mode acquired signer")
+		return nil, nil
+	}
+	if v, err := nextissuancelocal.NewSignedMembership(ctx, signedStore, x.host, testControlRepo, testDataRepo, x.bindings, *x.budget, req.Initial, x.f.budget.Fixture, provider); v != nil || !errors.Is(err, nexttrust.ErrHandoverUnsupported) {
+		t.Fatal("positional accepted unsupported signed service", err)
+	}
+	if m, b, _ := x.r.counts(); m != m0 || b != b0 {
+		t.Fatal("unsupported mode unexpectedly read provider")
+	}
+	if after := x.r.publicationCounts(); after != before {
+		t.Fatal("wrong mode or checkpoint wrote", before, after)
+	}
 }

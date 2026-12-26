@@ -3,6 +3,7 @@ package nexttrust
 import (
 	"context"
 	"maps"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -86,6 +87,7 @@ func verifyRecoveredCandidateScaleIssuance(ctx context.Context, base *CandidateD
 }
 
 type candidateScalePendingAuditReader struct {
+	seenMu      sync.Mutex
 	base        *candidateDeltaSession
 	pending     *CandidateFixtureReader
 	anchor      CandidateFixtureLocator
@@ -108,6 +110,8 @@ func (r *candidateScalePendingAuditReader) Get(ctx context.Context, loc *Candida
 		if err != nil {
 			return nil, err
 		}
+		r.seenMu.Lock()
+		defer r.seenMu.Unlock()
 		if r.seen[*loc] == nil {
 			r.seen[*loc] = make(map[nextwire.ObjectID]bool)
 		}
@@ -128,4 +132,14 @@ func (r *candidateScalePendingAuditReader) Get(ctx context.Context, loc *Candida
 	// Not the delta session: the explicit prior owner itself must
 	// actually contain this object. No recursive route or global search.
 	return r.base.reader.Get(ctx, &owner, id, budget)
+}
+
+func (r *candidateScalePendingAuditReader) candidateCanBatch() bool {
+	return r != nil && r.base != nil && r.base.candidateCanBatch() && r.pending != nil && r.pending.candidateCanBatch()
+}
+func (r *candidateScalePendingAuditReader) candidateBatch(ctx context.Context, loc *CandidateFixtureLocator, ids []nextwire.ObjectID, maxBytes int) ([][]byte, error) {
+	if !r.candidateCanBatch() {
+		return nil, ErrHandoverUnsupported
+	}
+	return candidateParallelObjects(ctx, r, loc, ids, maxBytes)
 }

@@ -16,6 +16,7 @@ import (
 // high-entropy one-way rekey commitments only. No raw scope or material
 // keys, plaintext snapshots, names, or member private identities survive.
 type candidateScaleAuthorityReceipt struct {
+	pathMode  CandidateFixturePathMode
 	value     CandidatePinValue
 	cut       CandidateFixtureCut
 	anchors   []nextwire.RecordRef
@@ -43,14 +44,14 @@ func candidateMakeScaleAuthorityReceipt(old *candidateMembershipContext, verifie
 	if s.trust.device != g.body.Authority || old.snapshotRoot != loc.Snapshot || s.trust.anchorRoot != loc.Anchor {
 		return nil, artifact.ErrAuthority
 	}
-	r := &candidateScaleAuthorityReceipt{value: CandidatePinValue{Workspace: a.body.Workspace, Scope: a.body.Scope, Device: s.trust.device, Root: g.root.ref, Grant: g.ref, Anchor: a.ref, Term: g.body.Term, Sequence: a.body.Seq}, cut: *loc, anchors: slices.Clone(old.anchors), owners: slices.Clone(old.scaleOwners), verified: maps.Clone(verified), inventory: candidateCloneRosterMembership(s.membership), history: slices.Clone(old.history), rekey: old.rekey.clone(), retired: maps.Clone(old.retiredScaleDevices)}
+	r := &candidateScaleAuthorityReceipt{pathMode: s.trust.pathMode, value: CandidatePinValue{Workspace: a.body.Workspace, Scope: a.body.Scope, Device: s.trust.device, Root: g.root.ref, Grant: g.ref, Anchor: a.ref, Term: g.body.Term, Sequence: a.body.Seq}, cut: *loc, anchors: slices.Clone(old.anchors), owners: slices.Clone(old.scaleOwners), verified: maps.Clone(verified), inventory: candidateCloneRosterMembership(s.membership), history: slices.Clone(old.history), rekey: old.rekey.clone(), retired: maps.Clone(old.retiredScaleDevices)}
 	if !r.valid() {
 		return nil, artifact.ErrInvalid
 	}
 	return r, nil
 }
 func (r *candidateScaleAuthorityReceipt) valid() bool {
-	if r == nil || !r.value.valid() || len(r.anchors) == 0 || len(r.anchors) > CandidateBoundedHistoryLimit+1 || uint64(len(r.anchors)) != r.value.Sequence+1 || len(r.verified) != len(r.anchors) || len(r.owners) != len(r.anchors) || r.anchors[len(r.anchors)-1] != r.value.Anchor || len(r.retired) > CandidateBoundedHistoryLimit || !r.rekey.valid() {
+	if r == nil || (r.pathMode != CandidateFixtureDirectPath && r.pathMode != CandidateFixturePositionalIndexedPath) || !r.value.valid() || len(r.anchors) == 0 || len(r.anchors) > CandidateBoundedHistoryLimit+1 || uint64(len(r.anchors)) != r.value.Sequence+1 || len(r.verified) != len(r.anchors) || len(r.owners) != len(r.anchors) || r.anchors[len(r.anchors)-1] != r.value.Anchor || len(r.retired) > CandidateBoundedHistoryLimit || !r.rekey.valid() {
 		return false
 	}
 	for i, ref := range r.anchors {
@@ -86,8 +87,11 @@ func (r *candidateScaleAuthorityReceipt) valid() bool {
 	return true
 }
 func candidateReopenScaleAuthorityReceipt(ctx context.Context, reader candidateObjectReader, initial *CandidateFixtureInput, r *candidateScaleAuthorityReceipt, b CandidateFixtureBudget) (*candidateMembershipContext, error) {
-	if !r.valid() || initial == nil || initial.Identity == nil || initial.PathMode != CandidateFixtureDirectPath {
+	if !r.valid() || initial == nil || initial.Identity == nil {
 		return nil, artifact.ErrInvalid
+	}
+	if initial.PathMode != r.pathMode {
+		return nil, ErrCandidatePinIdentity
 	}
 	t, err := checkCandidateInitialTrust(ctx, reader, initial, b)
 	if err != nil {

@@ -84,6 +84,17 @@ func TestPositionalExplicitTransportCapabilityWithoutFallback(t *testing.T) {
 	if raw, err := counter.candidateBatch(t.Context(), loc, ids, 1024); raw != nil || !errors.Is(err, ErrHandoverUnsupported) {
 		t.Fatal(raw, err)
 	}
+	pending := &CandidateFixtureReader{roots: make(map[CandidateFixtureLocator]candidateFixtureRoot)}
+	publishedAudit := &candidateScalePublishedAuditReader{base: delta}
+	pendingAudit := &candidateScalePendingAuditReader{base: delta, pending: pending}
+	for _, audit := range []candidateBatchObjectReader{publishedAudit, pendingAudit} {
+		if audit.candidateCanBatch() {
+			t.Fatal("audit accepted undeclared transport")
+		}
+		if raw, err := audit.candidateBatch(t.Context(), loc, ids, 1024); raw != nil || !errors.Is(err, ErrHandoverUnsupported) {
+			t.Fatal(raw, err)
+		}
+	}
 	if transport.calls != 0 || counter.reads != 0 {
 		t.Fatal("unsupported transport read", transport.calls, counter.reads)
 	}

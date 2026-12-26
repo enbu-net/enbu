@@ -2,6 +2,7 @@ package nexttrust
 
 import (
 	"context"
+	"sync"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -12,9 +13,10 @@ import (
 // prior root by a supplied retained binding. Every introduced object
 // must have been consumed by independent protocol verification.
 type candidateScalePublishedAuditReader struct {
-	base *candidateDeltaSession
-	cut  CandidateFixtureCut
-	seen map[CandidateFixtureLocator]map[nextwire.ObjectID]bool
+	seenMu sync.Mutex
+	base   *candidateDeltaSession
+	cut    CandidateFixtureCut
+	seen   map[CandidateFixtureLocator]map[nextwire.ObjectID]bool
 }
 
 func (r *candidateScalePublishedAuditReader) Get(ctx context.Context, loc *CandidateFixtureLocator, id nextwire.ObjectID, budget int) ([]byte, error) {
@@ -23,6 +25,8 @@ func (r *candidateScalePublishedAuditReader) Get(ctx context.Context, loc *Candi
 	}
 	raw, err := r.base.Get(ctx, loc, id, budget)
 	if err == nil && (*loc == r.cut.Anchor || *loc == r.cut.Snapshot || *loc == r.cut.Coverage) {
+		r.seenMu.Lock()
+		defer r.seenMu.Unlock()
 		if r.seen[*loc] == nil {
 			r.seen[*loc] = make(map[nextwire.ObjectID]bool)
 		}
@@ -58,4 +62,14 @@ func (r *candidateScalePublishedAuditReader) complete() error {
 		}
 	}
 	return nil
+}
+
+func (r *candidateScalePublishedAuditReader) candidateCanBatch() bool {
+	return r != nil && r.base != nil && r.base.candidateCanBatch()
+}
+func (r *candidateScalePublishedAuditReader) candidateBatch(ctx context.Context, loc *CandidateFixtureLocator, ids []nextwire.ObjectID, maxBytes int) ([][]byte, error) {
+	if !r.candidateCanBatch() {
+		return nil, ErrHandoverUnsupported
+	}
+	return candidateParallelObjects(ctx, r, loc, ids, maxBytes)
 }

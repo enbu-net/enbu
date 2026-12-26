@@ -32,6 +32,9 @@ func NewSignedMembership(ctx context.Context, store *nextpinlocal.SignedCheckpoi
 	if store == nil || initial == nil || signer == nil || len(base) < 6 {
 		return nil, artifact.ErrInvalid
 	}
+	if initial.PathMode != nexttrust.CandidateFixtureDirectPath {
+		return nil, nexttrust.ErrHandoverUnsupported
+	}
 	adapter := &signedMembershipStore{store: store, signer: signer}
 	service, err := newService(adapter, host, control, data, base, publication)
 	if err != nil {

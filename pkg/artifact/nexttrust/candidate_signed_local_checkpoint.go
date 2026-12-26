@@ -81,6 +81,9 @@ func PrepareCandidateSignedLocalCheckpoint(pin *CandidatePinState, pinReceipt *C
 		return nil, artifact.ErrInvalid
 	}
 	p := authority.proof
+	if p.pathMode != CandidateFixtureDirectPath {
+		return nil, ErrHandoverUnsupported
+	}
 	if p.inventory == nil || !p.inventory.hasDevice(p.value.Device) || p.retired[p.value.Device] {
 		return nil, artifact.ErrAuthority
 	}

@@ -83,6 +83,9 @@ func PrepareCandidateEncryptedAuthorityCheckpoint(pin *CandidatePinState, receip
 		return nil, artifact.ErrInvalid
 	}
 	p := authority.proof
+	if p.pathMode != CandidateFixtureDirectPath {
+		return nil, ErrHandoverUnsupported
+	}
 	if p.retired[p.value.Device] || p.inventory != nil && !p.inventory.hasDevice(p.value.Device) ||
 		p.inventory == nil && (p.rekey == nil || len(p.retired) == 0) {
 		return nil, artifact.ErrAuthority

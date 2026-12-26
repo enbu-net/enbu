@@ -151,3 +151,64 @@ admin/routed positional store, membership removal or arbitrary tree
 hole policy, durable post-GC cold discovery, real provider traffic, or
 performance guarantee. This candidate relies on its exact old owned
 control roots; current fixture is not a GC/liveness proof.
+
+## Explicit positional public scale authority and ordinary local outbox
+
+The public isolated authority receipt binds its actual verified path
+mode in-process. Fresh reopening compares it with the explicitly supplied
+initial context, and re-reads exact current signed Anchor/control/roster
+and material/history. A mismatched mode is refused before local staging.
+Existing direct-only signed own-read, encrypted authority, routed authority
+checkpoint and pinned checkpoint witness formats explicitly reject the
+positional receipt; no implicit direct restoration or new persisted
+checkpoint schema. Existing signed membership service refuses unsupported
+positional input before reads or signer acquisition. Plain existing local
+membership outbox service is explicitly supported for this candidate.
+
+The pending and published scale audit readers opt into bounded batches only
+when their source explicitly supports concurrency. Per-operation seen maps
+are synchronized independently of network I/O. All newly introduced objects
+must still be consumed by actual independent checks; retained objects must
+belong to exact prior verified owners with real descriptor reads. No
+fallback if a transport cannot batch; no partial success if a selected
+object fails. This does not make caller-supplied owner routes trusted.
+
+Actual public local tests, synthetic data only:
+
+* First reader admission from single-owner genesis, partial Snapshot or
+  interrupted publication, independent reconstruction of prior authority,
+  exact pending wire, approval/owner/unused inventory rejected; final pin
+  sequence1/gen2, repeated completion no writes.
+* Second distinct reader and same-person V4 device selection both survive
+  interrupted publication and fresh prior reconstruction. Wrong original
+  selection/approval/pending kind, mode and stale generation denied;
+  actual pinned status sequence2/gen3/key generation3, live1/history1.
+* Actual public plain local service 16 consecutive admissions, 17 admitted
+  readers total, seq16/local gen17/key gen17, live1/history1. Individual
+  service counts below include verification and publication, excluding
+  initial Join preparation/author and pending preparation. This is
+  authority-side verification of actual signed membership, not proof of
+  every recipient's possession or successful decryption.
+
+| Growth | Service manifest/blob GET | HEAD | POST/blob PUT | Manifest PUT | Introduced control objects |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4→5 | 15/69 | 19 | 15 each | 3 | 12 |
+| 16→17 | 17/75 | 20 | 16 each | 3 | 13 |
+
+Fresh separate public independent final signed readback uses the two exact
+new recipient interior node IDs: HTTP barrier receives both before
+release, measured overlap peak2, total GET10/52, no publication. Removing
+one of those actual selected blobs prevents a receipt and preserves the
+completed pin/no writes. No timing claim. Importantly this sequence has
+**1,434 retained route entries at only 17 readers**: the explicit historical
+route fixture is not the target scalable authenticated owner directory.
+The ordinary service counts (including multiple checks) do not meet
+the previous full lifecycle request bound. Future retention/owner route
+design must preserve ownership and liveness proofs; no cap raising,
+unowned blob shortcut or GC assumption.
+
+No default application/GUI registration, actual GHCR traffic, production
+latency or scale claim. Positional removal, routed checkpoint/recovery
+and cold/GC discovery remain separate unresolved work. Existing direct
+tests and old persisted formats unchanged. Deep ordinary pending audit
+wrapper remains explicitly unsupported rather than silently batched.

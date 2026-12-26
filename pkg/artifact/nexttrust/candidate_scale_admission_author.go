@@ -24,7 +24,7 @@ type candidateScaleAdmissionPlan struct {
 	TreeReads, TreeIntroduced, RosterChanged, SeatChanged int
 }
 
-// This isolated direct-path scale candidate composes verified join,
+// This isolated explicit-path scale candidate composes verified join,
 // tree/page editing and exact data/history roots. It emits introduced
 // control objects only; retained ownership must be independently
 // resolved from actually verified prior roots, not global lookup.

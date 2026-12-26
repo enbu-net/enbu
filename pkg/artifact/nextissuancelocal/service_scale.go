@@ -79,6 +79,9 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, device *nexttrus
 	if s == nil || in == nil || in.Initial == nil || in.Admission == nil || in.Prior == nil || in.MaxRoutes < 0 {
 		return issuanceStep{}, artifact.ErrInvalid
 	}
+	if err := s.checkScaleAdmissionMode(in); err != nil {
+		return issuanceStep{}, err
+	}
 	if err := nexttrust.CheckCandidateScaleRouteBudget(in.PriorRoutes, in.Retained, in.MaxRoutes, s.publication.Roots.MaxRoots); err != nil {
 		return issuanceStep{}, err
 	}
@@ -133,6 +136,16 @@ func (s *Service) scaleAdmissionStep(in *ScaleAdmissionContext, device *nexttrus
 			return nexttrust.VerifyAndPrepareCandidateRoutedScaleAdmission(ctx, delta, &initial, proof, &admission, cut, b, req)
 		}}, nil
 }
+func (s *Service) checkScaleAdmissionMode(in *ScaleAdmissionContext) error {
+	if err := in.Prior.CheckPathMode(in.Initial.PathMode); err != nil {
+		return err
+	}
+	if (s.signed || s.routed != nil) && in.Initial.PathMode != nexttrust.CandidateFixtureDirectPath {
+		return nexttrust.ErrHandoverUnsupported
+	}
+	return nil
+}
+
 func candidateScaleReadbackDelta(r *nexttrust.CandidateFixtureOCIReader, routes []nexttrust.CandidateDeltaControlBinding, retained nexttrust.CandidateScaleRetainedRoutes, cut *nexttrust.CandidateFixtureCut, maxRoutes int) (*nexttrust.CandidateDeltaFixtureReader, error) {
 	all := append(slices.Clone(routes), nexttrust.CandidateDeltaControlBinding{Full: cut.Anchor, Owned: cut.Anchor, Retained: retained})
 	return nexttrust.NewCandidateDeltaFixtureReader(r, all, maxRoutes)

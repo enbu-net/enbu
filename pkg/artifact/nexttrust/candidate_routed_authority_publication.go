@@ -44,6 +44,13 @@ func verifyAndPrepareCandidateRoutedAdmission(ctx context.Context, base *Candida
 	if initial == nil || cut == nil || !prior.valid() || request == nil || !request.Current.valid() || request.Current.Value != prior.proof.value || request.Current.LocalGeneration != request.Expected || request.AcquireSigner == nil {
 		return nil, artifact.ErrInvalid
 	}
+	if err := prior.CheckPathMode(initial.PathMode); err != nil {
+		return nil, err
+	}
+	if initial.PathMode != CandidateFixtureDirectPath {
+		return nil, ErrHandoverUnsupported
+	}
+
 	// Keep the exact prior/input snapshot through the actual readback and
 	// subsequent preparation. A caller cannot redirect the verified result
 	// by mutating its request after the operation begins.

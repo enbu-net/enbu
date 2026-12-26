@@ -23,6 +23,9 @@ func ProjectCandidateRoutedServiceContext(r *CandidateRoutedAuthorityReopen, acc
 		return nil, artifact.ErrInvalid
 	}
 	p := r.proof
+	if p.pathMode != CandidateFixtureDirectPath {
+		return nil, ErrHandoverUnsupported
+	}
 	if access.Genesis != p.value.Root || access.Device != p.value.Device || !candidateScaleReceiptLocator(&access.Root, p.value.Root, CandidateFixtureRootRecord) || !candidateScaleReceiptLocator(&access.Grant, p.value.Grant, CandidateFixtureGrantRecord) {
 		return nil, ErrCandidatePinIdentity
 	}

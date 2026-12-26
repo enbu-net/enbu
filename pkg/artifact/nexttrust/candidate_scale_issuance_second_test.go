@@ -107,15 +107,23 @@ func buildActualScaleSecondOutbox(t *testing.T, x *actualScaleOutboxFixture, fir
 }
 func TestCandidateScaleOutboxSecondAdmissionReconstructedPrior(t *testing.T) {
 	t.Parallel()
-	checkActualScaleOutboxSecond(t, false)
+	checkActualScaleOutboxSecond(t, false, false)
 }
 func TestCandidateSamePersonV4OutboxReconstructedPrior(t *testing.T) {
 	t.Parallel()
-	checkActualScaleOutboxSecond(t, true)
+	checkActualScaleOutboxSecond(t, true, false)
 }
-func checkActualScaleOutboxSecond(t *testing.T, samePerson bool) {
+func TestCandidatePositionalScaleOutboxSecondAdmission(t *testing.T) {
+	t.Parallel()
+	checkActualScaleOutboxSecond(t, false, true)
+}
+func TestCandidatePositionalSamePersonV4OutboxReconstructedPrior(t *testing.T) {
+	t.Parallel()
+	checkActualScaleOutboxSecond(t, true, true)
+}
+func checkActualScaleOutboxSecond(t *testing.T, samePerson, positional bool) {
 	t.Helper()
-	x := buildActualScaleOutboxFixture(t)
+	x := buildActualScaleOutboxMode(t, false, positional)
 	ctx := t.Context()
 	first, firstRetained, prepared := x.prepare(t)
 	dir := t.TempDir()
