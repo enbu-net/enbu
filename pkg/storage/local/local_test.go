@@ -1,9 +1,12 @@
 package local
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -175,4 +178,113 @@ func (c *cancelBetweenBatches) Err() error {
 		c.cancel()
 	}
 	return c.Context.Err()
+}
+
+// A matching file may be reused, but a wrong, shortened or extended file
+// must never be accepted as the originally validated bytes.
+func TestCompareLocalWholeFile(t *testing.T) {
+	t.Parallel()
+	data := bytes.Repeat([]byte{9}, (32<<10)+1)
+	for _, tc := range []struct {
+		name string
+		body []byte
+		want error
+	}{
+		{"equal", data, nil},
+		{"wrong-last-byte", append(bytes.Clone(data[:len(data)-1]), 8), storage.ErrCorrupt},
+		{"shortened", data[:len(data)-1], io.ErrUnexpectedEOF},
+		{"extended", append(bytes.Clone(data), 9), storage.ErrCorrupt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "head")
+			if err := os.WriteFile(path, tc.body, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = file.Close() }()
+			if err := compareLocal(file, int64(len(data)), data); !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func BenchmarkLocalReadback(b *testing.B) {
+	const kind = storage.ArtifactPage
+	data := bytes.Repeat([]byte{9}, 1<<20)
+	id := storage.Sum(data)
+	path := filepath.Join(b.TempDir(), "head")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	b.Run("Digest", func(b *testing.B) {
+		b.ReportAllocs()
+		b.SetBytes(int64(len(data)))
+		for b.Loop() {
+			if err := kind.VerifyHead(file, int64(len(data)), id); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Exact", func(b *testing.B) {
+		b.ReportAllocs()
+		b.SetBytes(int64(len(data)))
+		for b.Loop() {
+			if _, err := file.Seek(0, io.SeekStart); err != nil {
+				b.Fatal(err)
+			}
+			if err := compareLocal(file, int64(len(data)), data); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+// Benchmark the full local Publish path, including address checks, file I/O and readback.
+func BenchmarkPublishOneMiB(b *testing.B) {
+	for _, fresh := range []bool{true, false} {
+		name := "Repeat"
+		if fresh {
+			name = "Fresh"
+		}
+		b.Run(name, func(b *testing.B) {
+			s := New(b.TempDir())
+			data := bytes.Repeat([]byte{7}, 1<<20)
+			obj := storage.Object{Kind: storage.ArtifactPage, Head: data, Rev: storage.Sum(data)}
+			if !fresh {
+				if err := s.Publish(b.Context(), obj); err != nil {
+					b.Fatal(err)
+				}
+			}
+			var i uint64
+			b.ReportAllocs()
+			b.SetBytes(int64(len(data)))
+			for b.Loop() {
+				if fresh {
+					binary.LittleEndian.PutUint64(data, i)
+					obj.Rev = storage.Sum(data)
+					i++
+				}
+				if err := s.Publish(b.Context(), obj); err != nil {
+					b.Fatal(err)
+				}
+				if fresh {
+					b.StopTimer()
+					if err := s.Delete(b.Context(), obj.Kind, obj.Rev); err != nil {
+						b.Fatal(err)
+					}
+					b.StartTimer()
+				}
+			}
+		})
+	}
 }

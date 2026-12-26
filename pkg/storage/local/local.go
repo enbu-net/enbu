@@ -53,26 +53,37 @@ func syncSubdir(r *os.Root, dir string) error {
 	return syncDirectory(sub)
 }
 
-func readLocal(r *os.Root, path string) ([]byte, error) {
-	if err := rejectSymlink(r, path); err != nil {
-		return nil, err
+// compareLocal checks the complete file against the bytes already validated
+// by Publish. It never keeps another copy of a large immutable object.
+func compareLocal(f *os.File, size int64, expected []byte) error {
+	if size != int64(len(expected)) {
+		return storage.ErrCorrupt
 	}
-	f, err := r.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, storage.ErrNotFound
+	buf := make([]byte, min(len(expected), 32<<10))
+	for start := 0; start < len(expected); start += len(buf) {
+		end := min(start+len(buf), len(expected))
+		part := buf[:end-start]
+		if _, err := io.ReadFull(f, part); err != nil {
+			if start > 0 && errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		if !bytes.Equal(part, expected[start:end]) {
+			return storage.ErrCorrupt
+		}
 	}
-	if err != nil {
-		return nil, err
+	// Detect a file that became longer after the stat. A shortened file
+	// already failed ReadFull above.
+	var extra [1]byte
+	n, err := f.Read(extra[:])
+	if n != 0 || err == nil {
+		return storage.ErrCorrupt
 	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, storage.MaxFrameBytes+1))
-	if err != nil {
-		return nil, err
+	if !errors.Is(err, io.EOF) {
+		return err
 	}
-	if len(data) > storage.MaxFrameBytes {
-		return nil, storage.ErrTooLarge
-	}
-	return data, nil
+	return nil
 }
 
 // openLocal opens a stored object for ranged reads.
@@ -117,11 +128,12 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 		return err
 	}
 	path := revisionDir + "/" + name
-	if existing, err := readLocal(root, path); err == nil {
-		if bytes.Equal(existing, data) {
-			return nil
+	if existing, size, err := openLocal(root, path); err == nil {
+		defer func() { _ = existing.Close() }()
+		if err := compareLocal(existing, size, data); err != nil {
+			return fmt.Errorf("%s already holds different content: %w", name, err)
 		}
-		return fmt.Errorf("%w: %s already holds different content", storage.ErrCorrupt, name)
+		return nil
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
@@ -144,7 +156,9 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 	if size != int64(len(data)) {
 		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	return o.Kind.VerifyHead(f, size, o.Rev)
+	// ValidateObject hashed data before writing. Exact equality against
+	// those bytes verifies the published address without a second hash.
+	return compareLocal(f, size, data)
 }
 
 func (s local) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
