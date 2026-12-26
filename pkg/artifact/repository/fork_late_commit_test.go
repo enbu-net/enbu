@@ -2,12 +2,14 @@ package repository
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/opencontainers/go-digest"
 )
 
 // branch opens one head of a fork as d sees it.
@@ -177,6 +179,86 @@ func TestForkResolutionNeedsAVouchedCutForPrunedCommits(t *testing.T) {
 				t.Error("lost a pruned Commit the other branch still vouches for")
 			}
 		})
+	}
+}
+
+// withholding hides records that are still stored.
+type withholding struct {
+	storage.Store
+
+	hidden map[artifact.Digest]bool
+}
+
+func (s withholding) hides(rev digest.Digest) bool {
+	for id := range s.hidden {
+		if address(id) == rev {
+			return true
+		}
+	}
+	return false
+}
+
+func (s withholding) Discover(ctx context.Context, k storage.Kind) ([]digest.Digest, error) {
+	revs, err := s.Store.Discover(ctx, k)
+	return slices.DeleteFunc(revs, s.hides), err
+}
+
+func (s withholding) FetchHead(ctx context.Context, k storage.Kind, rev digest.Digest) ([]byte, error) {
+	if s.hides(rev) {
+		return nil, storage.ErrNotFound
+	}
+	return s.Store.FetchHead(ctx, k, rev)
+}
+
+// A record the storage withholds is not a pruned one: nothing shows that its
+// author may write. A pruned Commit whose parent stays out cannot be left out
+// either, because a device that applied it could no longer recover it.
+func TestForkResolutionRefusesWithheldAndStrandedCommits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, owner := newTestRepo(t)
+	removed, peer, joiner := newTestDevice(t, 1), newTestDevice(t, 2), newTestDevice(t, 3)
+	owner.admit(t, repo, removed)
+	owner.admit(t, repo, peer)
+	start := owner.open(t, repo)
+	removal, err := start.Remove(ctx, owner.signer, owner.key.Identity, removed.Device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := start.Admit(ctx, owner.signer, owner.key.Identity, &joiner.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, late := removed.push(t, removed.branch(t, repo, head), edit(1, inline([]byte("A=late\n"))))
+	_, dependent := peer.push(t, peer.branch(t, repo, head), basedOn(edit(1, inline([]byte("A=2\n"))), late))
+	// The next cut carries both without a plan to retire them.
+	other := newTestDevice(t, 4)
+	head, err = owner.branch(t, repo, head).Admit(ctx, owner.signer, owner.key.Identity, &other.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hide := func(ids ...artifact.Digest) *Repository {
+		hidden := map[artifact.Digest]bool{}
+		for _, id := range ids {
+			hidden[id] = true
+		}
+		return &Repository{Store: withholding{repo.Store, hidden}, Genesis: repo.Genesis}
+	}
+	if err := owner.resolve(t, hide(late, dependent), removal); !errors.Is(err, artifact.ErrDependency) {
+		t.Errorf("withheld Commits: %v", err)
+	}
+	if _, err := owner.branch(t, repo, head).PreparePrune(ctx, owner.signer, owner.key.Identity); err != nil {
+		t.Fatal(err)
+	}
+	// The prune stopped after deleting only the dependent Commit.
+	if err := owner.resolve(t, hide(dependent), removal); !errors.Is(err, artifact.ErrDependency) {
+		t.Errorf("stranded Commit: %v", err)
+	}
+	if err := owner.resolve(t, repo, removal); err != nil {
+		t.Fatal(err)
+	}
+	if owner.open(t, repo).AcceptedCommit(late) {
+		t.Error("the removed device's Commit entered through the fork")
 	}
 }
 

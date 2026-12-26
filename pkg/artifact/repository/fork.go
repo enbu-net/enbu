@@ -60,7 +60,7 @@ func (r *Repository) ResolveControls(ctx context.Context, c *Controls, scope art
 		if err != nil {
 			return artifact.Digest{}, err
 		}
-		barred, err := w.barredCommits(ctx, base)
+		barred, err := w.barredCommits(ctx, base, device, identity)
 		if err != nil {
 			return artifact.Digest{}, err
 		}
@@ -111,23 +111,15 @@ func (w *Workspace) openBranch(ctx context.Context, id artifact.Digest, scope ar
 // not already carry and whose author may not write there. A device removed on
 // the selected branch still holds this branch's key, and could publish under
 // it until the fork is resolved.
-func (w *Workspace) barredCommits(ctx context.Context, selected *Workspace) (map[artifact.Digest]bool, error) {
-	origin, err := w.controls.epochOrigin(w.epoch.Scope, w.epoch.Keys)
-	if err != nil {
-		return nil, err
-	}
-	barred := map[artifact.Digest]bool{}
+func (w *Workspace) barredCommits(ctx context.Context, selected *Workspace, device artifact.Digest, identity agefile.Identity) (map[artifact.Digest]bool, error) {
+	barred, missing := map[artifact.Digest]bool{}, map[artifact.Digest]bool{}
 	for id := range w.register.Commits() {
 		if selected.register.Applied(id) {
 			continue
 		}
 		_, header, err := w.verifiedHeader(ctx, w.repo.Store, id)
 		if errors.Is(err, storage.ErrNotFound) && !w.current[id] {
-			// Pruned on this branch. Only its last cut still vouches for the
-			// Commit, so its author must hold write access in its place.
-			if _, err := selected.controls.Head.Writer(w.epoch.Scope, origin.control.Author); err != nil {
-				return nil, artifact.ErrDependency
-			}
+			missing[id] = true
 			continue
 		}
 		if err != nil {
@@ -137,7 +129,70 @@ func (w *Workspace) barredCommits(ctx context.Context, selected *Workspace) (map
 			barred[id] = true
 		}
 	}
+	if len(missing) == 0 {
+		return barred, nil
+	}
+	if err := w.vouchedPrune(ctx, selected, missing, device, identity); err != nil {
+		return nil, err
+	}
+	// A device that applied a pruned Commit can neither keep nor recover it
+	// if the new cut leaves it out.
+	for _, r := range w.register.ReceiptsWithout(barred) {
+		delete(missing, r.Version.Commit)
+	}
+	if len(missing) > 0 {
+		return nil, artifact.ErrDependency
+	}
 	return barred, nil
+}
+
+// vouchedPrune checks that every missing Commit was pruned on this branch and
+// not merely withheld by the storage, which would hide its author. With the
+// Commit gone, only the signed plan that retired it and the branch's last cut
+// vouch for it, so the authors of both must hold write access on the selected
+// branch.
+func (w *Workspace) vouchedPrune(ctx context.Context, selected *Workspace, missing map[artifact.Digest]bool, device artifact.Digest, identity agefile.Identity) error {
+	origin, err := w.controls.epochOrigin(w.epoch.Scope, w.epoch.Keys)
+	if err != nil {
+		return err
+	}
+	writer := func(id artifact.Digest) bool {
+		_, err := selected.controls.Head.Writer(w.epoch.Scope, id)
+		return err == nil
+	}
+	if !writer(origin.control.Author) {
+		return artifact.ErrDependency
+	}
+	planned := map[artifact.Digest]bool{}
+	for _, v := range w.controls.since(selected.controls.Head.id) {
+		space := v.control.space(w.epoch.Scope)
+		if space == nil || space.Checkpoint == nil || !writer(v.control.Author) {
+			continue
+		}
+		// Only the Control that starts an epoch signs its cut.
+		if cut, err := w.controls.epochOrigin(w.epoch.Scope, space.Keys); err != nil || cut != v {
+			continue
+		}
+		epoch, err := w.historicalEpoch(ctx, device, space.Keys, identity)
+		if err != nil {
+			return err
+		}
+		plan, err := w.readRetirement(ctx, epoch, *space.Checkpoint)
+		if err != nil {
+			return err
+		}
+		for _, o := range plan {
+			if o.Kind == storage.ArtifactCommit {
+				planned[o.ID] = true
+			}
+		}
+	}
+	for id := range missing {
+		if !planned[id] {
+			return artifact.ErrDependency
+		}
+	}
+	return nil
 }
 
 type branchUnion struct {

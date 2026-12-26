@@ -64,8 +64,12 @@ does not already carry counts only if its author may write under the selected
 roster. A device removed there still holds the other branch's key and could
 publish under it until the fork is resolved. Its Commits, and the edits based
 on them, stay outside the new cut like any late edit, and one of its Commits
-that stays pending does not block the resolution. For a Commit pruned on the
-other branch, the author of that branch's last cut must be such a writer.
+that stays pending does not block the resolution. A Commit missing from
+storage counts as pruned only if a signed retirement plan on the other branch
+lists it, and the authors of that plan and of the branch's last cut must be
+such writers. The resolution is refused if a pruned Commit would be left out,
+or if a version live again without a barred edit no longer has its original
+Commit. The administrator can then select the other head and repeat the change.
 A device with no such administrator reports a fork requiring recovery.
 
 Before compiling a replacement policy, verify the author and the

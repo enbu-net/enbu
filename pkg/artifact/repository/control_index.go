@@ -73,6 +73,31 @@ func (c *Controls) withHead(id artifact.Digest) *Controls {
 	return &branch
 }
 
+// since returns the Controls the head descends from, itself included, that the
+// other Control does not.
+func (c *Controls) since(other artifact.Digest) []*VerifiedControl {
+	seen := map[artifact.Digest]bool{}
+	c.ancestry(other, seen)
+	return c.ancestry(c.Head.id, seen)
+}
+
+// ancestry collects a Control and its ancestors not seen yet, and marks them.
+func (c *Controls) ancestry(from artifact.Digest, seen map[artifact.Digest]bool) []*VerifiedControl {
+	var out []*VerifiedControl
+	path := []artifact.Digest{from}
+	for len(path) > 0 {
+		v := c.records[path[len(path)-1]]
+		path = path[:len(path)-1]
+		if v == nil || seen[v.id] {
+			continue
+		}
+		seen[v.id] = true
+		out = append(out, v)
+		path = append(path, v.control.Parents...)
+	}
+	return out
+}
+
 func (c *Controls) approvedGrant(id artifact.Digest, g *historyGrant) bool {
 	return len(c.grantApprovals(id, g)) > 0
 }
