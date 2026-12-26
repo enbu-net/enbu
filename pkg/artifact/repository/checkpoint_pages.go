@@ -9,7 +9,10 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
-const pageWidth = 16
+// pageWidth bounds what one page lists. Every epoch change rewrites the
+// whole tree under the new key, and each page costs a remote store several
+// requests, so narrow pages would make a change slower as history grows.
+const pageWidth = 256
 const pageLimit = 1 << 16
 
 type page[T any] struct {
@@ -29,12 +32,17 @@ func writePages[T any](ctx context.Context, e *Epoch, s storage.Store, kind stor
 		return e.put(ctx, s, kind, &page[T]{Kind: name, Entries: []T{}, Children: []artifact.Digest{}})
 	}
 	links := make([]artifact.Digest, 0, (len(entries)+pageWidth-1)/pageWidth)
-	for start := 0; start < len(entries); start += pageWidth {
-		id, err := e.put(ctx, s, kind, &page[T]{Kind: name, Entries: entries[start:min(start+pageWidth, len(entries))], Children: []artifact.Digest{}})
+	for rest := entries; len(rest) > 0; {
+		n, err := leafLength(kind, rest)
+		if err != nil {
+			return artifact.Digest{}, err
+		}
+		id, err := e.put(ctx, s, kind, &page[T]{Kind: name, Entries: rest[:n], Children: []artifact.Digest{}})
 		if err != nil {
 			return artifact.Digest{}, err
 		}
 		links = append(links, id)
+		rest = rest[n:]
 	}
 	for level := uint64(1); len(links) > 1; level++ {
 		next := make([]artifact.Digest, 0, (len(links)+pageWidth-1)/pageWidth)
@@ -48,6 +56,25 @@ func writePages[T any](ctx context.Context, e *Epoch, s storage.Store, kind stor
 		links = next
 	}
 	return links[0], nil
+}
+
+// leafLength counts the leading entries that fit one leaf: at most pageWidth,
+// and no more than storage.MaxHeadBytes encoded, which leaves the rest of the
+// kind's limit to the frame around them. A larger entry gets its own leaf.
+func leafLength[T any](kind storage.Kind, entries []T) (int, error) {
+	size := 0
+	for i := range min(pageWidth, len(entries)) {
+		raw, err := artifact.EncodeBounded(&entries[i], int(kind.HeadLimit()))
+		if err != nil {
+			return 0, err
+		}
+		size += len(raw)
+		clear(raw)
+		if i > 0 && size > storage.MaxHeadBytes {
+			return i, nil
+		}
+	}
+	return min(pageWidth, len(entries)), nil
 }
 
 type pageReader[T any] struct {
