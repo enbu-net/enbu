@@ -25,7 +25,11 @@ type actualSecondCutFixture struct {
 
 func buildActualSecondCut(t *testing.T) *actualSecondCutFixture {
 	t.Helper()
-	first := buildActualCutAuthor(t, true)
+	return buildActualSecondCutMode(t, false)
+}
+func buildActualSecondCutMode(t *testing.T, positional bool) *actualSecondCutFixture {
+	t.Helper()
+	first := buildActualCutAuthorMode(t, true, positional)
 	ctx := t.Context()
 	previous, err := nextrepo.PrepareCandidateFirstCut(ctx, first.source, &first.input, first.device.signer, first.budget)
 	if err != nil {
@@ -62,7 +66,15 @@ func buildActualSecondCut(t *testing.T) *actualSecondCutFixture {
 }
 func TestCandidateActualSecondCutLocalOCIHistoryAndVersions(t *testing.T) {
 	t.Parallel()
-	f := buildActualSecondCut(t)
+	checkActualSecondCutMode(t, false)
+}
+func TestCandidatePositionalActualSecondCutLocalOCIHistoryAndVersions(t *testing.T) {
+	t.Parallel()
+	checkActualSecondCutMode(t, true)
+}
+func checkActualSecondCutMode(t *testing.T, positional bool) {
+	t.Helper()
+	f := buildActualSecondCutMode(t, positional)
 	ctx := t.Context()
 	plan, err := nextrepo.PrepareCandidateSecondCut(ctx, f.updatedSource, &f.input, f.first.device.signer, f.budget)
 	if err != nil {

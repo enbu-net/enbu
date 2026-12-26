@@ -27,13 +27,17 @@ type actualCutAuthorFixture struct {
 
 func buildActualCutAuthor(t *testing.T, blob bool) actualCutAuthorFixture {
 	t.Helper()
+	return buildActualCutAuthorMode(t, blob, false)
+}
+func buildActualCutAuthorMode(t *testing.T, blob, positional bool) actualCutAuthorFixture {
+	t.Helper()
 	seed := make([]byte, signing.SoftwareSeedSize)
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
 	device, pair := fixtureDeviceBytes(t, seed)
 	clear(seed)
-	gen, err := nextrepo.PrepareCandidateGenesis(t.Context(), device.signer, pair.PublicKey, "owner", nextrepo.CandidateGenesisBudget{RecordBytes: limit, PackBytes: limit, TotalBytes: 8 << 20, Payload: replayPayloadBudget})
+	gen, err := nextrepo.PrepareCandidateGenesis(t.Context(), device.signer, pair.PublicKey, "owner", nextrepo.CandidateGenesisBudget{RecordBytes: limit, PackBytes: limit, TotalBytes: 8 << 20, Payload: replayPayloadBudget, PositionalPath: positional})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +45,7 @@ func buildActualCutAuthor(t *testing.T, blob bool) actualCutAuthorFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := nexttrust.CandidateFixtureInput{Genesis: gen.Genesis, Root: gen.Root, Grant: gen.Grant, Anchor: gen.Anchor, Snapshot: gen.Snapshot, Device: gen.Device, Identity: pair.Identity}
+	in := nexttrust.CandidateFixtureInput{Genesis: gen.Genesis, Root: gen.Root, Grant: gen.Grant, Anchor: gen.Anchor, Snapshot: gen.Snapshot, Device: gen.Device, Identity: pair.Identity, PathMode: gen.PathMode}
 	data := []byte("actual cut inline content")
 	if blob {
 		data = make([]byte, int(nextwire.MaterialChunkBytes)+17)
@@ -145,5 +149,71 @@ func TestCandidateFirstCutRejectsWrongAuthorityAndBudget(t *testing.T) {
 	b.MaxChunks = 1
 	if got, err := nextrepo.PrepareCandidateFirstCut(t.Context(), f.source, &f.input, f.device.signer, b); got != nil || !errors.Is(err, nextwire.ErrPayloadBudget) {
 		t.Fatal(got, err)
+	}
+}
+
+func TestCandidatePositionalActualFirstCut(t *testing.T) {
+	t.Parallel()
+	for _, blob := range []bool{false, true} {
+		f := buildActualCutAuthorMode(t, blob, true)
+		if f.input.Initial.PathMode != nexttrust.CandidateFixturePositionalIndexedPath {
+			t.Fatal("wrong explicit mode")
+		}
+		plan, err := nextrepo.PrepareCandidateFirstCut(t.Context(), f.source, &f.input, f.device.signer, f.budget)
+		if err != nil || plan == nil {
+			t.Fatal(err)
+		}
+		if len(plan.Bundles[0].Objects) != 1 {
+			t.Fatal("ordinary Cut must not introduce any path pack")
+		}
+		checkActualAuthoredCut(t, &f, plan)
+		bundles := append(append([]nexttrust.CandidateFixtureBundle{}, f.bundles...), plan.Bundles...)
+		reader, _, err := nexttrust.BuildCandidateFixtureReader(bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 9, MaxObjects: 128, MaxBytes: 64 << 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := f.input.Initial
+		in.Commits = []nexttrust.CandidateFixtureLocator{f.creation.Locator}
+		in.Cut = &plan.Cut
+		got, err := nexttrust.RunCandidateFixtureReplay(t.Context(), reader, &in, f.budget.Fixture)
+		if err != nil || got == nil || got.CheckedSuccessor == nil || *got.CheckedSuccessor != plan.Cut.Anchor.Owner || got.IndexedPathLoads != 1 || got.IndexedPathPageLoads != 1 {
+			t.Fatal(got, err)
+		}
+		in.PathMode = nexttrust.CandidateFixtureDirectPath
+		if got, err := nexttrust.RunCandidateFixtureReplay(t.Context(), reader, &in, f.budget.Fixture); got != nil || err == nil {
+			t.Fatal("wrong mode accepted", err)
+		}
+	}
+}
+
+func TestCandidatePositionalCutRejectsSignedChangedPaths(t *testing.T) {
+	t.Parallel()
+	f := buildActualCutAuthorMode(t, false, true)
+	plan, err := nextrepo.PrepareCandidateFirstCut(t.Context(), f.source, &f.input, f.device.signer, f.budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := nextwire.DecodeTrustEnvelope(nextwire.AnchorStatement, plan.Bundles[0].Objects[0], limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, err := nextwire.DecodeAnchorBody(envelope.Body, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Keys.Paths[0] ^= 1
+	raw, _, err := nextwire.EncodeAnchorBody(body, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, ref := signed(t, nextwire.AnchorStatement, raw, f.device)
+	added := append([]nexttrust.CandidateFixtureBundle{}, plan.Bundles...)
+	for i := range added {
+		added[i].Owner = ref
+	}
+	added[0].Objects = [][]byte{wire}
+	store, cut := buildFirstCutTestStore(t, f.bundles, added)
+	if got, err := nexttrust.CheckCandidateFirstCut(t.Context(), store, &f.input, cut, f.budget.Fixture); got != nil || !errors.Is(err, nexttrust.ErrHandoverUnsupported) {
+		t.Fatal("changed Paths accepted", got, err)
 	}
 }

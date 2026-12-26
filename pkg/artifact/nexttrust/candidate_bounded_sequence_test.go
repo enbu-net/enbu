@@ -26,7 +26,11 @@ type boundedTestContext struct {
 
 func newBoundedTestContext(t *testing.T, maxCuts int) *boundedTestContext {
 	t.Helper()
-	first := buildActualCutAuthor(t, false)
+	return newBoundedTestContextMode(t, maxCuts, false)
+}
+func newBoundedTestContextMode(t *testing.T, maxCuts int, positional bool) *boundedTestContext {
+	t.Helper()
+	first := buildActualCutAuthorMode(t, false, positional)
 	cut, err := nextrepo.PrepareCandidateFirstCut(t.Context(), first.source, &first.input, first.device.signer, first.budget)
 	if err != nil {
 		t.Fatal(err)

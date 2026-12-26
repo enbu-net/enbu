@@ -38,7 +38,7 @@ type CandidateCreationPlan struct {
 // not publish, persist, mutate pins, or authorize an arbitrary live
 // caller-provided context.
 func PrepareCandidateFixtureCreation(ctx context.Context, source *CandidateFixtureReader, in *CandidateFixtureInput, signer signing.Signer, req *CandidateCreationInput, b CandidateCreationBudget) (*CandidateCreationPlan, error) {
-	if source == nil || in == nil || signer == nil || req == nil || in.Identity == nil || in.PathMode > CandidateFixtureSparseIndexedPath || len(in.Commits) != 0 || in.Cut != nil || len(in.MaterialReads) != 0 {
+	if source == nil || in == nil || signer == nil || req == nil || in.Identity == nil || in.PathMode > CandidateFixturePositionalIndexedPath || len(in.Commits) != 0 || in.Cut != nil || len(in.MaterialReads) != 0 {
 		return nil, artifact.ErrInvalid
 	}
 	if b.MaxMaterialBytes < 0 || len(req.Data) > b.MaxMaterialBytes || b.MaxChunks < 0 || b.MaxChunks > 4096 || b.MaxPlanBytes <= 0 || len(req.Data) > b.MaxPlanBytes {

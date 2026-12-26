@@ -48,14 +48,14 @@ type candidateAuthenticatedCommit struct {
 // candidate-format roster and signed emergency membership; authenticate
 // current Snapshot and Commit Changes via exact fixture root locators;
 // and run the shared private pure whole-Commit worklist. It supports only
-// initial control contexts with bounded direct tree paths, not general product
-// Root transition, path-index, revocation, storage or durable pin logic.
+// initial control contexts with bounded verified tree paths, not general
+// product Root transitions, revocation, storage or durable pin logic.
 func RunCandidateFixtureReplay(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
 	return secretmem.Run(func() (*CandidateFixtureReplayResult, error) { return runCandidateFixtureReplay(ctx, source, in, b) })
 }
 
 func runCandidateFixtureReplay(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureInput, b CandidateFixtureBudget) (*CandidateFixtureReplayResult, error) {
-	if source == nil || in == nil || in.PathMode > CandidateFixturePositionalIndexedPath || in.PathMode == CandidateFixturePositionalIndexedPath && in.Cut != nil {
+	if source == nil || in == nil || in.PathMode > CandidateFixturePositionalIndexedPath {
 		return nil, artifact.ErrInvalid
 	}
 	reader, err := source.candidateOperation()

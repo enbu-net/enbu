@@ -70,7 +70,11 @@ type issuanceServiceCase struct {
 
 func newIssuanceServiceCase(t *testing.T) *issuanceServiceCase {
 	t.Helper()
-	f := buildActualCutAuthor(t, false)
+	return newIssuanceServiceCaseMode(t, false)
+}
+func newIssuanceServiceCaseMode(t *testing.T, positional bool) *issuanceServiceCase {
+	t.Helper()
+	f := buildActualCutAuthorMode(t, false, positional)
 	ctx := t.Context()
 	plan, err := nextrepo.PrepareCandidateFirstCut(ctx, f.source, &f.input, f.device.signer, f.budget)
 	if err != nil {
@@ -147,6 +151,14 @@ func (x *issuanceServiceCase) setFault(t *testing.T, root int, method string, af
 }
 func TestCandidateIssuanceServiceEveryPublicationBoundary(t *testing.T) {
 	t.Parallel()
+	checkCandidateIssuanceBoundaryMode(t, false)
+}
+func TestCandidatePositionalIssuanceServiceEveryPublicationBoundary(t *testing.T) {
+	t.Parallel()
+	checkCandidateIssuanceBoundaryMode(t, true)
+}
+func checkCandidateIssuanceBoundaryMode(t *testing.T, positional bool) {
+	t.Helper()
 	cases := []struct {
 		name   string
 		root   int
@@ -164,7 +176,7 @@ func TestCandidateIssuanceServiceEveryPublicationBoundary(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			x := newIssuanceServiceCase(t)
+			x := newIssuanceServiceCaseMode(t, positional)
 			x.setFault(t, c.root, c.method, c.after)
 			ctx := t.Context()
 			pin, svc := x.open(t)

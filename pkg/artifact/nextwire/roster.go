@@ -144,7 +144,7 @@ func rosterArrayHeader(count uint64) ([]byte, error) {
 	return b, nil
 }
 
-// RosterCommitment returns SHA-384 of one canonical array containing all
+// RosterCommitment returns SHA-256 of one canonical array containing all
 // persons in supplied decrypted page order. It validates each canonical
 // page, global ascending Person IDs, unique device IDs and leaf positions.
 // The caller independently authenticates pack refs, index/fences and

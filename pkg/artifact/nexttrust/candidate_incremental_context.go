@@ -17,7 +17,7 @@ const (
 )
 
 func candidateOpenIncremental(ctx context.Context, reader candidateObjectReader, initial *CandidateFixtureInput, prior *CandidatePinReceipt, b CandidateBoundedBudget, mode candidateIncrementalMode) (*candidateBoundedState, error) {
-	if initial == nil || !prior.valid() || prior.bounded == nil || len(initial.Commits) != 0 || initial.Cut != nil || len(initial.MaterialReads) != 0 || initial.PathMode != CandidateFixtureDirectPath {
+	if initial == nil || !prior.valid() || prior.bounded == nil || len(initial.Commits) != 0 || initial.Cut != nil || len(initial.MaterialReads) != 0 || (initial.PathMode != CandidateFixtureDirectPath && initial.PathMode != CandidateFixturePositionalIndexedPath) {
 		return nil, artifact.ErrInvalid
 	}
 	if b.MaxCuts < 1 || b.MaxCuts > CandidateBoundedHistoryLimit || prior.value.Sequence > uint64(b.MaxCuts) || b.MaxHistoryBytes < 1 || b.MaxHistoryBytes > candidateBoundedHistoryMaxBytes {

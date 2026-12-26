@@ -31,9 +31,9 @@ type incrementalServiceFixture struct {
 	prior, older *nexttrust.CandidatePinReceipt
 }
 
-func newIncrementalServiceFixture(t *testing.T) *incrementalServiceFixture {
+func newIncrementalServiceFixtureMode(t *testing.T, positional bool) *incrementalServiceFixture {
 	t.Helper()
-	f := newBoundedTestContext(t, 8)
+	f := newBoundedTestContextMode(t, 8, positional)
 	ctx := t.Context()
 	all, err := nexttrust.BuildCandidateBoundedFixtureForTest(ctx, f.bundles, &f.input, f.first.device.signer, 3, &f.b)
 	if err != nil {
@@ -55,6 +55,9 @@ func newIncrementalServiceFixture(t *testing.T) *incrementalServiceFixture {
 	published, err := pub.Publish(ctx, all.Bundles, locs, b)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if positional {
+		checkPositionalRetainedSequence(t, host, published.Bindings, b, &all.Sequence, f.b.Sequence.Fixture)
 	}
 	dir := t.TempDir()
 	pin, err := nextpinlocal.Open(dir)
@@ -169,7 +172,15 @@ func (x *incrementalServiceFixture) faultAfterAnchor(t *testing.T, cut *nexttrus
 }
 func TestCandidateIncrementalDurableServiceRestartAndWarmContinuation(t *testing.T) {
 	t.Parallel()
-	x := newIncrementalServiceFixture(t)
+	checkCandidateIncrementalDurableMode(t, false)
+}
+func TestCandidatePositionalIncrementalDurableServiceRestart(t *testing.T) {
+	t.Parallel()
+	checkCandidateIncrementalDurableMode(t, true)
+}
+func checkCandidateIncrementalDurableMode(t *testing.T, positional bool) {
+	t.Helper()
+	x := newIncrementalServiceFixtureMode(t, positional)
 	ctx := t.Context()
 	initial := &x.all.Sequence.Initial
 	update, cut, prepared := x.prepareFourth(t)
@@ -269,5 +280,17 @@ func checkWarmIncrementalContinuation(t *testing.T, x *incrementalServiceFixture
 	next, err := nexttrust.PrepareCandidateIncrementalUpdate(ctx, source, initial, prior, x.f.first.device.signer, req, &x.f.b)
 	if err != nil || next.Version.Artifact != prevUpdate.Version.Artifact {
 		t.Fatal(next, err)
+	}
+}
+
+func checkPositionalRetainedSequence(t *testing.T, host string, bindings []nexttrust.CandidateOCIRootBinding, b *nextfixtureoci.LocalFixturePublicationBudget, in *nexttrust.CandidateFixtureSequenceInput, fb nexttrust.CandidateFixtureBudget) {
+	t.Helper()
+	reader, err := nextfixtureoci.NewLocalReader(host, testControlRepo, testDataRepo, bindings, b.Roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := nexttrust.RunCandidateFixtureSequence(t.Context(), reader, in, &nexttrust.CandidateFixtureSequenceBudget{Fixture: fb, MaxCuts: 3, MaxRetainedAnchors: 4, MaxRetainedReceipts: 3})
+	if err != nil || got == nil || len(got.Cuts) != 3 || got.Cuts[2].Anchor != in.Epochs[2].Cut.Anchor.Owner || got.PeakRetainedAnchors != 4 || got.PeakRetainedReceipts != 3 {
+		t.Fatal(got, err)
 	}
 }

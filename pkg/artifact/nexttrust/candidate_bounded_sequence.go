@@ -82,7 +82,7 @@ func CheckCandidateBoundedSequence(ctx context.Context, source candidateFixtureS
 	})
 }
 func checkCandidateBoundedBudget(in *CandidateFixtureSequenceInput, materialAt []uint64, b CandidateBoundedBudget) error {
-	if in == nil || len(in.Initial.Commits) != 0 || in.Initial.Cut != nil || len(in.Initial.MaterialReads) != 0 || in.Initial.PathMode > CandidateFixtureSparseIndexedPath {
+	if in == nil || len(in.Initial.Commits) != 0 || in.Initial.Cut != nil || len(in.Initial.MaterialReads) != 0 || in.Initial.PathMode > CandidateFixturePositionalIndexedPath {
 		return artifact.ErrInvalid
 	}
 	if b.MaxCuts < 1 || b.MaxCuts > CandidateBoundedHistoryLimit || len(in.Epochs) == 0 || len(in.Epochs) > b.MaxCuts ||

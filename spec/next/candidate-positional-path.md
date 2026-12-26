@@ -104,3 +104,50 @@ explicit leaf, identity, and missing prior routes fail closed. These
 are individual local synthetic fixture counts, not real provider
 latency or a whole-lifecycle performance target. No product
 activation, durable positional membership or provider writes.
+
+## Explicit positional same-key ordinary Cut and durable issuance
+
+This later isolated candidate extension permits ordinary Commit creation,
+first Cut and subsequent bounded/incremental same-term unchanged-key
+Cuts on the explicit positional mode. The existing exact Root,
+Generation, Roster, Seats, Tree and Paths equality gate remains. The
+initial authenticated scope opens the actual selected positional page
+and parent seals; its scoped role proof is retained only within that
+same in-memory unchanged-key verification. A fresh resumed service
+reconstructs its prior proof by actual readback from exact retained
+genesis/pinned roots, not the saved pin alone. Ordinary Cut introduces
+only its signed Anchor control object, no new path packs, and preserves
+independent whole-Commit replay, coverage, history and material checks.
+
+Actual local only tests:
+
+* Authored genesis→Commit→first Cut for 25 byte inline and 4,194,321
+  byte chunked value. Independent fresh readback GET 9 manifest /23 blob
+  and 9/25 respectively; retained selected path index/page read verified.
+* Actual second Cut with two material versions (4,194,321 /4,194,320
+  bytes), prior history page carried byte-for-byte, exact independent
+  old/new version hashes and Coverage, two chronological history pages.
+  Four separated publication groups: HEAD47 POST35 blobPUT35 manifestPUT13;
+  total GET manifest35/blob87 across the actual test.
+* All seven existing first publication interruption boundaries (before
+  and after accepted Snapshot, Coverage, Anchor; actual fresh readback
+  failure) also tested in explicit positional mode with exact staged
+  pending and pin; fresh service retry, no stale-generation write, no
+  repeat publication after completed retry.
+* Second durable Cut after accepted Coverage response fault: restart
+  wrong mode and intercepted actual old selected PathPage HTTP GET
+  fail before publication, exact pin/pending preserved, then fresh
+  successful retry. Sibling conflict, stale generation and rollback
+  remain rejected.
+* Actual retained three-Cut history, incremental fourth after accepted
+  Anchor response fault with a reconstructed prior receipt, current
+  pinned read, and fifth update preparation (not fifth publication).
+  Loaded local pin cannot mint a proof. Independent correctly signed
+  successor with changed Paths is rejected, not treated as ordinary Cut.
+  Old direct/sparse candidate tests remain as previously supported.
+
+No default product/CLI/GUI registration, new persisted schema, signed
+admin/routed positional store, membership removal or arbitrary tree
+hole policy, durable post-GC cold discovery, real provider traffic, or
+performance guarantee. This candidate relies on its exact old owned
+control roots; current fixture is not a GC/liveness proof.

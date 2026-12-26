@@ -72,7 +72,7 @@ func RunCandidateFixtureSequence(ctx context.Context, source candidateFixtureSou
 	})
 }
 func runCandidateFixtureSequence(ctx context.Context, source candidateFixtureSource, in *CandidateFixtureSequenceInput, b *CandidateFixtureSequenceBudget) (*CandidateFixtureSequenceResult, error) {
-	if source == nil || in == nil || b == nil || len(in.Initial.Commits) != 0 || in.Initial.Cut != nil || len(in.Initial.MaterialReads) != 0 || in.Initial.PathMode > CandidateFixtureSparseIndexedPath {
+	if source == nil || in == nil || b == nil || len(in.Initial.Commits) != 0 || in.Initial.Cut != nil || len(in.Initial.MaterialReads) != 0 || in.Initial.PathMode > CandidateFixturePositionalIndexedPath {
 		return nil, artifact.ErrInvalid
 	}
 	if len(in.Epochs) > b.MaxCuts || b.MaxRetainedAnchors < 1 || b.MaxRetainedReceipts < 0 || b.MaxQueries < 0 {

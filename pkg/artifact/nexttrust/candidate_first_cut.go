@@ -41,7 +41,7 @@ type candidateFirstCutBase struct {
 }
 
 // PrepareCandidateFirstCut produces a signed same-term first cut only
-// from an actual verified authority and complete direct creation. It
+// from an actual verified authority and complete fresh creation. It
 // performs no publication, retirement, persistent state or pin update.
 func PrepareCandidateFirstCut(ctx context.Context, source *CandidateFixtureReader, in *CandidateFirstCutInput, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateFirstCutPlan, error) {
 	if source == nil || in == nil || signer == nil {
@@ -69,7 +69,7 @@ func prepareCandidateFirstCut(ctx context.Context, source *CandidateFixtureReade
 	return candidateAuthorFirstCut(ctx, reader, base, &in.Commit, signer, b)
 }
 func candidateOpenFirstCutBase(ctx context.Context, reader candidateObjectReader, in *CandidateFirstCutInput, b CandidateFixtureBudget) (*candidateFirstCutBase, error) {
-	if in == nil || in.Initial.Identity == nil || in.Initial.PathMode != CandidateFixtureDirectPath || len(in.Initial.Commits) != 0 || in.Initial.Cut != nil || len(in.Initial.MaterialReads) != 0 || b.Replay.MaxCommits < 1 {
+	if in == nil || in.Initial.Identity == nil || (in.Initial.PathMode != CandidateFixtureDirectPath && in.Initial.PathMode != CandidateFixturePositionalIndexedPath) || len(in.Initial.Commits) != 0 || in.Initial.Cut != nil || len(in.Initial.MaterialReads) != 0 || b.Replay.MaxCommits < 1 {
 		return nil, artifact.ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {

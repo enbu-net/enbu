@@ -2,6 +2,7 @@ package nexttrust_test
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/artifact/nextpinlocal"
 	"github.com/enbu-net/enbu/pkg/artifact/nextrepo"
 	"github.com/enbu-net/enbu/pkg/artifact/nexttrust"
+	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
 type durableSecondFixture struct {
@@ -26,9 +28,9 @@ type durableSecondFixture struct {
 	firstPrepared  *nexttrust.VerifiedCandidateIssuance
 }
 
-func newDurableSecondFixture(t *testing.T) *durableSecondFixture {
+func newDurableSecondFixtureMode(t *testing.T, positional bool) *durableSecondFixture {
 	t.Helper()
-	f := buildActualSecondCut(t)
+	f := buildActualSecondCutMode(t, positional)
 	ctx := t.Context()
 	fault := &issuanceFaultRegistry{r: newPublishingRegistry()}
 	srv := httptest.NewServer(fault)
@@ -139,7 +141,15 @@ func (x *durableSecondFixture) setSecondCoverageFault(t *testing.T, plan *nexttr
 }
 func TestCandidateSecondDurableIssuanceResumeAndPin(t *testing.T) {
 	t.Parallel()
-	x := newDurableSecondFixture(t)
+	checkCandidateSecondDurableMode(t, false)
+}
+func TestCandidatePositionalSecondDurableIssuanceResume(t *testing.T) {
+	t.Parallel()
+	checkCandidateSecondDurableMode(t, true)
+}
+func checkCandidateSecondDurableMode(t *testing.T, positional bool) {
+	t.Helper()
+	x := newDurableSecondFixtureMode(t, positional)
 	f := x.f
 	ctx := t.Context()
 	plan, prepared := x.prepare(t)
@@ -183,6 +193,9 @@ func TestCandidateSecondDurableIssuanceResumeAndPin(t *testing.T) {
 	}
 	// The fresh service is given no old prepared plan and cannot re-sign.
 	pin, svc = x.open(t)
+	if positional {
+		checkPositionalPendingFailures(t, x, pin, svc, raw)
+	}
 	got, err := svc.ResumeSecond(ctx, &f.input, f.budget.Fixture, 2)
 	if err != nil || got.LocalGeneration != 3 || got.Value.Sequence != 2 || got.Value.Anchor != plan.Cut.Anchor.Owner {
 		t.Fatal(got, err)
@@ -233,5 +246,64 @@ func verifySecondNoSkip(t *testing.T, x *durableSecondFixture, plan *nexttrust.C
 	}
 	if _, err := p.Commit(ctx, receipt, 1); !errors.Is(err, nexttrust.ErrCandidatePinLink) {
 		t.Fatal(err)
+	}
+}
+
+// A fresh resume must re-read the exact old positional page. Failure
+// must preserve the staged wire and prior pin, with no provider writes.
+func checkPositionalPendingFailures(t *testing.T, x *durableSecondFixture, pin *nextpinlocal.Store, svc *nextissuancelocal.Service, raw []byte) {
+	t.Helper()
+	ctx := t.Context()
+	f := x.f
+	before := x.fault.r.publicationCounts()
+	wrong := f.input
+	wrong.Context.First.Initial.PathMode = nexttrust.CandidateFixtureDirectPath
+	if got, err := svc.ResumeSecond(ctx, &wrong, f.budget.Fixture, 2); got != nil || err == nil {
+		t.Fatal("wrong explicit path mode accepted", err)
+	}
+	assertPositionalPending(t, pin, raw)
+	var page nextwire.ObjectID
+	found := false
+	for _, wire := range f.first.bundles[2].Objects {
+		p, id, err := nextwire.DecodePack(wire, f.budget.Fixture.MaxPackBytes)
+		if err == nil && p.Content == nextwire.PathPage {
+			page = id
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("initial signed positional page missing in fixture")
+	}
+	x.fault.mu.Lock()
+	x.fault.method = http.MethodGet
+	x.fault.path = "/v2/" + testControlRepo + "/blobs/sha256:" + hex.EncodeToString(page[:])
+	x.fault.after = false
+	x.fault.enabled = true
+	x.fault.hits = 0
+	x.fault.accepted = 0
+	x.fault.mu.Unlock()
+	if got, err := svc.ResumeSecond(ctx, &f.input, f.budget.Fixture, 2); got != nil || err == nil {
+		t.Fatal("failed old selected page read accepted", err)
+	}
+	hits, _ := x.fault.disable()
+	if hits == 0 {
+		t.Fatal("actual positional page GET fault not reached")
+	}
+	assertPositionalPending(t, pin, raw)
+	if after := x.fault.r.publicationCounts(); after != before {
+		t.Fatal("failed path read or wrong mode wrote", before, after)
+	}
+	t.Logf("fresh pending resume denied wrong mode and actual old positional page GET failure (%d intercepted), exact pending and pin unchanged", hits)
+}
+func assertPositionalPending(t *testing.T, pin *nextpinlocal.Store, raw []byte) {
+	t.Helper()
+	state, err := pin.Read(t.Context())
+	if err != nil || state.LocalGeneration != 2 || state.Value.Sequence != 1 {
+		t.Fatal("prior changed", err)
+	}
+	pending, err := pin.ReadIssuance(t.Context())
+	if err != nil || !bytes.Equal(raw, pending.Wire()) {
+		t.Fatal("pending changed", err)
 	}
 }
