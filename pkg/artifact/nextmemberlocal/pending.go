@@ -134,6 +134,12 @@ func (s *Store) stage(ctx context.Context, raw []byte, beforeReplace, afterRepla
 		return err
 	}
 	defer func() { _ = l.Close() }()
+	return s.stageLocked(ctx, l, raw, beforeReplace, afterReplace)
+}
+func (s *Store) stageLocked(ctx context.Context, l *fsutil.Lock, raw []byte, beforeReplace, afterReplace func() error) error {
+	if len(raw) == 0 || len(raw) > nexttrust.MaxCandidateMemberPendingBytes {
+		return artifact.ErrInvalid
+	}
 	old, err := s.readLocked()
 	if err == nil {
 		if !bytes.Equal(raw, old) {
@@ -194,6 +200,9 @@ func (s *Store) complete(ctx context.Context, matches func([]byte) bool, beforeR
 		return err
 	}
 	defer func() { _ = l.Close() }()
+	return s.completeLocked(ctx, l, matches, beforeRemove, afterRemove)
+}
+func (s *Store) completeLocked(ctx context.Context, l *fsutil.Lock, matches func([]byte) bool, beforeRemove, afterRemove func() error) error {
 	raw, err := s.readLocked()
 	if err != nil {
 		return err

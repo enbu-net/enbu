@@ -69,6 +69,15 @@ func (p *PreparedScaleMemberPublication) PublicationBundle() (CandidateFixtureBu
 	return cloneMemberPublicationBundle(&p.plan.Bundle), p.plan.Locator, nil
 }
 
+// Locator returns the exact public immutable root identifier without
+// copying or exposing ciphertext. It is not a publication receipt.
+func (p *PreparedScaleMemberPublication) Locator() (CandidateFixtureLocator, error) {
+	if !p.valid() {
+		return CandidateFixtureLocator{}, artifact.ErrInvalid
+	}
+	return p.plan.Locator, nil
+}
+
 // Versions exposes only detached public signed artifact/statement IDs
 // in exact edit order, never material or an authority receipt.
 func (p *PreparedScaleMemberPublication) Versions() ([]nextwire.VersionID, error) {

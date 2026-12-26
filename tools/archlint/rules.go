@@ -10,6 +10,7 @@ const (
 	artifactNextRepoPkg       = artifactPkg + "/nextrepo"
 	artifactNextPinLocalPkg   = artifactPkg + "/nextpinlocal"
 	artifactNextMemberPkg     = artifactPkg + "/nextmemberlocal"
+	artifactNextMemberFlowPkg = artifactPkg + "/nextmemberflow"
 	artifactNextIssuePkg      = artifactPkg + "/nextissuancelocal"
 	artifactNextFixtureOCIPkg = artifactPkg + "/nextfixtureoci"
 	storagePkg                = "pkg/storage"
@@ -39,6 +40,7 @@ var graph = map[string][]string{
 	artifactNextCandidatePkg:  {artifactPkg, artifactNextWirePkg},
 	artifactNextPinLocalPkg:   {artifactPkg, artifactNextTrustPkg, "pkg/clock", "pkg/fsutil"},
 	artifactNextMemberPkg:     {artifactPkg, artifactNextTrustPkg, "pkg/clock", "pkg/fsutil"},
+	artifactNextMemberFlowPkg: {artifactPkg, artifactNextTrustPkg, artifactNextWirePkg, artifactNextMemberPkg, artifactNextFixtureOCIPkg, "pkg/signing"},
 	artifactNextIssuePkg:      {artifactPkg, artifactNextTrustPkg, artifactNextPinLocalPkg, artifactNextFixtureOCIPkg, "pkg/signing", artifactNextWirePkg},
 	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},
 	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
