@@ -5,6 +5,7 @@ package nextcandidate
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -46,9 +47,13 @@ func SealSymmetric(key, plain, aad []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	aead, err := cipher.NewGCMWithRandomNonce(block)
+	aead, err := cipher.NewGCM(block)
 	if err != nil {
 		return nil, err
 	}
-	return aead.Seal(nil, nil, plain, aad), nil
+	nonce := make([]byte, aead.NonceSize())
+	if _, err = rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return aead.Seal(nonce, nonce, plain, aad), nil
 }

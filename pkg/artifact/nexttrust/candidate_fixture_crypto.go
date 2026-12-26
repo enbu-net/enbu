@@ -41,7 +41,7 @@ func candidateOpenPack(pack *nextwire.Pack, base []byte, maxPlainBytes int) ([]b
 }
 
 // Independent opener: conventional GCM takes the explicit 12-byte nonce
-// prefix, whereas the author uses the standard random-nonce GCM wrapper.
+// prefix. The author separately generates a fresh nonce with crypto/rand.
 func candidateOpenSymmetric(key, wire, aad []byte) ([]byte, error) {
 	if len(key) != 32 || len(wire) < 28 {
 		return nil, artifact.ErrInvalid
