@@ -73,12 +73,22 @@ func TestCheckpointLeafPrefetchAcrossInteriorPages(t *testing.T) {
 	t.Parallel()
 	e := testEpoch(t)
 	store := storagetest.NewMemory()
-	want := make([]uint64, (pageWidth+1)*pageWidth)
+	want := make([]uint64, 4*pageWidth)
 	for i := range want {
 		want[i] = uint64(i)
 	}
+	// Only leaves cut short by their size fill a level-1 page before the
+	// receipt limit, so build the tree of two such pages by hand.
 	const kind = storage.ArtifactInventory
-	root, err := writePages(t.Context(), e, store, kind, want)
+	branches := make([]artifact.Digest, 0, 2)
+	for half := range slices.Chunk(want, 2*pageWidth) {
+		id, err := writePages(t.Context(), e, store, kind, half)
+		if err != nil {
+			t.Fatal(err)
+		}
+		branches = append(branches, id)
+	}
+	root, err := e.put(t.Context(), store, kind, &page[uint64]{Kind: "inventory", Level: 2, Entries: []uint64{}, Children: branches})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,14 +96,14 @@ func TestCheckpointLeafPrefetchAcrossInteriorPages(t *testing.T) {
 	if err := e.get(t.Context(), store, kind, root, &top); err != nil || len(top.Children) != 2 {
 		t.Fatal(top, err)
 	}
-	if err := e.get(t.Context(), store, kind, top.Children[0], &branch); err != nil || len(branch.Children) != pageWidth {
+	if err := e.get(t.Context(), store, kind, top.Children[0], &branch); err != nil || len(branch.Children) != 2 {
 		t.Fatal(branch, err)
 	}
 	probe := &historyProbeStore{Store: store, parallel: true, kind: kind, gate: make(chan struct{}), pair: [2]digest.Digest{address(branch.Children[0]), address(branch.Children[1])}}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	got, err := readPages[uint64](ctx, e, probe, kind, root)
-	if err != nil || !slices.Equal(got, want) || probe.peak.Load() != 2 || probe.reads.Load() != 20 {
+	if err != nil || !slices.Equal(got, want) || probe.peak.Load() != 2 || probe.reads.Load() != 7 {
 		t.Fatal(got, err, probe.peak.Load(), probe.reads.Load())
 	}
 }
