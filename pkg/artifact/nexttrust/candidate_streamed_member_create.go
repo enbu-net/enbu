@@ -31,6 +31,7 @@ type CandidatePreparedStreamedEdits struct {
 	root            *candidateStreamedCommitDescriptorRoot
 	record, changes []byte
 	versions        []nextwire.VersionID
+	original        *candidateStreamedIntentContext
 }
 
 func (p *CandidatePreparedStreamedEdits) Records() ([]byte, []byte, error) {
@@ -88,7 +89,14 @@ func PrepareCandidateScaleMemberStreamedEdits(ctx context.Context, source *Candi
 	if len(in.Edits) != 0 {
 		return nil, artifact.ErrInvalid
 	}
+	bound := *in
+	bound.Selected = slices.Clone(in.Selected)
+	in = &bound
 	shapes, err := candidateStreamedEditInput(in.Selected, edits, b)
+	if err != nil {
+		return nil, err
+	}
+	original, err := candidateNewStreamedIntentContext(in)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +133,12 @@ func PrepareCandidateScaleMemberStreamedEdits(ctx context.Context, source *Candi
 		if err = candidateStreamedNewValueBudgets(edits, remaining); err != nil {
 			return nil, err
 		}
-		return candidateAuthorStreamedEdits(ctx, reader, scope, current, role.card, edits, shapes, spool, signer, b, remaining, oci)
+		p, err := candidateAuthorStreamedEdits(ctx, reader, scope, current, role.card, edits, shapes, spool, signer, b, remaining, oci)
+		if err != nil {
+			return nil, err
+		}
+		p.original = original
+		return p, nil
 	})
 }
 

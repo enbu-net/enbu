@@ -100,14 +100,22 @@ func ReopenCandidateScaleMemberStreamedEdits(ctx context.Context, source *Candid
 }
 
 type candidateStagedPrefix struct {
-	input  CandidateStreamedStagedInput
-	prefix []candidateFixtureDescriptor
+	input                 CandidateStreamedStagedInput
+	prefix                []candidateFixtureDescriptor
+	expectedVersionDigest *candidateStreamedVersionDigest
 }
 
 func candidateCheckedStagedPrefix(in *CandidateStreamedStagedInput, position *CandidatePinValue, b CandidateCreationBudget, oci CandidateOCIBudget) (*candidateStagedPrefix, error) {
-	if len(in.Record) == 0 || len(in.Record) > b.Fixture.MaxRecordBytes || len(in.Changes) == 0 || len(in.Changes) > b.Fixture.MaxPackBytes || len(in.Manifest) == 0 || len(in.Manifest) > oci.MaxManifestBytes || oci.MaxManifestBytes <= 0 || oci.MaxManifestBytes > 64<<20 || len(in.Versions) == 0 || len(in.Versions) > b.Fixture.Replay.MaxVersions || len(in.Versions) > b.Fixture.Payload.MaxItems || len(in.Versions) > 4096 {
+	if len(in.Versions) == 0 || len(in.Versions) > b.Fixture.Replay.MaxVersions || len(in.Versions) > b.Fixture.Payload.MaxItems || len(in.Versions) > 4096 {
 		return nil, nextwire.ErrPayloadBudget
 	}
+	return candidateCheckedStagedPrefixCore(in, position, b, oci)
+}
+func candidateCheckedStagedPrefixCore(in *CandidateStreamedStagedInput, position *CandidatePinValue, b CandidateCreationBudget, oci CandidateOCIBudget) (*candidateStagedPrefix, error) {
+	if len(in.Record) == 0 || len(in.Record) > b.Fixture.MaxRecordBytes || len(in.Changes) == 0 || len(in.Changes) > b.Fixture.MaxPackBytes || len(in.Manifest) == 0 || len(in.Manifest) > oci.MaxManifestBytes || oci.MaxManifestBytes <= 0 || oci.MaxManifestBytes > 64<<20 {
+		return nil, nextwire.ErrPayloadBudget
+	}
+
 	loc := &in.Binding.Locator
 	if !candidateScaleReceiptLocator(loc, loc.Owner, CandidateFixtureCommitRoot) || in.Binding.Manifest != CandidateOCIManifestID(sha256.Sum256(in.Manifest)) {
 		return nil, ErrReference
@@ -146,10 +154,14 @@ func candidateReopenStreamedEdits(ctx context.Context, reader candidateObjectRea
 	}
 	rec := &fresh.record
 	defer candidateClearMemberEdits(rec.changes.Edits)
-	if !rec.valid() || rec.author != scope.trust.device || rec.ref != in.Binding.Locator.Owner || rec.changes.Origin != nil || len(rec.changes.Edits) != len(in.Versions) {
+	if !rec.valid() || rec.author != scope.trust.device || rec.ref != in.Binding.Locator.Owner || rec.changes.Origin != nil {
 		return nil, ErrReference
 	}
-	shapes, blobs, err := candidateReopenedEditShapes(scope, current, rec, in.Versions)
+	versions, err := candidateReopenedVersions(rec, detached, b)
+	if err != nil {
+		return nil, err
+	}
+	shapes, blobs, err := candidateReopenedEditShapes(scope, current, rec, versions)
 	if err != nil {
 		return nil, err
 	}
@@ -186,5 +198,31 @@ func candidateReopenStreamedEdits(ctx context.Context, reader candidateObjectRea
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &CandidateReopenedStreamedEdits{checked: &CandidatePreparedStreamedEdits{root: root, record: in.Record, changes: in.Changes, versions: in.Versions}}, nil
+	return &CandidateReopenedStreamedEdits{checked: &CandidatePreparedStreamedEdits{root: root, record: in.Record, changes: in.Changes, versions: versions}}, nil
+}
+
+// Signed local intent recovery has no clear version IDs in its input.
+// Only after authenticated Changes derive ordered IDs and compare the
+// independently signed local digest; plain observation compares list.
+func candidateReopenedVersions(rec *replayRecord, stage *candidateStagedPrefix, b CandidateCreationBudget) ([]nextwire.VersionID, error) {
+	n := len(rec.changes.Edits)
+	if n == 0 || n > 4096 || n > b.Fixture.Replay.MaxVersions || n > b.Fixture.Payload.MaxItems {
+		return nil, nextwire.ErrPayloadBudget
+	}
+	versions := make([]nextwire.VersionID, n)
+	for i, e := range rec.changes.Edits {
+		versions[i] = nextwire.VersionID{Commit: rec.ref.Statement, Artifact: e.Artifact}
+	}
+	if stage.expectedVersionDigest != nil {
+		got, err := candidateStreamedVersionsDigest(versions)
+		if err != nil {
+			return nil, err
+		}
+		if got != *stage.expectedVersionDigest {
+			return nil, ErrReference
+		}
+	} else if !slices.Equal(versions, stage.input.Versions) {
+		return nil, ErrReference
+	}
+	return versions, nil
 }
