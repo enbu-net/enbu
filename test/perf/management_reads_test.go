@@ -3,6 +3,7 @@ package perf
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ func TestApplyWithPagedRoster(t *testing.T) {
 	member := w.admit()
 	writer := w.devices[1]
 	var pages []int
+	var pageMu sync.Mutex
 	revoke := false
 	writer.Storage = storagetest.Wrap(w.store, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind) ([]digest.Digest, error) {
@@ -38,7 +40,9 @@ func TestApplyWithPagedRoster(t *testing.T) {
 		},
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, rev digest.Digest) ([]byte, error) {
 			if kind == storage.ArtifactPage {
+				pageMu.Lock()
 				pages[len(pages)-1]++
+				pageMu.Unlock()
 			}
 			return next.FetchHead(ctx, kind, rev)
 		},

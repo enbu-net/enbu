@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,9 @@ func Install(sys System, l Layout, src io.Reader, version, tempDir string) error
 	previous, moved := sys.InstallLocation()
 	moved = moved && previous != "" && !strings.EqualFold(clean(previous), clean(l.Dir))
 	if err := os.MkdirAll(l.Dir, 0o755); err != nil { //nolint:gosec // the app directory is the user's own and must be listable.
+		if errors.Is(err, fs.ErrPermission) {
+			err = fmt.Errorf("%w: %w", selfupdate.ErrNotWritable, err)
+		}
 		return fmt.Errorf("creating the installation directory: %w", err)
 	}
 	if err := selfupdate.InstallExecutable(l.Executable, src); err != nil {

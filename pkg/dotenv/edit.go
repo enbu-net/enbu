@@ -18,7 +18,7 @@ func Apply(data []byte, keys []string, values map[string]string) ([]byte, error)
 // ApplyWithOrigins takes final names mapped to the original rows they edit.
 // An empty mapping means every row is new; nil treats unchanged names as origins.
 func ApplyWithOrigins(data []byte, keys []string, values, origins map[string]string) ([]byte, error) {
-	if _, err := Format(values); err != nil {
+	if err := validateFormat(values); err != nil {
 		return nil, err
 	}
 	doc, err := ParseDocument(data)
@@ -36,11 +36,11 @@ func ApplyWithOrigins(data []byte, keys []string, values, origins map[string]str
 			if n > 0 && !strings.HasSuffix(doc.entries[n-1].Text, "\n") {
 				doc.entries[n-1].Text += lineEnd
 			}
-			if err := doc.Set(key, value); err != nil {
-				return nil, err
-			}
-			i := len(doc.entries) - 1
-			doc.entries[i].Text = strings.TrimSuffix(doc.entries[i].Text, "\n") + lineEnd
+			// editExisting removed every kept key from pending. A pending
+			// key is new, and validateFormat already validated the whole map.
+			var text strings.Builder
+			writeAssignment(&text, key, value, lineEnd)
+			doc.entries = append(doc.entries, entry{Key: key, Value: value, Text: text.String()})
 			delete(pending, key)
 		}
 	}
@@ -153,9 +153,23 @@ func encodeLike(original, text []byte) []byte {
 		}
 		return text
 	}
-	encoded := append([]byte(nil), original[:2]...)
-	for _, unit := range utf16.Encode([]rune(string(text))) {
-		encoded = order.AppendUint16(encoded, unit)
+	// Count the UTF-16 units, then encode directly into the final byte order.
+	// The former rune and uint16 slices duplicated the complete document.
+	size := 2
+	source := string(text)
+	for _, r := range source {
+		size += 2
+		if r > 0xffff {
+			size += 2
+		}
+	}
+	encoded := make([]byte, 2, size)
+	copy(encoded, original[:2])
+	var units [2]uint16
+	for _, r := range source {
+		for _, unit := range utf16.AppendRune(units[:0], r) {
+			encoded = order.AppendUint16(encoded, unit)
+		}
 	}
 	return encoded
 }

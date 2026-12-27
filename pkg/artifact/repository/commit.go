@@ -125,6 +125,13 @@ func verifyStatement(frame []byte, link artifact.Digest, key signing.PublicKey, 
 	if len(frame) > limit || sha512.Sum384(statementRoot(frame)) != link {
 		return artifact.ErrInvalid
 	}
+	return verifyAddressedStatement(frame, key, body, limit)
+}
+
+// verifyAddressedStatement decodes and authenticates a statement whose exact
+// address has already been checked. It never skips canonical decoding or
+// signature verification.
+func verifyAddressedStatement(frame []byte, key signing.PublicKey, body any, limit int) error {
 	var envelope signed
 	if err := artifact.DecodeBounded(frame, &envelope, limit); err != nil {
 		return err

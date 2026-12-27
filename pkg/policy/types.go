@@ -1,11 +1,9 @@
 package policy
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 )
 
 // Action is something a device may be allowed to do. The list is fixed by
@@ -214,19 +212,6 @@ func (g Grant) validate(roster rosterIndex, d *Decision) error {
 	return nil
 }
 
-// compareGrants orders grants by device, action, then target. It compares
-// field by field, without building a key, since a decision of a thousand
-// devices sorts and searches tens of thousands of grants.
-func compareGrants(a, b Grant) int {
-	return cmp.Or(
-		strings.Compare(a.Device, b.Device),
-		strings.Compare(string(a.Action), string(b.Action)),
-		strings.Compare(a.Target.Env, b.Target.Env),
-		strings.Compare(a.Target.Device, b.Target.Device),
-		strings.Compare(a.Target.Role, b.Target.Role),
-	)
-}
-
 // Request is one action a change needs.
 type Request struct {
 	Action Action `json:"action"`
@@ -317,6 +302,19 @@ func (d *Decision) Allowed(device string, action Action, target Target) bool {
 	return found
 }
 
+// HasHolder reports whether any device may take action on target, without
+// building the list of all holders. Unlisted environments are handled in
+// exactly the same way as Holders.
+func (d *Decision) HasHolder(action Action, target Target) bool {
+	grants, target := d.grantsFor(target)
+	for _, g := range grants {
+		if g.Action == action && g.Target == target {
+			return true
+		}
+	}
+	return false
+}
+
 // Holders lists the devices allowed to take action on target, sorted.
 func (d *Decision) Holders(action Action, target Target) []string {
 	grants, target := d.grantsFor(target)
@@ -327,6 +325,39 @@ func (d *Decision) Holders(action Action, target Target) []string {
 		}
 	}
 	return out
+}
+
+// HolderChanges reports whether devices are removed or added between two
+// decisions for the same action and target. Grants are sorted by device,
+// so scanning each filtered list in order avoids allocating holder lists.
+func (d *Decision) HolderChanges(next *Decision, action Action, target Target) (removed, added bool) {
+	oldGrants, oldTarget := d.grantsFor(target)
+	newGrants, newTarget := next.grantsFor(target)
+	for {
+		for len(oldGrants) > 0 && (oldGrants[0].Action != action || oldGrants[0].Target != oldTarget) {
+			oldGrants = oldGrants[1:]
+		}
+		for len(newGrants) > 0 && (newGrants[0].Action != action || newGrants[0].Target != newTarget) {
+			newGrants = newGrants[1:]
+		}
+		if len(oldGrants) == 0 || len(newGrants) == 0 {
+			return removed || len(oldGrants) > 0, added || len(newGrants) > 0
+		}
+		switch {
+		case oldGrants[0].Device < newGrants[0].Device:
+			removed = true
+			oldGrants = oldGrants[1:]
+		case oldGrants[0].Device > newGrants[0].Device:
+			added = true
+			newGrants = newGrants[1:]
+		default:
+			oldGrants = oldGrants[1:]
+			newGrants = newGrants[1:]
+		}
+		if removed && added {
+			return true, true
+		}
+	}
 }
 
 // Readers lists the devices that may read env, sorted.

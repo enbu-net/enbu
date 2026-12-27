@@ -8,6 +8,7 @@ import { Sidebar } from "../features/repository/sidebar";
 import { useOpenRepository } from "../features/repository/use-repositories";
 import { SessionProvider, useSession } from "../lib/session";
 import { m } from "../paraglide/messages";
+import { useSettingsStatus } from "../lib/use-settings";
 
 export const Route = createRootRoute({
   component: RootWithProviders,
@@ -35,6 +36,7 @@ function RootWithProviders() {
 
 function RootLayout() {
   const { loading, repo, repoError } = useSession();
+  const { failed: settingsFailed } = useSettingsStatus();
   const navigate = useNavigate();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const settingsOpen = path === "/settings" || path === "/add-account";
@@ -126,6 +128,11 @@ function RootLayout() {
           />
         )}
         <styled.main id="main" tabIndex={-1} flex="1" minW="0" outline="none">
+          {settingsFailed && (
+            <styled.div p="4" role="alert" color="fg.default" bg="status.dangerMuted">
+              <Text fontSize="sm">{m.settings_persistenceFailed()}</Text>
+            </styled.div>
+          )}
           {openFolder.error && (
             <styled.div p="4" role="alert">
               <ErrorAlert error={openFolder.error} onDismiss={() => openFolder.setError(null)} />

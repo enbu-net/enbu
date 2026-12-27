@@ -554,6 +554,7 @@ $env:XDG_DATA_HOME = Join-Path $root profile
 $env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $root roaming)).FullName
 $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $root local)).FullName
 $settings = Join-Path $env:XDG_DATA_HOME 'enbu\gui.toml'
+$display = Join-Path $env:XDG_DATA_HOME 'enbu\display.json'
 if (-not $UnsavedCloseFixture -and -not $Install) {
     $downloads = [EnbuDesktopSmoke]::DownloadsDirectory()
     if (-not (Test-Path -LiteralPath $downloads -PathType Container)) {
@@ -633,6 +634,31 @@ function Text-Visible($name) {
     $null -ne $window -and $null -ne (Find-Control $window $uia::NameProperty $name ([System.Windows.Automation.ControlType]::Text))
 }
 
+function Settings-ErrorClose {
+    $window = Window 'enbu'
+    if ($null -eq $window) { return }
+    $label = Find-Control $window $uia::NameProperty $messages.error_invalid_argument ([System.Windows.Automation.ControlType]::Text)
+    if ($null -eq $label) { return }
+    $walk = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $parent = $walk.GetParent($label)
+    $filter = [System.Windows.Automation.AndCondition]::new(
+        (Condition $uia::NameProperty $messages.common_close),
+        (Condition $uia::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button))
+    )
+    $bounds = $label.Current.BoundingRectangle
+    while ($null -ne $parent -and -not [System.Windows.Automation.Automation]::Compare($parent, $window) -and
+        $parent.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) {
+        $closeCandidates = @($parent.FindAll($scope::Descendants, $filter) | Where-Object {
+            $r = $_.Current.BoundingRectangle
+            -not $_.Current.IsOffscreen -and $_.Current.IsEnabled -and -not $r.IsEmpty -and
+                $r.Top -lt $bounds.Bottom -and $r.Bottom -gt $bounds.Top
+        })
+        if ($closeCandidates.Count -gt 1) { throw 'Multiple visible Close controls in the Settings error row' }
+        if ($closeCandidates.Count -eq 1) { return $closeCandidates[0] }
+        $parent = $walk.GetParent($parent)
+    }
+}
+
 function Welcome-PathField {
     $window = Window 'enbu'
     if ($null -ne $window) {
@@ -652,7 +678,7 @@ function Check-Welcome-Activation {
 }
 
 function Edit-Settings {
-    Click-WebView (Wait-For 'Settings JSON action' { Button $messages.settings_openJson })
+    Click-WebView (Wait-For 'Settings JSON action' { $button = Button $messages.settings_openJson; if ($null -ne $button -and $button.Current.IsEnabled) { $button } })
     Wait-For 'Settings JSON editor' {
         $window = Window 'enbu'
         if ($null -ne $window) {
@@ -1165,6 +1191,43 @@ function Invoke-UnsavedCloseProof {
         } | Out-Null
         Assert-CloseProofFiles $path $expected $expectedNames
 
+        $script:step = 'native cancel then keep editing preserves the close guard'
+        $keepTime = [Diagnostics.Stopwatch]::StartNew()
+        Submit-CloseProof $messages.artifact_cancel
+        Wait-For 'discard confirmation leaves both actions available' {
+            $keep = Button $messages.dotenv_keepEditing
+            $discard = Button $messages.dotenv_discard
+            $null -ne $keep -and $keep.Current.IsEnabled -and
+                $null -ne $discard -and $discard.Current.IsEnabled
+        } | Out-Null
+        Submit-CloseProof $messages.dotenv_keepEditing
+        Wait-For 'Keep editing restores the exact dirty editor and Save action' {
+            $window = Window 'enbu'
+            $save = Button $messages.dotenv_save
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and
+                $null -ne $save -and $save.Current.IsEnabled -and
+                $null -eq (Button $messages.dotenv_discard) -and (& $removedDraft)
+        } | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        if ((Get-FileHash -LiteralPath $descriptor -Algorithm SHA256).Hash -cne $descriptorHash) {
+            throw 'Keep editing changed the original workspace descriptor'
+        }
+        if (-not [EnbuDesktopSmoke]::CloseOwnedMainWindow($hwnd, $pid1)) {
+            throw 'Windows did not acknowledge WM_CLOSE after Keep editing'
+        }
+        if ($script:process.WaitForExit(700)) { throw 'Keep editing released the native close guard' }
+        # The native ShouldQuit callback only vetoes closing; it does not open
+        # the web discard confirmation. The editor must remain directly usable.
+        Wait-For 'same native HWND and editable dirty draft after Keep editing and WM_CLOSE' {
+            $window = Window 'enbu'
+            $save = Button $messages.dotenv_save
+            $null -ne $window -and [IntPtr]$window.Current.NativeWindowHandle -eq $hwnd -and
+                $null -ne $save -and $save.Current.IsEnabled -and
+                $null -eq (Button $messages.dotenv_discard) -and (& $removedDraft)
+        } | Out-Null
+        Assert-CloseProofFiles $path $expected $expectedNames
+        Write-Output "PASS Windows native Keep editing: same dirty editor, original file untouched, WM_CLOSE still vetoed ($($keepTime.ElapsedMilliseconds) ms)"
+
         $script:step = 'discard draft and repeat identical Windows close'
         Submit-CloseProof $messages.artifact_cancel
         Submit-CloseProof $messages.dotenv_discard
@@ -1455,10 +1518,36 @@ try {
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
     if ($document.fontSize -ne 14) { throw 'Expected the default font size in a fresh WebView profile' }
+
+    # A malformed edit must remain editable, show the real error, and permit
+    # correction without leaving Settings or restarting the desktop.
+    (Settings-Values $editor).SetValue('{')
+    Click-WebView (Wait-For 'Apply malformed Settings JSON' { Button $messages.settings_openForm })
+    Wait-For 'visible invalid Settings input error' { Text-Visible $messages.error_invalid_argument } | Out-Null
+    $editor = Wait-For 'invalid JSON draft retained in real editor' {
+        $window = Window 'enbu'
+        if ($null -eq $window) { return }
+        $edit = Find-Control $window $uia::NameProperty 'settings.json' ([System.Windows.Automation.ControlType]::Edit)
+        if ($null -ne $edit -and (Settings-Values $edit).Current.Value -eq '{') { $edit }
+    }
+    Click-WebView (Wait-For 'dismiss the Settings alert-owned Close control' { Settings-ErrorClose })
+    Wait-For 'Settings error dismissed without leaving JSON editor' {
+        -not (Text-Visible $messages.error_invalid_argument) -and $null -ne (Button $messages.settings_openForm)
+    } | Out-Null
+    $editor = Wait-For 'malformed draft still retained after dismissing the error' {
+        $window = Window 'enbu'
+        if ($null -eq $window) { return }
+        $edit = Find-Control $window $uia::NameProperty 'settings.json' ([System.Windows.Automation.ControlType]::Edit)
+        if ($null -ne $edit -and (Settings-Values $edit).Current.Value -eq '{') { $edit }
+    }
+    Write-Output 'PASS Windows native Settings: malformed JSON retained, visible error dismissed, editor ready for correction'
+
     $document.fontSize = 18
     (Settings-Values $editor).SetValue((ConvertTo-Json -Compress -InputObject $document))
     Click-WebView (Wait-For 'Apply and return to Settings form' { Button $messages.settings_openForm })
-    Wait-For 'Settings form after applying edit' { Button $messages.settings_openJson } | Out-Null
+    Wait-For 'Settings form after applying edit' { $button = Button $messages.settings_openJson; $null -ne $button -and $button.Current.IsEnabled } | Out-Null
+    $storedPreferences = [IO.File]::ReadAllText($display) | ConvertFrom-Json
+    if ($storedPreferences.fontSize -ne 18) { throw 'Native preference file did not acknowledge the Settings edit' }
     Pick $messages.sidebar_addRepository $b
     Wait-For 'workspace setup screen after switching' { Text-Visible $messages.init_title } | Out-Null
     Assert-Selection $b @($a, $b)
@@ -1492,6 +1581,8 @@ try {
     $editor = Edit-Settings
     $document = (Settings-Values $editor).Current.Value | ConvertFrom-Json
     if ($document.fontSize -ne 18) { throw 'The Settings edit did not persist through restart' }
+    $storedPreferences = [IO.File]::ReadAllText($display) | ConvertFrom-Json
+    if ($storedPreferences.fontSize -ne 18) { throw 'Native preference file changed across restart' }
     Click-WebView (Wait-For 'first folder history action' { Button $a })
     Assert-Selection $a @($a, $b)
     Close-App

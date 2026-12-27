@@ -38,19 +38,22 @@ const (
 	CodeAuthTPMAccessDenied Code = "auth_tpm_access_denied"
 	CodeAuthTPMRecovery     Code = "auth_tpm_recovery"
 	CodeAuthBackendConflict Code = "auth_backend_conflict"
-	CodeAuthPruneAccount    Code = "auth_prune_account" // a history prune was approved by another GitHub account
-	CodeAuthExtraScopes     Code = "auth_extra_scopes"  // GitHub granted more permissions than enbu asked for
-	CodeKeyringLocked       Code = "keyring_locked"     // the OS keyring exists but is locked; the person must unlock it
-	CodeUpdateUnverified    Code = "update_unverified"  // a downloaded update failed its signature or checksum and was not installed
-	CodeFilePathInvalid     Code = "file_path_invalid"  // an environment file's path is outside the folder or a place enbu never writes
-	CodeFileTooLarge        Code = "file_too_large"     // the dotenv input exceeds the run limit
-	CodeDotenvUnreadable    Code = "dotenv_unreadable"  // the local file could not be read
-	CodeDotenvInvalid       Code = "dotenv_invalid"     // the working document or edit has invalid dotenv syntax
-	CodeDotenvChanged       Code = "dotenv_changed"     // the working file no longer matches the editor revision
-	CodeDotenvTooLarge      Code = "dotenv_too_large"   // the document exceeds the interactive editor limit
+	CodeAuthPruneAccount    Code = "auth_prune_account"    // a history prune was approved by another GitHub account
+	CodeAuthExtraScopes     Code = "auth_extra_scopes"     // GitHub granted more permissions than enbu asked for
+	CodeKeyringLocked       Code = "keyring_locked"        // the OS keyring exists but is locked; the person must unlock it
+	CodeUpdateUnverified    Code = "update_unverified"     // a downloaded update failed its signature or checksum and was not installed
+	CodeInstallFolderDenied Code = "install_folder_denied" // the Windows setup cannot write to the folder chosen for the app
+	CodeInstallBusy         Code = "install_busy"          // another enbu is installing, updating or running the installation
+	CodeFilePathInvalid     Code = "file_path_invalid"     // an environment file's path is outside the folder or a place enbu never writes
+	CodeFileTooLarge        Code = "file_too_large"        // the dotenv input exceeds the run limit
+	CodeDotenvUnreadable    Code = "dotenv_unreadable"     // the local file could not be read
+	CodeDotenvInvalid       Code = "dotenv_invalid"        // the working document or edit has invalid dotenv syntax
+	CodeDotenvChanged       Code = "dotenv_changed"        // the working file no longer matches the editor revision
+	CodeDotenvTooLarge      Code = "dotenv_too_large"      // the document exceeds the interactive editor limit
 
 	CodeArtifactTrackingUnsaved Code = "artifact_tracking_unsaved" // the file was installed but its tracking state was not saved
 	CodeHistoryFull             Code = "history_full"              // the scope's accepted updates leave no room for another key change
+	CodeLocalChanges            Code = "local_changes"             // a file to be written has edits on this device that were not sent
 
 	// Command line mistakes. Their parameters are command names, flag names
 	// and usage lines enbu itself defines, never what was typed as a value,
@@ -229,7 +232,7 @@ func ExitCode(err error) int {
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied, CodeEnrollmentRequired, CodeAuthPruneAccount, CodeAuthExtraScopes:
 		return 3
-	case CodeConflict, CodeControlForked:
+	case CodeConflict, CodeControlForked, CodeLocalChanges:
 		return 4
 	case CodeUntrusted:
 		return 5

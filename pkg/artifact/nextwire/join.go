@@ -2,8 +2,10 @@ package nextwire
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/signing"
 )
 
 const joinKind = "enbu.join"
@@ -20,7 +22,6 @@ type JoinRequest struct {
 	Card      DeviceCard
 	Name      []byte
 	Pause     *PauseID
-	Nonce     artifact.ID
 }
 type UnverifiedJoinRequest struct {
 	Ref       RecordRef
@@ -30,6 +31,13 @@ type UnverifiedJoinRequest struct {
 	Signature Signature
 }
 
+// ComparisonCode is what both sides of a join show: the first 128 bits of the
+// device ID. It is derived from the card, never carried by the request, so a
+// request holding another card shows another code.
+func (j *UnverifiedJoinRequest) ComparisonCode() string {
+	return signing.DeviceID(hex.EncodeToString(j.Device[:])).Fingerprint()
+}
+
 func (j *JoinRequest) validate(limit int) (DeviceID, error) {
 	if j == nil || j.Kind != joinKind || j.Version != version || len(j.Name) == 0 {
 		return DeviceID{}, artifact.ErrInvalid
@@ -37,11 +45,11 @@ func (j *JoinRequest) validate(limit int) (DeviceID, error) {
 	_, id, err := cardWire(&j.Card, limit)
 	return id, err
 }
-func EncodeJoinRequestBody(workspace WorkspaceID, scope ScopeID, card *DeviceCard, name []byte, pause *PauseID, nonce artifact.ID, limit int) ([]byte, DeviceID, error) {
+func EncodeJoinRequestBody(workspace WorkspaceID, scope ScopeID, card *DeviceCard, name []byte, pause *PauseID, limit int) ([]byte, DeviceID, error) {
 	if card == nil {
 		return nil, DeviceID{}, artifact.ErrInvalid
 	}
-	body := &JoinRequest{Kind: joinKind, Version: version, Workspace: workspace, Scope: scope, Card: *card, Name: name, Pause: pause, Nonce: nonce}
+	body := &JoinRequest{Kind: joinKind, Version: version, Workspace: workspace, Scope: scope, Card: *card, Name: name, Pause: pause}
 	id, err := body.validate(limit)
 	if err != nil {
 		return nil, DeviceID{}, err

@@ -93,13 +93,13 @@ func (w *world) timed(name string, op func() error) usage {
 }
 
 // growthSlack is what an operation may add between the first and the last
-// change, on top of a quarter of its first cost: the admission's Inventory
-// still carries every receipt, so it gains an object every few dozen
-// changes (spec/next replaces it). One request per change in between fails.
+// change: one more object, uploaded (two requests) and read
+// back (one), and one to spare. The Inventory of an admission carries every
+// receipt, 256 to an object, so it does not gain one within these changes.
 const growthSlack = 4
 
 // check fails when the last run asked for more requests or round trips
-// than the first one plus a quarter plus the slack.
+// than the first one plus the slack.
 func (s *series) check(t *testing.T) {
 	t.Helper()
 	if len(s.runs) < 2 {
@@ -124,4 +124,4 @@ func (w *world) writeGrowthReport(net profile, base, changes int) {
 	w.appendReport(b.String())
 }
 
-func allowed(first int64) int64 { return first + first/4 + growthSlack }
+func allowed(first int64) int64 { return first + growthSlack }

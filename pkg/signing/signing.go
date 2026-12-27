@@ -11,7 +11,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -183,7 +182,7 @@ func Verify(pk PublicKey, domain string, body, sig []byte) error {
 	if err := ValidateDomain(domain); err != nil {
 		return err
 	}
-	key := verifiedKey(pk, Message(domain, body), sig)
+	key := verifiedKey(pk, domain, body, sig)
 	if verified.has(key) {
 		return nil
 	}
@@ -257,21 +256,6 @@ func ForgetVerified() {
 	verified.mu.Lock()
 	defer verified.mu.Unlock()
 	clear(verified.set)
-}
-
-// verifiedKey is a digest of the algorithm, key, message and signature, each
-// length-prefixed so no two inputs share an encoding.
-func verifiedKey(pk PublicKey, msg, sig []byte) [48]byte {
-	h := sha512.New384()
-	for _, part := range [][]byte{[]byte(pk.Alg), pk.Bytes, msg, sig} {
-		var n [8]byte
-		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
-		h.Write(n[:])
-		h.Write(part)
-	}
-	var k [48]byte
-	h.Sum(k[:0])
-	return k
 }
 
 func halfOrder() *big.Int {
