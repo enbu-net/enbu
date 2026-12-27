@@ -98,7 +98,10 @@ func (w *Workspace) replayCommits(ctx context.Context, ids []digest.Digest) (*Wo
 		switch {
 		case ctx.Err() != nil:
 			return nil, nil, ctx.Err()
-		case errors.Is(err, errOldEpoch):
+		case errors.Is(err, errOldEpoch), errors.Is(err, errFormerWriter) && w.verified[id]:
+			// This device accepted a Commit by a device removed since, before
+			// the removal reached it: keep it outside the cut, where it goes
+			// to this device's recovery, rather than fail every load.
 			w.late = append(w.late, id)
 		case invalidRecord(err):
 			if w.verified[id] {

@@ -60,7 +60,7 @@ The current repository keeps growing with total history:
 | Ordinary edits | Immutable Commits, MV-Register inside the current Anchor |
 | History | Snapshot plus the Commits since it; exact Coverage; no cumulative receipts |
 | Transfer | CBOR packs (restic-style aggregation) |
-| Encryption | age, per-version data keys (envelope), a key tree per scope (keys.md) |
+| Encryption | AES-256-GCM packs, per-version data keys (envelope), a key tree per scope (keys.md); age wraps secrets to devices |
 | Identity | One identifier for every device and Recovery Code key: the device ID, SHA-256 of its device card |
 | Late edits | Auto-import with one Origin link; every reader accepts Commits by one rule; the Authority certifies completion at a cut |
 | Local state | Encrypted CBOR in generation directories behind a `CURRENT` pointer |
@@ -116,8 +116,8 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
 - The workspace ID is the first 16 bytes of the genesis Root's statement
   ID; the genesis Root itself has no workspace field. `enbu.toml` keeps the
   genesis reference, as today.
-- Packs are encrypted (AES-256-GCM, `pack-aead`) except the key tree, seat and path packs, which
-  a device needs before it holds the data key (keys.md).
+- The key tree, seat and path packs are not encrypted: a device needs them
+  before it holds the data key (keys.md).
 - Every device, and every Recovery Code key, is named by one identifier,
   its device ID: SHA-256 of its device card (signing key and age
   recipient). Signatures, authors, the Grant's Authority, Root signers,
@@ -1219,7 +1219,7 @@ availability because the Authority is not always online.
 | Attacker | Can | Cannot |
 | --- | --- | --- |
 | Storage reader (incl. removed members with GitHub access) | See sizes, counts, timing, which devices read a scope (the plaintext tree and seats) | Read content, names or rights |
-| Storage writer | Delete or hide objects (denial of service) | Forge records; make a device accept an older Anchor than its pin |
+| Storage writer | Delete or hide objects (denial of service); publish join requests of its own, or old ones again | Forge records; make a device accept an older Anchor than its pin; make its request show another device's comparison code |
 | Removed member | Keep what they already read (the app lists those values to change); sign late Commits under old Anchors | Have them imported; read data under later data keys, or values re-encrypted at their removal even with DEKs they kept |
 | Stolen Authority device | Sign Anchors, prune its scope until replaced | Appoint Authorities; act after a new term reaches devices |
 | Recovery Code thief | Read the scopes the code was granted; appoint an Authority that devices without a working owner (or a new device) accept | Take over a device that still works: it asks for review, and its owner can answer with a higher term |
@@ -1242,8 +1242,12 @@ Joining. An invite is a link or code holding only the storage URL and
 the genesis reference (no secret; anyone with storage access could find
 both). The new device signs in to the storage if needed, makes its keys,
 and publishes one join request per scope it asks for (protocol.cddl
-`join-request`): its card, its self-declared name encrypted to that
-scope's Authority, and a nonce shown as a comparison code. The approver's
+`join-request`): its card and its self-declared name encrypted to that
+scope's Authority. Both sides show a comparison code, the first 128 bits of
+the device ID, which the new device's person sends to the approver over
+another channel (chat, mail) and the approver pastes; the app matches it.
+The code comes from the card, so a request that copies someone's name but
+holds another card shows another code. The approver's
 app gathers one device's requests across every scope that device manages
 into one card: the name, the code to compare, "new person" or "another
 device of" an existing person, and the rights per scope, defaulting to

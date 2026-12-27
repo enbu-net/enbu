@@ -151,3 +151,29 @@ func FuzzDecodeChanges(f *testing.F) {
 		}
 	})
 }
+
+func TestReceiptsWithoutDropsDependentCommits(t *testing.T) {
+	t.Parallel()
+	receipt := func(commit, id byte, parents ...byte) Receipt {
+		r := Receipt{Version: Version{Commit: Digest{commit}, Artifact: ID{id}}, Observed: []Version{}}
+		for _, p := range parents {
+			r.Observed = append(r.Observed, Version{Commit: Digest{p}, Artifact: ID{id}})
+		}
+		return r
+	}
+	// 3 builds on 2 in one file and also edits another; 4 builds on that.
+	r, err := ReplayReceipts([]Receipt{receipt(1, 1), receipt(2, 1, 1), receipt(3, 1, 2), receipt(3, 2), receipt(4, 2, 3), receipt(5, 1, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(r.ReceiptsWithout(nil)); got != 6 {
+		t.Fatalf("dropped receipts without a reason: %d left", got)
+	}
+	left, err := ReplayReceipts(r.ReceiptsWithout(map[Digest]bool{{2}: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !left.Applied(Digest{1}) || !left.Applied(Digest{5}) || left.ReceiptCount() != 2 {
+		t.Fatalf("kept %v", left.Receipts())
+	}
+}

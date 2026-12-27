@@ -51,20 +51,20 @@ func (r *Register) PlanBaseline(receipts []Receipt, candidates []Candidate) (*Re
 		return nil, nil, err
 	}
 	pending := make(map[Digest]bool)
-	for v := range r.known {
-		if next.known[v] {
-			if !slices.Equal(r.observed[v], next.observed[v]) || !slices.Equal(r.origins[v.Commit], next.origins[v.Commit]) {
+	for v, observed := range r.observed {
+		if nextObserved, known := next.observed[v]; known {
+			if !slices.Equal(observed, nextObserved) || !slices.Equal(r.origins[v.Commit], next.origins[v.Commit]) {
 				return nil, nil, ErrInvalid
 			}
 			continue
 		}
-		if next.applied[v.Commit] {
+		if next.Applied(v.Commit) {
 			return nil, nil, ErrInvalid
 		}
 		pending[v.Commit] = true
 	}
-	for v := range next.known {
-		if r.applied[v.Commit] && !r.known[v] {
+	for v := range next.observed {
+		if r.Applied(v.Commit) && !r.Known(v) {
 			return nil, nil, ErrInvalid
 		}
 	}

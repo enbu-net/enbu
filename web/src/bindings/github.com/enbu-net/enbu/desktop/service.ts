@@ -18,6 +18,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as app$0 from "../app/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as config$0 from "../pkg/config/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as identity$0 from "../pkg/identity/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -62,6 +65,14 @@ export function CheckForUpdate(): $CancellablePromise<$models.UpdateStatus> {
 }
 
 /**
+ * CompleteDisplayCloseFlush completes a previously requested normal close.
+ * Failed writes or a newly opened dotenv editor leave the window open.
+ */
+export function CompleteDisplayCloseFlush(saved: boolean): $CancellablePromise<boolean> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.CompleteDisplayCloseFlush", saved);
+}
+
+/**
  * DiagnoseIdentity probes the hardware and the software key storage, as `enbu doctor`
  * does. It needs no repository.
  */
@@ -69,6 +80,13 @@ export function DiagnoseIdentity(): $CancellablePromise<$models.IdentityDiagnosi
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DiagnoseIdentity").then(($result: any) => {
         return $$createType3($result);
     });
+}
+
+/**
+ * EnableDisplayCloseFlush is called after the frontend installed its listener.
+ */
+export function EnableDisplayCloseFlush(): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EnableDisplayCloseFlush");
 }
 
 export function EnrollArtifact(path: string, selection: string): $CancellablePromise<app$0.ArtifactJoinRequest> {
@@ -109,18 +127,28 @@ export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
 }
 
 /**
+ * GetDisplayPreferences returns the desktop's durable preferences, or marks
+ * them absent on the first launch using this storage.
+ */
+export function GetDisplayPreferences(): $CancellablePromise<$models.DisplayPreferencesState> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetDisplayPreferences").then(($result: any) => {
+        return $$createType8($result);
+    });
+}
+
+/**
  * GetIdentity describes this device's keys in the selected workspace, as
  * `enbu identity show` does.
  */
 export function GetIdentity(): $CancellablePromise<identity$0.PublicInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetIdentity").then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
 export function GetOAuthLoginStatus(sessionID: string): $CancellablePromise<$models.OAuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetOAuthLoginStatus", sessionID).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -147,7 +175,7 @@ export function InitArtifact(path: string, storageURL: string): $CancellableProm
 
 export function InspectArtifactEnrollment(path: string, selection: string, request: string): $CancellablePromise<app$0.ArtifactEnrollmentDetails> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InspectArtifactEnrollment", path, selection, request).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -181,7 +209,7 @@ export function LaunchInstalledApp(): $CancellablePromise<void> {
 
 export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRepositories").then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
@@ -196,7 +224,7 @@ export function Logout(login: string): $CancellablePromise<void> {
 
 export function PreviewArtifactRecovery(path: string, selection: string, commit: string): $CancellablePromise<app$0.ArtifactRecoveryPreview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PreviewArtifactRecovery", path, selection, commit).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
@@ -210,7 +238,7 @@ export function PushArtifacts(path: string, selection: string): $CancellableProm
 
 export function ReadArtifactDotenv(path: string, selection: string, item: string, file: string): $CancellablePromise<app$0.DotenvSnapshot> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReadArtifactDotenv", path, selection, item, file).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType14($result);
     });
 }
 
@@ -247,14 +275,29 @@ export function RetryArtifactControl(path: string, selection: string, control: s
 
 export function SaveArtifactDotenv(path: string, selection: string, item: string, file: string, revision: string, entries: app$0.DotenvEntry[]): $CancellablePromise<app$0.DotenvSaveResult> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SaveArtifactDotenv", path, selection, item, file, revision, entries).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType15($result);
     });
+}
+
+/**
+ * SaveDisplayPreferences persists an edited, complete preference document.
+ */
+export function SaveDisplayPreferences(previous: $models.DisplayPreferencesState, p: config$0.DisplayPreferences): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SaveDisplayPreferences", previous, p);
 }
 
 export function SelectRepository(path: string): $CancellablePromise<$models.RepoInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SelectRepository", path).then(($result: any) => {
         return $$createType0($result);
     });
+}
+
+/**
+ * SetDisplayPreferencesBusy marks the lifetime of the frontend save queue,
+ * rather than just an individual file write.
+ */
+export function SetDisplayPreferencesBusy(busy: boolean): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetDisplayPreferencesBusy", busy);
 }
 
 /**
@@ -267,7 +310,7 @@ export function SetDotenvEditorOpen(open: boolean): $CancellablePromise<void> {
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType15($result);
+        return $$createType16($result);
     });
 }
 
@@ -302,11 +345,12 @@ const $$createType4 = app$0.ArtifactJoinRequest.createFrom;
 const $$createType5 = app$0.ArtifactHistoryList.createFrom;
 const $$createType6 = app$0.ArtifactScreen.createFrom;
 const $$createType7 = $models.AuthStatus.createFrom;
-const $$createType8 = identity$0.PublicInfo.createFrom;
-const $$createType9 = $models.OAuthStatus.createFrom;
-const $$createType10 = app$0.ArtifactEnrollmentDetails.createFrom;
-const $$createType11 = $Create.Array($$createType0);
-const $$createType12 = app$0.ArtifactRecoveryPreview.createFrom;
-const $$createType13 = app$0.DotenvSnapshot.createFrom;
-const $$createType14 = app$0.DotenvSaveResult.createFrom;
-const $$createType15 = $models.OAuthStart.createFrom;
+const $$createType8 = $models.DisplayPreferencesState.createFrom;
+const $$createType9 = identity$0.PublicInfo.createFrom;
+const $$createType10 = $models.OAuthStatus.createFrom;
+const $$createType11 = app$0.ArtifactEnrollmentDetails.createFrom;
+const $$createType12 = $Create.Array($$createType0);
+const $$createType13 = app$0.ArtifactRecoveryPreview.createFrom;
+const $$createType14 = app$0.DotenvSnapshot.createFrom;
+const $$createType15 = app$0.DotenvSaveResult.createFrom;
+const $$createType16 = $models.OAuthStart.createFrom;

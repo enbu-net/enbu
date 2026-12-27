@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -46,6 +47,23 @@ func Install(ctx context.Context, goos string, archive *os.File, target string) 
 	}
 }
 
+// ErrInUse reports that another enbu holds this installation: it is
+// installing or updating it, or still runs the copy an update moved aside.
+var ErrInUse = errors.New("another enbu is installing, updating or running this installation")
+
+// ErrNotWritable reports that the folder of the installation cannot be
+// written: its lock or the staging copy beside it could not be created.
+var ErrNotWritable = errors.New("the installation folder cannot be written")
+
+// notWritable marks a permission error creating files in the installation
+// folder.
+func notWritable(err error) error {
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("%w: %w", ErrNotWritable, err)
+	}
+	return err
+}
+
 // InstallExecutable writes the executable read from src to target the way an
 // update replaces the app: staged beside target, then renamed into place, with
 // a running Windows binary moved to target.old first (see CleanUp). The
@@ -56,24 +74,37 @@ func InstallExecutable(target string, src io.Reader) error {
 	return installBinary(target, func(w io.Writer) error { return copyLimited(w, src) }, moveAside)
 }
 
+// removeOld deletes the copy an earlier update moved aside, and renameAside
+// moves the current copy to its place. Tests replace them to stand in for
+// Windows, which refuses to delete or replace a running program.
+var (
+	removeOld   = os.Remove
+	renameAside = os.Rename
+)
+
+func regularFile(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // installBinary stages a new binary beside target and renames it over
 // target. Windows cannot replace a running executable, but it can rename
 // one, so there the old binary moves to target.old first (see CleanUp).
 func installBinary(target string, extract func(io.Writer) error, moveAside bool) error {
 	target, lock, err := lockTarget(target)
 	if err != nil {
-		return err
+		return notWritable(err)
 	}
 	defer func() { _ = lock.Close() }()
 	staging, err := prepareStaging(target)
 	if err != nil {
-		return err
+		return notWritable(err)
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
 	next := filepath.Join(staging, filepath.Base(target))
 	f, err := os.OpenFile(next, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755) //nolint:gosec // the new executable must be runnable.
 	if err != nil {
-		return err
+		return notWritable(err)
 	}
 	if err := f.Chmod(0o755); err != nil {
 		_ = f.Close()
@@ -92,8 +123,20 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	}
 	if moveAside {
 		old := target + ".old"
-		_ = os.Remove(old)
-		if err := os.Rename(target, old); err != nil {
+		removed := removeOld(old)
+		if err := renameAside(target, old); err != nil {
+			if removed != nil && !errors.Is(removed, fs.ErrNotExist) && regularFile(old) {
+				// target.old stays and blocks the move. The folder is
+				// writable (the staging copy beside it was just made), so
+				// on Windows this means the copy an update moved there is
+				// still running: it has not restarted yet. Deleting a
+				// running program fails with access denied, the same error
+				// a permission problem gives, so the error kind cannot
+				// tell the two apart; the writable folder does. Anything
+				// other than a file there is no program, so it stays an
+				// ordinary error.
+				return fmt.Errorf("%w: %w", ErrInUse, err)
+			}
 			return err
 		}
 		if err := os.Rename(next, target); err != nil {
@@ -131,6 +174,9 @@ func lockTarget(target string) (string, *fsutil.Lock, error) {
 		// Lock the directory inode so shared Unix installs need no private
 		// marker file, and replacing the target keeps the lock in force.
 		lock, err = fsutil.LockExisting(dir, false)
+	}
+	if fsutil.LockBusy(err) {
+		return "", nil, fmt.Errorf("locking the installation: %w: %w", ErrInUse, err)
 	}
 	if err != nil {
 		return "", nil, fmt.Errorf("locking the installation: %w", err)

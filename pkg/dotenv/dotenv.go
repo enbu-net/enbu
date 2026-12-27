@@ -48,18 +48,34 @@ func ValidName(name string) bool {
 // The text is UTF-8, or UTF-16 with a byte order mark: what Windows
 // PowerShell 5.1 writes with > or Out-File.
 func Parse(data []byte) (map[string]string, error) {
-	text, err := decode(data)
+	return parse(data, nil)
+}
+
+// parse validates and reads each assignment once. When doc is non-nil, keep
+// its original complete span, including indentation and the line ending.
+func parse(data []byte, doc *Document) (map[string]string, error) {
+	source, err := decode(data)
 	if err != nil {
 		return nil, err
 	}
 	secrets := map[string]string{}
-	for rest := text; ; {
+	lineStart, otherStart := 0, 0
+	for rest := strings.TrimPrefix(source, "\ufeff"); ; {
+		before := rest
 		rest = strings.TrimLeft(rest, " \t\r\n")
 		if rest == "" {
+			doc.appendOther(source[otherStart:])
 			return secrets, nil
+		}
+		if doc != nil {
+			// Only a newline can put the next assignment on a new line.
+			if i := strings.LastIndexByte(before[:len(before)-len(rest)], '\n'); i >= 0 {
+				lineStart = len(source) - len(before) + i + 1
+			}
 		}
 		if rest[0] == '#' {
 			_, rest, _ = strings.Cut(rest, "\n")
+			lineStart = len(source) - len(rest)
 			continue
 		}
 		var key, value string
@@ -71,13 +87,20 @@ func Parse(data []byte) (map[string]string, error) {
 		}
 		secrets[key] = value
 		if len(secrets) > MaxEntries {
-			return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
+			return nil, tooManyEntriesError()
 		}
+		end := len(source) - len(rest)
+		if doc != nil {
+			doc.appendOther(source[otherStart:lineStart])
+			doc.entries = append(doc.entries, entry{Key: key, Value: value, Text: source[lineStart:end]})
+			otherStart = end
+		}
+		lineStart = end
 	}
 }
 
-// decode returns data as text Parse reads: bounded, UTF-8 without NUL, and
-// without a byte order mark.
+// decode returns the bounded, valid UTF-8 text with its original UTF-8 byte
+// order mark, if present. parse skips the mark only at the start.
 func decode(data []byte) (string, error) {
 	if len(data) > MaxBytes {
 		return "", ErrInvalid
@@ -89,7 +112,7 @@ func decode(data []byte) (string, error) {
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "", ErrInvalid
 	}
-	return strings.TrimPrefix(string(data), "\ufeff"), nil
+	return string(data), nil
 }
 
 // parseAssignment reads one `[export] KEY=value` from the start of rest and
@@ -181,30 +204,43 @@ func parseQuoted(text string) (string, string, error) {
 // refuses secrets Parse would reject, so a written file can always be read again.
 func Format(secrets map[string]string) ([]byte, error) {
 	if len(secrets) > MaxEntries {
-		return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
+		return nil, tooManyEntriesError()
 	}
 	keys := make([]string, 0, len(secrets))
 	for key, value := range secrets {
-		if !ValidName(key) {
-			return nil, fmt.Errorf("%w: invalid variable name", ErrInvalid)
-		}
-		if !utf8.ValidString(value) || strings.IndexByte(value, 0) >= 0 {
-			return nil, fmt.Errorf("%w: invalid value", ErrInvalid)
+		if err := validateAssignment(key, value); err != nil {
+			return nil, err
 		}
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	var result strings.Builder
 	for _, key := range keys {
-		result.WriteString(key)
-		result.WriteString("=\"")
-		_, _ = escaper.WriteString(&result, secrets[key])
-		result.WriteString("\"\n")
+		writeAssignment(&result, key, secrets[key], "\n")
 		if result.Len() > MaxBytes {
 			return nil, fmt.Errorf("%w: output too large", ErrInvalid)
 		}
 	}
 	return []byte(result.String()), nil
+}
+
+func validateAssignment(key, value string) error {
+	if !ValidName(key) {
+		return fmt.Errorf("%w: invalid variable name", ErrInvalid)
+	}
+	if !utf8.ValidString(value) || strings.IndexByte(value, 0) >= 0 {
+		return fmt.Errorf("%w: invalid value", ErrInvalid)
+	}
+	return nil
+}
+
+// writeAssignment renders a key and value already validated for Format.
+func writeAssignment(result *strings.Builder, key, value, lineEnd string) {
+	result.WriteString(key)
+	result.WriteString("=\"")
+	_, _ = escaper.WriteString(result, value)
+	result.WriteByte('"')
+	result.WriteString(lineEnd)
 }
 
 // Text returns a dotenv file's content as UTF-8: UTF-16 that starts with a

@@ -288,7 +288,7 @@ nothing expires by itself, and there is no lease or renewal record.
   is signed and only its name is encrypted (to the Authority); it carries
   no secret, only its card, its seat's pause ID (16 random bytes the Authority draws when it suspends
   the device, kept in the seat until it is resumed, however many Anchors
-  follow) and the code's nonce. An admin approves it in the same banner as a
+  follow). The code is derived from its device ID. An admin approves it in the same banner as a
   join. The device keeps its keys and its local state; the approval draws
   a new person seed and refreshes the path (Operations), so it opens
   nothing written while it was paused unless a history grant says so.

@@ -52,9 +52,10 @@ runs:
     # copies from the Chocolatey package once), not from Chocolatey, whose
     # outages failed jobs; it runs only when its SHA-256 is the one imdisk.env
     # pins, so whatever GHCR serves can install nothing else. Best effort:
-    # without it the files stay on D.
+    # without it the files stay on D. ARM64 runners always keep D:, because
+    # the installer never returns there and the job waits until its timeout.
     - name: Keep temporary files in memory on Windows
-      if: runner.os == 'Windows'
+      if: runner.os == 'Windows' && runner.arch != 'ARM64'
       shell: pwsh
       env:
         GH_TOKEN: ${{ github.token }}
