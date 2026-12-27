@@ -66,6 +66,23 @@ tasks:
       - quint test --backend typescript artifact_epoch.qnt
       - quint typecheck artifact_register.qnt
       - quint test --backend typescript artifact_register.qnt
+      - quint typecheck next/next_cut.qnt
+      - quint test --backend typescript next/next_cut.qnt
+      - quint typecheck next/next_authority.qnt
+      - quint test --backend typescript next/next_authority.qnt
+      - quint typecheck next/next_gc.qnt
+      - quint test --backend typescript next/next_gc.qnt
+      - quint typecheck next/next_recovery.qnt
+      - quint test --backend typescript next/next_recovery.qnt
+      - quint typecheck next/next_history.qnt
+      - quint test --backend typescript next/next_history.qnt
+      - quint typecheck next/next_keys.qnt
+      - quint test --backend typescript --main next_keys_test next/next_keys.qnt
+      - quint typecheck next/next_display_history.qnt
+      - quint typecheck next/next_catchup.qnt
+      - quint test --backend typescript --main next_catchup next/next_catchup.qnt
+      - quint test --backend typescript --main next_display_history next/next_display_history.qnt
+      - cddl compile-cddl --cddl next/protocol.cddl
   spec/bmc:
     desc: Check the selected Artifact model with Apalache
     vars:
@@ -84,7 +101,7 @@ tasks:
       - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
 
   spec/tamarin:
-    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures and hybrid wraps) with Tamarin for unbounded sessions; needs tamarin-prover and maude
+    desc: Prove the Tamarin lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures, hybrid wraps) and of the next protocol in spec/next (key tree; Root updates and Grants against stolen keys and Recovery Codes; threshold 2; handover) for unbounded sessions; needs tamarin-prover and maude
     env:
       # Tamarin prints the lemmas with Unicode symbols.
       LC_ALL: C.UTF-8
@@ -93,10 +110,11 @@ tasks:
       # search does not; a wellformedness warning (such as a variable a rule
       # matches without deriving it) fails the run, so derivation checks get
       # the time they need.
-      - |
-        out=$(tamarin-prover --prove --stop-on-trace=SEQDFS --derivcheck-timeout=120 spec/join.spthy 2>&1) || { echo "$out"; exit 1; }
-        echo "$out" | sed -n '/summary of summaries/,$p'
-        if echo "$out" | grep -qE 'falsified|analysis incomplete|wellformedness check failed'; then exit 1; fi
+      - for: [spec/join.spthy, spec/next/next_tree.spthy, spec/next/next_root.spthy, spec/next/next_threshold.spthy, spec/next/next_handover.spthy]
+        cmd: |
+          out=$(tamarin-prover --prove --stop-on-trace=SEQDFS --derivcheck-timeout=120 {{.ITEM}} 2>&1) || { echo "$out"; exit 1; }
+          echo "$out" | sed -n '/summary of summaries/,$p'
+          if echo "$out" | grep -qE 'falsified|analysis incomplete|wellformedness check failed'; then exit 1; fi
 
   spec/simulate:
     desc: Explore histories of the Artifact models
@@ -107,6 +125,62 @@ tasks:
     cmds:
       - for: [artifact_epoch, artifact_lifecycle, artifact_replica, artifact_register]
         cmd: quint run spec/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      - task: spec/next
+        vars: { STEPS: '{{.STEPS}}', SAMPLES: '{{.SAMPLES}}', BACKEND: '{{.BACKEND}}' }
+
+  spec/load:
+    desc: Run the next-protocol load simulator (spec/next/loadsim) and its bounds
+    dir: spec/next/loadsim
+    cmds:
+      - go vet .
+      - go test .
+      - go run .
+
+  spec/next:
+    desc: Explore the next-protocol models (spec/next) and check that every reachability probe is violated
+    vars:
+      STEPS: '{{.STEPS | default "20"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      # A probe stops at the first trace that reaches it, so a large bound
+      # costs time only when a probe is about to be lost; rare situations
+      # are then still found on every run.
+      PROBE_SAMPLES: '{{.PROBE_SAMPLES | default "200000"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+      PROBES: >-
+        next_authority:noConcurrentGrants next_authority:noTermHalt next_authority:noRootHalt
+        next_authority:noAdoptionAfterRemoval next_authority:noReviewedEmergency next_authority:noRecoveryRoot next_authority:noCarriedGrant next_authority:noEndedPin next_authority:noWriteOnlyRevocation
+        next_cut:noGone next_cut:noRevival next_cut:noLatePruned next_cut:noUnknownLate
+        next_cut:noMultiArtifactCut
+        next_gc:noStaleDelete next_gc:noInheritedPlan next_gc:noEmergency next_gc:noSkippedTerm next_gc:noDoubleIssue next_gc:noStaleBase next_gc:noCoverageReclaimed next_gc:noCarryReclaimed next_gc:noPlanRootGoneAtHandover next_authority:noHiddenFork next_authority:noScanDetect next_history:noPreviousAfterJoin next_history:noLateAcrossJoin next_recovery:neverDone next_recovery:neverThree next_recovery:neverApproved next_recovery:neverMissed
+        next_keys:noSleeperBack next_keys:noResume next_keys:noDistrust next_keys:noSuspended next_keys:noCrossedResume
+        next_catchup:noFork next_catchup:noReview next_catchup:noLongJump next_catchup:noCrossTerm
+      # Broken variants (file:module, one rule dropped each); safety must
+      # find every one of them.
+      MUTANTS: >-
+        next_keys:next_keys_noTaint next_keys:next_keys_keepRoot next_keys:next_keys_joinShortcut next_keys:next_keys_selfWrap
+        next_keys:next_keys_keepPersonKey next_keys:next_keys_reuseSeed next_keys:next_keys_pinApproval next_keys:next_keys_keepApproval
+        next_catchup:next_catchup_landOnly next_catchup:next_catchup_storedSkips next_catchup:next_catchup_overshoot
+    cmds:
+      - for: [next_cut, next_authority, next_gc, next_recovery, next_history, next_keys, next_display_history, next_catchup]
+        cmd: quint run spec/next/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      # A probe names a situation the safety run must reach; finding no
+      # violation means the exploration stopped reaching it. Only a reported
+      # invariant violation counts: any other failure (a model or tool
+      # error) fails the task instead of passing as "reached".
+      - for: { var: PROBES, split: ' ' }
+        cmd: >-
+          m='{{splitList ":" .ITEM | first}}' p='{{splitList ":" .ITEM | last}}';
+          out=$(quint run "spec/next/$m.qnt" --main "$m" --backend={{.BACKEND}} --invariant="$p"
+          --max-steps={{.STEPS}} --max-samples={{.PROBE_SAMPLES}} 2>&1) || true;
+          case "$out" in *'[violation] Found'*) ;; *)
+          printf '%s\n' "$out" | tail -n 5 >&2; echo "probe $m.$p was not reached" >&2; exit 1;; esac
+      - for: { var: MUTANTS, split: ' ' }
+        cmd: >-
+          f='{{splitList ":" .ITEM | first}}' m='{{splitList ":" .ITEM | last}}';
+          out=$(quint run "spec/next/$f.qnt" --main "$m" --backend={{.BACKEND}} --invariant=safety
+          --max-steps={{.STEPS}} --max-samples={{.PROBE_SAMPLES}} 2>&1) || true;
+          case "$out" in *'[violation] Found'*) ;; *)
+          printf '%s\n' "$out" | tail -n 5 >&2; echo "mutant $m was not caught" >&2; exit 1;; esac
 
   cli/test:
     desc: Run all CLI tests
