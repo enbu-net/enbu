@@ -61,8 +61,9 @@ func continuesCarry(previous *CarryProof, g *GrantProof) bool {
 	if previous == nil || g.body.Workspace != previous.root.workspace {
 		return false
 	}
+	// Another signature set over the same body is the same Grant.
 	prior := previous.grants[g.body.Scope]
-	if prior != nil && prior.ref == g.ref {
+	if prior != nil && prior.ref.Statement == g.ref.Statement {
 		return true
 	}
 	if g.root.ref.Statement != previous.root.ref.Statement {
@@ -152,7 +153,7 @@ func eligibleGrant(carry *CarryProof, g *GrantProof) bool {
 		return true
 	}
 	carried := carry.grants[g.body.Scope]
-	return carried != nil && carried.ref == g.ref
+	return carried != nil && carried.ref.Statement == g.ref.Statement
 }
 
 // These checks run when classifying an observed Grant/Root transition,

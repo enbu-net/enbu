@@ -73,6 +73,30 @@ func TestCarryContinuity(t *testing.T) {
 	expectState(t, c4, g0, nexttrust.HistoricalGrant)
 }
 
+// Two signature sets over one body are one statement (record-ref in
+// protocol.cddl), so a later Root may name the other record of a Grant.
+func TestCarryAcceptsAnotherSignatureSetOfTheSameGrant(t *testing.T) {
+	t.Parallel()
+	d := devices(t, 3)
+	r0 := genesis(t, 1, []nextwire.RootSigner{rootSigner(d[0], false), rootSigner(d[2], false)}, d[0])
+	a := grant(t, r0, nil, 1, d[1], d[0])
+	b := grant(t, r0, nil, 1, d[1], d[0], d[2])
+	if a.Ref().Statement != b.Ref().Statement || a.Ref().Object == b.Ref().Object {
+		t.Fatal("not two records of one statement")
+	}
+	c0 := carryProof(t, nil, r0)
+	r1 := carryRoot(t, r0, d[0], a.Ref())
+	c1 := carryProof(t, c0, r1, a)
+	r2 := carryRoot(t, r1, d[0], b.Ref())
+	c2 := carryProof(t, c1, r2, b)
+	expectState(t, c2, b, nexttrust.EligibleGrant)
+	expectState(t, c2, a, nexttrust.EligibleGrant)
+	// The Root names one exact record, which the caller must supply.
+	if _, err := nexttrust.CheckCarry(c1, r2, []*nexttrust.GrantProof{a}); !errors.Is(err, nexttrust.ErrCarry) {
+		t.Fatal(err)
+	}
+}
+
 func TestCarryObservedTermsAndDuplicateScope(t *testing.T) {
 	t.Parallel()
 	d := devices(t, 3)
