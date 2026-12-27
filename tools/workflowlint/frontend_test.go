@@ -31,7 +31,7 @@ func TestFrontendSetupPreventsParallelViteConfigWrites(t *testing.T) {
 func TestCIConfiguresViteBeforeParallelFrontendTests(t *testing.T) {
 	t.Parallel()
 	workflow := readYAML(t, "../../.github/workflows/ci.yaml")
-	job := field(field(workflow, "jobs"), "test")
+	job := field(field(workflow, "jobs"), "web")
 	steps := field(job, "steps")
 	configured := false
 	pending := map[string]bool{"task gui/test": true, "task vscode/test": true}

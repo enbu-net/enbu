@@ -183,14 +183,22 @@ tasks:
       - simulation/test/race
 
   cli/test/unit/packages:
-    desc: Run unit tests of every package but the deterministic simulation (simulation/test/race)
+    desc: Run unit tests of every package but the deterministic simulation (simulation/test/race); SKIP is a regular expression of the packages to leave out
+    vars:
+      SKIP: '{{.SKIP | default "/test/simulation$"}}'
     deps:
       - gui/build/frontend
     cmds:
       # A failing go list must fail the task, not leave go test with no packages.
       - |
         packages=$(go list -tags=fixture ./...) || exit 1
-        go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -race -timeout=55m -tags=fixture $(echo "$packages" | grep -v '/test/simulation$')
+        go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -race -timeout=55m -tags=fixture $(echo "$packages" | grep -Ev '{{.SKIP}}')
+
+  # CI runs it beside a simulation shard, apart from the other packages.
+  cli/test/unit/repository:
+    desc: Run the unit tests of pkg/artifact/repository, the slowest package after the simulation
+    cmds:
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -race -timeout=55m -tags=fixture ./pkg/artifact/repository
 
   # CI splits the simulation's tests over runners: SHARD=i SHARDS=n runs every
   # n-th test (scripts/test_shard.py).

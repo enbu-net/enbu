@@ -33,13 +33,19 @@ def checks(
     models: str, probes: str, mutants: str, samples: int, probe_samples: int
 ) -> list[Check]:
     """Every run, the long safety ones first so none is left alone at the end."""
-    found = [Check(f"model {m}", m, m, "safety", samples, False) for m in models.split()]
+    found = [
+        Check(f"model {m}", m, m, "safety", samples, False) for m in models.split()
+    ]
     for item in probes.split():
         model, invariant = item.split(":")
-        found.append(Check(f"probe {item}", model, model, invariant, probe_samples, True))
+        found.append(
+            Check(f"probe {item}", model, model, invariant, probe_samples, True)
+        )
     for item in mutants.split():
         file, module = item.split(":")
-        found.append(Check(f"mutant {item}", file, module, "safety", probe_samples, True))
+        found.append(
+            Check(f"mutant {item}", file, module, "safety", probe_samples, True)
+        )
     return found
 
 
@@ -74,7 +80,9 @@ def main() -> int:
         )
         return check, done.returncode, done.stdout
 
-    todo = checks(args.models, args.probes, args.mutants, args.samples, args.probe_samples)
+    todo = checks(
+        args.models, args.probes, args.mutants, args.samples, args.probe_samples
+    )
     failed = []
     with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
         for check, code, output in pool.map(run, todo):

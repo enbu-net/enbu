@@ -29,6 +29,12 @@ It abstracts away encodings, policy evaluation, history grants and
 concurrent administrators. The corresponding code lives in
 `pkg/artifact/repository`, `pkg/signing` and `pkg/age`.
 
-The [workflow](../.github/workflows/spec.yaml) selects changes to the
-models, application operations, protocol, signing, encryption, policy
-and verification tools.
+The [workflow](../.github/workflows/spec.yaml) runs on changes to the
+models and the tools that check them, and nightly. The checks read no Go
+code, so a pull request that changes the protocol in code must change its
+model too for them to say anything about it.
+
+`artifact_lifecycle` is checked in eight parts on two runners
+(`SHARD` and `SHARDS` of `task spec/bmc`, [spec_bmc.py](../scripts/spec_bmc.py)):
+one for the first eleven steps, and seven that share out the transitions of
+the twelfth. Together they check what one run would.

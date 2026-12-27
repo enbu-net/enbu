@@ -4,3 +4,9 @@
 
 # Signed release fixtures must retain their exact bytes on Windows.
 pkg/selfupdate/testdata/checksums-*.txt text eol=lf
+
+# The key of the frontend bundles (.github/actions/frontend-dist) hashes these,
+# so Windows must check them out as Linux does to find the ones it cached.
+web/** text=auto eol=lf
+aqua.yaml text eol=lf
+Taskfile.yaml text eol=lf

@@ -286,7 +286,7 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 	if field(jobs, "frontend") != nil {
 		t.Fatal("a separate frontend job makes its readers queue twice")
 	}
-	for _, name := range []string{"lint", "lint-web", "test", "desktop", "native"} {
+	for _, name := range []string{"lint", "web", "test", "desktop", "native"} {
 		job := field(jobs, name)
 		restored := false
 		for _, step := range field(job, "steps").Content {
@@ -318,8 +318,8 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 			t.Fatalf("required Check can ignore %s", name)
 		}
 	}
-	job := field(jobs, "test")
-	prepared := false
+	job := field(jobs, "web")
+	prepared, checked := false, false
 	replays := 0
 	isReplay := func(step *yaml.Node) bool {
 		run := field(step, "run")
@@ -329,20 +329,24 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 		if name := field(step, "name"); name != nil && name.Value == "Prepare frontend dependencies" {
 			prepared = true
 		}
+		// The accessibility check rebuilds web/styled-system, which the tests read.
+		if name := field(step, "name"); name != nil && name.Value == "Verify no diff" {
+			checked = true
+		}
 		if isReplay(step) {
 			t.Fatal("Desktop replay must run in the prepared frontend group")
 		}
 		if parallel := field(step, "parallel"); parallel != nil {
-			if len(parallel.Content) != 0 && field(parallel.Content[0], "name") != nil && (!prepared || len(parallel.Content) != 5) {
-				t.Fatal("parallel tests may race dependency installation or omit a suite")
+			if len(parallel.Content) != 0 && field(parallel.Content[0], "name") != nil && !prepared {
+				t.Fatal("parallel suites may race dependency installation")
 			}
 			for _, suite := range parallel.Content {
 				if !isReplay(suite) {
 					continue
 				}
 				limit := field(suite, "timeout-minutes")
-				if !prepared || len(parallel.Content) != 5 || limit == nil || limit.Value != "5" {
-					t.Fatal("Desktop replay must be bounded within the prepared five-suite frontend group")
+				if !checked || len(parallel.Content) != 4 || limit == nil || limit.Value != "5" {
+					t.Fatal("Desktop replay must be bounded within the four-suite group after the checks")
 				}
 				replays++
 			}

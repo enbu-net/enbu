@@ -63,7 +63,9 @@ def main() -> int:
     failed = False
     with ThreadPoolExecutor(LANES) as pool:
         for part, code, output in pool.map(check, shard_parts(shard, shards)):
-            print(f"== part {part} of {shards * LANES}: exit {code}\n{output}", flush=True)
+            print(
+                f"== part {part} of {shards * LANES}: exit {code}\n{output}", flush=True
+            )
             failed |= code != 0
     return int(failed)
 

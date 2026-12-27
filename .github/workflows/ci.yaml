@@ -92,6 +92,9 @@ jobs:
       - name: Test core
         run: task core/test
 
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+
   # macOS and Windows runners are the scarcest (the organization runs only a
   # few at once, so a pull request's jobs queued for minutes behind other
   # pull requests') and the slowest to prepare. Each OS gets one job that
@@ -325,6 +328,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+
   # Identity E2E, the storage contracts, the scenario tests and the scale
   # check each held a runner, with its own queue wait and setup, for a few
   # minutes of work. One runner runs them side by side: their registries
@@ -391,6 +397,9 @@ jobs:
           printf '%s' '<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' > "$conf"
           dbus-run-session --config-file="$conf" -- env ENBU_TEST_SECRET_SERVICE=absent go test -count=1 -v -run SecretService ./pkg/keystore
 
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+
   # Go and web checks run side by side: neither waits for the other's
   # toolchain, and the a11y browser run no longer follows golangci-lint.
   lint:
@@ -453,8 +462,13 @@ jobs:
             exit 1
           fi
 
-  lint-web:
-    name: Lint (web)
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+
+  # Everything about web/ and vscode/. The checks come first: the accessibility
+  # check rebuilds web/styled-system, which the React tests read.
+  web:
+    name: Web and extension
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     env:
@@ -467,13 +481,18 @@ jobs:
           persist-credentials: false
 
       - parallel:
+          - uses: $/.github/actions/setup-go
+            with:
+              skip-vet: "true"
+
           - uses: $/.github/actions/setup-tools
 
       - uses: $/.github/actions/frontend-dist
 
+      # Dependencies and code generation finish before parallel readers start.
       - uses: $/.github/actions/setup-frontend
 
-      - name: Install frontend dependencies
+      - name: Prepare frontend dependencies
         run: task frontend/install
 
       - parallel:
@@ -490,6 +509,24 @@ jobs:
             echo "::error::CI checks produced file changes. Run 'task all/check' locally and commit the result."
             exit 1
           fi
+
+      - parallel:
+          - name: React tests
+            run: task gui/test
+          - name: Replay Desktop renderer flows against real Go RPC
+            timeout-minutes: 5
+            run: |
+              TIMEFORMAT='Desktop flow replay (fixture build and browser): %3R seconds'
+              time task gui/test/desktop-flow
+          - name: Extension tests and package
+            run: |
+              task vscode/test
+              task vscode/package
+          - name: Automation tests
+            run: task scripts/test
+
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
   # Bombadil explores the browser preview at random and checks the properties
   # in web/bombadil/spec.ts: a minute on a pull request, longer every night.
@@ -526,7 +563,7 @@ jobs:
   # storage objects within their limits; the table of timings and requests
   # goes to the run summary.
   test:
-    name: Unit and component tests
+    name: Go unit tests
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     env:
@@ -551,30 +588,16 @@ jobs:
 
       - uses: $/.github/actions/frontend-dist
 
-      # Dependencies and code generation finish before parallel readers start.
-      - uses: $/.github/actions/setup-frontend
+      # pkg/artifact/repository runs beside a simulation shard, below.
+      - name: Go unit tests
+        run: task cli/test/unit/packages SKIP='/(test/simulation|pkg/artifact/repository)$'
 
-      - name: Prepare frontend dependencies
-        run: task frontend/install
-      - parallel:
-          - name: Go unit tests
-            run: task cli/test/unit/packages
-          - name: React tests
-            run: task gui/test
-          - name: Replay Desktop renderer flows against real Go RPC
-            timeout-minutes: 5
-            run: |
-              TIMEFORMAT='Desktop flow replay (fixture build and browser): %3R seconds'
-              time task gui/test/desktop-flow
-          - name: Extension tests and package
-            run: |
-              task vscode/test
-              task vscode/package
-          - name: Automation tests
-            run: task scripts/test
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
-  # The simulation's tests are the slowest package under the race detector, so
-  # two runners share them while the Unit job runs every other package.
+  # The slowest packages under the race detector are the simulation and
+  # pkg/artifact/repository, so two runners share them while the Go unit job
+  # runs every other package. The second simulation shard is the longer one.
   simulation-race:
     name: Simulation tests (race, ${{ matrix.shard }}/2)
     needs: [changes]
@@ -593,9 +616,19 @@ jobs:
           - uses: $/.github/actions/setup-go
             with:
               skip-vet: "true"
+              # The shards test different packages, so one cache would hold
+              # only the results of whichever saved first.
+              cache-scope: simulation-race-${{ matrix.shard }}
           - uses: $/.github/actions/setup-tools
-      - name: Simulation tests with the race detector
-        run: task simulation/test/race SHARD=${{ matrix.shard }} SHARDS=2
+      - parallel:
+          - name: Simulation tests with the race detector
+            run: task simulation/test/race SHARD=${{ matrix.shard }} SHARDS=2
+          - name: Repository tests with the race detector
+            if: matrix.shard == 0
+            run: task cli/test/unit/repository
+
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
   # The Linux app, its packages and the Windows app (no cgo, cross-built as
   # the release does); macOS builds its app in its native job.
@@ -638,6 +671,9 @@ jobs:
           GOARCH=amd64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-amd64.exe" .
           GOARCH=arm64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-arm64.exe" .
 
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+
   # The required status check of the main ruleset. It keeps the name "Check"
   # so the ruleset needs no change: a PR (Renovate included) merges only after
   # every job above has passed or was left out by the changes job. always()
@@ -648,7 +684,7 @@ jobs:
   status-check:
     name: Check
     if: always() && github.event.action != 'closed'
-    needs: [changes, core-native, native, integration, lint, lint-web, gui-properties, test, simulation-race, desktop, renovate-config]
+    needs: [changes, core-native, native, integration, lint, web, gui-properties, test, simulation-race, desktop, renovate-config]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
