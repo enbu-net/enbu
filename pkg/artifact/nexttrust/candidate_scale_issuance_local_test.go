@@ -67,7 +67,7 @@ func buildActualScaleOutboxFixture(t *testing.T) *actualScaleOutboxFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := &nexttrust.CandidateScaleAdmissionInput{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, ExpectedNonce: j.Nonce, Name: "actual outbox reader"}, Slot: 1, Person: nextwire.PersonID{201}, Commits: []nexttrust.CandidateFixtureLocator{f.creation.Locator}}
+	input := &nexttrust.CandidateScaleAdmissionInput{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, Name: "actual outbox reader"}, Slot: 1, Person: nextwire.PersonID{201}, Commits: []nexttrust.CandidateFixtureLocator{f.creation.Locator}}
 	return &actualScaleOutboxFixture{f: f, r: r, pub: pub, host: host, budget: b, bindings: base.Bindings, source: source, prior: delta, authority: authority, genesis: gen, input: input}
 }
 func (x *actualScaleOutboxFixture) retainedFor(plan *nexttrust.CandidateCutPlan) map[nextwire.ObjectID]nexttrust.CandidateFixtureLocator {
@@ -176,7 +176,7 @@ func TestCandidateScaleOutboxActualAdmissionRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrong := *x.input
-	wrong.Approval.ExpectedNonce[0] ^= 1
+	wrong.Approval.ExpectedDevice[0] ^= 1
 	if p, err := nexttrust.VerifyRecoveredCandidateScaleAdmissionIssuance(ctx, x.prior, &x.f.input.Initial, authority, &wrong, recovered, retained, x.f.budget.Fixture); p != nil || err == nil {
 		t.Fatal("different original approval accepted", err)
 	}

@@ -29,7 +29,7 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		steps[i] = nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, ExpectedNonce: j.Nonce, Name: name}, Slot: uint64(i + 1), Person: nextwire.PersonID{byte(90 + i)}, Identity: p.Identity, Material: &f.creation.Version}
+		steps[i] = nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, Name: name}, Slot: uint64(i + 1), Person: nextwire.PersonID{byte(90 + i)}, Identity: p.Identity, Material: &f.creation.Version}
 		bundles = append(bundles, j.Bundle)
 	}
 	freshDevice, freshPair := fixtureDeviceSeed(t, 111)
@@ -38,7 +38,7 @@ func TestCandidateActualGenesisBlobAndSixScaleAdmissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	bundles = append(bundles, freshJoin.Bundle)
-	fresh := nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: freshJoin.Locator, ExpectedDevice: freshJoin.Device, ExpectedNonce: freshJoin.Nonce, Name: "fresh reader after rekey"}, Slot: 7, Person: nextwire.PersonID{111}, Identity: freshPair.Identity, Material: &f.creation.Version}
+	fresh := nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: freshJoin.Locator, ExpectedDevice: freshJoin.Device, Name: "fresh reader after rekey"}, Slot: 7, Person: nextwire.PersonID{111}, Identity: freshPair.Identity, Material: &f.creation.Version}
 	steps[0].Commits = []nexttrust.CandidateFixtureLocator{f.creation.Locator}
 	steps[5].ContinuingMaterial = &nexttrust.CandidateScaleMaterialReaderForTest{Device: steps[0].Approval.ExpectedDevice, Identity: steps[0].Identity, Version: f.creation.Version}
 	_, locs, err := nexttrust.BuildCandidateFixtureReader(bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 32, MaxObjects: 256, MaxBytes: 32 << 20})

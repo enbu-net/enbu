@@ -60,7 +60,7 @@ func buildActualScaleSecondOutbox(t *testing.T, x *actualScaleOutboxFixture, fir
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := &nexttrust.CandidateScaleAdmissionInput{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, ExpectedNonce: j.Nonce, Name: "second actual reader"}, Slot: 2, Person: nextwire.PersonID{202}}
+	input := &nexttrust.CandidateScaleAdmissionInput{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, Name: "second actual reader"}, Slot: 2, Person: nextwire.PersonID{202}}
 	plan, err := nextrepo.PrepareCandidateScaleAdmission(ctx, delta, initial, current, input, x.f.device.signer, x.f.budget)
 	if err != nil {
 		t.Fatal(err)

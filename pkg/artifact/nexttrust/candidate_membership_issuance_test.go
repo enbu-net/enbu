@@ -159,7 +159,8 @@ func TestCandidateMembershipIssuanceRecoveryBoundaries(t *testing.T) {
 			// is no authority to replay a different approval.
 			bad := x.change
 			approval := *bad.Join
-			approval.ExpectedNonce[0] ^= 1
+			approval.ExpectedDevice[0] ^= 1
+			bad.Participant = approval.ExpectedDevice
 			bad.Join = &approval
 			counts := x.fault.r.publicationCounts()
 			if got, err := svc.ResumeMembership(ctx, initial, coverage, prior, &bad, b, 1); got != nil || !errors.Is(err, artifact.ErrAuthority) {

@@ -120,7 +120,7 @@ func (x *genericMembershipFixture) create(t *testing.T, name string, data []byte
 }
 func (x *genericMembershipFixture) admit(t *testing.T, m *genericMember, name string, commits []nexttrust.CandidateFixtureLocator, generation uint64) {
 	t.Helper()
-	change := &nexttrust.CandidateMembershipChange{Mode: nexttrust.CandidateMembershipReaderAdmission, Participant: m.join.Device, Join: &nexttrust.CandidateReaderApproval{Join: m.join.Locator, ExpectedDevice: m.join.Device, ExpectedNonce: m.join.Nonce, Name: name}, Commits: commits}
+	change := &nexttrust.CandidateMembershipChange{Mode: nexttrust.CandidateMembershipReaderAdmission, Participant: m.join.Device, Join: &nexttrust.CandidateReaderApproval{Join: m.join.Locator, ExpectedDevice: m.join.Device, Name: name}, Commits: commits}
 	plan := x.apply(t, change, generation)
 	m.approval = plan.NewApproval
 }

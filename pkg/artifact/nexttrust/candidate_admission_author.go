@@ -33,8 +33,7 @@ type candidateAdmissionAuthorBase struct {
 
 // PrepareCandidateReaderAdmission signs a local actual one-reader
 // admission with fresh root and changed roster-page keys. The caller
-// must explicitly supply the verified request identity and comparison
-// nonce. No publication, trusted membership or pin mutation occurs.
+// must explicitly supply the device ID compared out of band. No publication, trusted membership or pin mutation occurs.
 func PrepareCandidateReaderAdmission(ctx context.Context, source *CandidateFixtureReader, in *CandidateReaderAdmissionInput, signer signing.Signer, b CandidateFirstCutBudget) (*CandidateReaderAdmissionPlan, error) {
 	if source == nil || in == nil || signer == nil {
 		return nil, artifact.ErrInvalid

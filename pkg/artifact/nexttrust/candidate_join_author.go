@@ -2,7 +2,6 @@ package nexttrust
 
 import (
 	"context"
-	"crypto/rand"
 	"unicode/utf8"
 
 	agefile "filippo.io/age"
@@ -26,14 +25,12 @@ type CandidateJoinAuthority struct {
 type CandidateJoinPlan struct {
 	Ref     nextwire.RecordRef
 	Device  nextwire.DeviceID
-	Nonce   artifact.ID
 	Locator CandidateFixtureLocator
 	Bundle  CandidateFixtureBundle
 }
 type CandidateReaderApproval struct {
 	Join           CandidateFixtureLocator
 	ExpectedDevice nextwire.DeviceID
-	ExpectedNonce  artifact.ID
 	Name           string
 }
 
@@ -42,8 +39,7 @@ func validCandidateJoinName(name string) bool {
 }
 
 // PrepareCandidateJoinRequest makes a real self-signed new-device
-// request with an authority-encrypted display name and random comparison
-// nonce. No scope access, registration, publication or approval follows
+// request with an authority-encrypted display name. No scope access, registration, publication or approval follows
 // from creating this signed public request.
 func PrepareCandidateJoinRequest(ctx context.Context, a *CandidateJoinAuthority, signer signing.Signer, recipient, name string, b CandidateFixtureBudget) (*CandidateJoinPlan, error) {
 	if a == nil || signer == nil || !validCandidateJoinName(name) {
@@ -95,11 +91,7 @@ func candidateAuthorJoin(ctx context.Context, g *GrantProof, authority *nextwire
 	if err != nil {
 		return nil, err
 	}
-	var nonce artifact.ID
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return nil, err
-	}
-	body, author, err := nextwire.EncodeJoinRequestBody(g.body.Workspace, g.body.Scope, card, sealed, nil, nonce, b.MaxRecordBytes)
+	body, author, err := nextwire.EncodeJoinRequestBody(g.body.Workspace, g.body.Scope, card, sealed, nil, b.MaxRecordBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +114,7 @@ func candidateAuthorJoin(ctx context.Context, g *GrantProof, authority *nextwire
 	if err != nil {
 		return nil, err
 	}
-	return &CandidateJoinPlan{Ref: ref, Device: id, Nonce: nonce, Locator: locs[0], Bundle: bundle}, nil
+	return &CandidateJoinPlan{Ref: ref, Device: id, Locator: locs[0], Bundle: bundle}, nil
 }
 func candidateVerifyReaderApproval(ctx context.Context, reader candidateObjectReader, base *candidateFirstCutBase, in *CandidateFirstCutInput, approval *CandidateReaderApproval, b CandidateFixtureBudget) (*nextwire.UnverifiedJoinRequest, []byte, error) {
 	return candidateVerifyAuthorityJoin(ctx, reader, base.scope.trust, in.Initial.Identity, approval, b)
@@ -140,7 +132,7 @@ func candidateVerifyAuthorityJoin(ctx context.Context, reader candidateObjectRea
 		return nil, nil, err
 	}
 	j := &join.Request
-	if join.Ref != approval.Join.Owner || join.Device != approval.ExpectedDevice || j.Nonce != approval.ExpectedNonce ||
+	if join.Ref != approval.Join.Owner || join.Device != approval.ExpectedDevice ||
 		j.Workspace != t.anchor.body.Workspace || j.Scope != t.anchor.body.Scope || j.Pause != nil ||
 		join.Device == t.device || j.Card.Key.Equal(t.card.Key) || j.Card.Recipient == t.card.Recipient {
 		return nil, nil, artifact.ErrAuthority
@@ -148,7 +140,7 @@ func candidateVerifyAuthorityJoin(ctx context.Context, reader candidateObjectRea
 	if err := nextwire.VerifyStatementSignature(nextwire.JoinStatement, join.Body, join.Signature, &j.Card, b.MaxRecordBytes); err != nil {
 		return nil, nil, err
 	}
-	// Explicit compared nonce + approved final name. The decrypted
+	// Explicit compared device ID + approved final name. The decrypted
 	// self-declared name is display only and never returned or logged.
 	plain, err := age.Decrypt(j.Name, identity)
 	if err != nil {

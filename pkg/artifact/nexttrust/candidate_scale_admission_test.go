@@ -38,7 +38,7 @@ func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fix
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "synthetic integrated member"}, Slot: 1000, Person: nextwire.PersonID{}, Commits: f.in.Commits[:1]}
+	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, Name: "synthetic integrated member"}, Slot: 1000, Person: nextwire.PersonID{}, Commits: f.in.Commits[:1]}
 	plan, err := nexttrust.CandidateAuthorScaleAdmissionForTest(ctx, source, in, owner.device.signer, nexttrust.CandidateFirstCutBudget{Fixture: b, MaxMaterialBytes: 8 << 20, MaxChunks: 2, MaxPlanBytes: 16 << 20})
 	if err != nil || plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != 6 || plan.RosterChanged != 2 {
 		t.Fatal(plan, err)
@@ -94,9 +94,9 @@ func checkDenseIntegratedAdmission(t *testing.T, f candidateBuilt, members []fix
 		t.Fatal("wrong explicit leaf accepted")
 	}
 	wrong = *in
-	wrong.Approval.ExpectedNonce[0] ^= 1
+	wrong.Approval.ExpectedDevice[0] ^= 1
 	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, &wrong, &plan.Cut, member.pair.Identity, treeEditRecipient(&members[999]), b); v != nil || err == nil {
-		t.Fatal("wrong explicit join nonce accepted")
+		t.Fatal("wrong explicit join device accepted")
 	}
 	missing, err := nexttrust.NewCandidateDeltaFixtureReader(base, []nexttrust.CandidateDeltaControlBinding{{Full: old, Owned: old}, {Full: plan.Cut.Anchor, Owned: plan.Cut.Anchor}}, 0)
 	if err != nil {
@@ -139,7 +139,7 @@ func TestCandidateActualSamePersonAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "synthetic integrated member"}, Slot: existing.slot, Person: existing.person, ExistingDevice: &existing.device.id, ExistingApproval: nextwire.ApprovalID{1}, Commits: f.in.Commits[:1]}
+	in := &nexttrust.CandidateScaleAdmissionForTestInput{Initial: initial, Coverage: f.locators[4], Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, Name: "synthetic integrated member"}, Slot: existing.slot, Person: existing.person, ExistingDevice: &existing.device.id, ExistingApproval: nextwire.ApprovalID{1}, Commits: f.in.Commits[:1]}
 	plan, err := nexttrust.CandidateAuthorScaleAdmissionForTest(ctx, source, in, owner.device.signer, nexttrust.CandidateFirstCutBudget{Fixture: b, MaxMaterialBytes: 8 << 20, MaxChunks: 2, MaxPlanBytes: 16 << 20})
 	if err != nil || plan.Generation != 2 || plan.Participant != join.Device || plan.TreeIntroduced != 3 || plan.RosterChanged != 1 {
 		t.Fatal(plan, err)
@@ -205,9 +205,9 @@ func TestCandidateActualSamePersonAdmission(t *testing.T) {
 		t.Fatal("wrong existing approval accepted")
 	}
 	wrong = *in
-	wrong.Approval.ExpectedNonce[0] ^= 1
+	wrong.Approval.ExpectedDevice[0] ^= 1
 	if v, err := nexttrust.CandidateCheckScaleAdmissionForTest(ctx, base, delta, &wrong, &plan.Cut, member.pair.Identity, treeEditRecipient(existing), b); v != nil || err == nil {
-		t.Fatal("wrong explicit join nonce accepted")
+		t.Fatal("wrong explicit join device accepted")
 	}
 	missing, err := nexttrust.NewCandidateDeltaFixtureReader(base, []nexttrust.CandidateDeltaControlBinding{{Full: old, Owned: old}, {Full: plan.Cut.Anchor, Owned: plan.Cut.Anchor}}, 0)
 	if err != nil {

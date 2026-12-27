@@ -45,7 +45,7 @@ func TestCandidateActualSixtyAuthoredScaleAdmissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		steps[i] = nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, ExpectedNonce: j.Nonce, Name: name}, Slot: uint64(5 + i), Person: nextwire.PersonID{byte(10 + i)}, Identity: p.Identity}
+		steps[i] = nexttrust.CandidateScaleStepForTest{Approval: nexttrust.CandidateReaderApproval{Join: j.Locator, ExpectedDevice: j.Device, Name: name}, Slot: uint64(5 + i), Person: nextwire.PersonID{byte(10 + i)}, Identity: p.Identity}
 		bundles = append(bundles, j.Bundle)
 		locs = append(locs, j.Locator)
 	}

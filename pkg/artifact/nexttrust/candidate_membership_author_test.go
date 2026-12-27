@@ -16,7 +16,7 @@ func TestCandidateGenericMembershipAuthorRepeatedActualLocalOCI(t *testing.T) {
 	b := x.newMember(t, 6)
 	c := x.newMember(t, 7)
 	admit := func(m *genericMember, name string, commits []nexttrust.CandidateFixtureLocator, generation uint64) {
-		change := &nexttrust.CandidateMembershipChange{Mode: nexttrust.CandidateMembershipReaderAdmission, Participant: m.join.Device, Join: &nexttrust.CandidateReaderApproval{Join: m.join.Locator, ExpectedDevice: m.join.Device, ExpectedNonce: m.join.Nonce, Name: name}, Commits: commits}
+		change := &nexttrust.CandidateMembershipChange{Mode: nexttrust.CandidateMembershipReaderAdmission, Participant: m.join.Device, Join: &nexttrust.CandidateReaderApproval{Join: m.join.Locator, ExpectedDevice: m.join.Device, Name: name}, Commits: commits}
 		plan := x.apply(t, change, generation)
 		m.approval = plan.NewApproval
 		if plan.RekeyPending {

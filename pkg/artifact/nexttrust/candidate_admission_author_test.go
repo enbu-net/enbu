@@ -48,13 +48,13 @@ func buildAuthoredAdmission(t *testing.T, blob bool) *authoredAdmissionFixture {
 		t.Fatal(err)
 	}
 	j, err := nextwire.DecodeJoinRequest(join.Bundle.Objects[0], b.MaxRecordBytes)
-	if err != nil || j.Ref != join.Ref || j.Request.Nonce != join.Nonce || bytes.Contains(j.Request.Name, []byte("synthetic requester")) {
+	if err != nil || j.Ref != join.Ref || bytes.Contains(j.Request.Name, []byte("synthetic requester")) {
 		t.Fatal(err)
 	}
 	if err := nextwire.VerifyStatementSignature(nextwire.JoinStatement, j.Body, j.Signature, &j.Request.Card, b.MaxRecordBytes); err != nil {
 		t.Fatal(err)
 	}
-	request := nexttrust.CandidateReaderAdmissionInput{First: f.input, Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, ExpectedNonce: join.Nonce, Name: "approved reader"}}
+	request := nexttrust.CandidateReaderAdmissionInput{First: f.input, Approval: nexttrust.CandidateReaderApproval{Join: join.Locator, ExpectedDevice: join.Device, Name: "approved reader"}}
 	bundles := append(append([]nexttrust.CandidateFixtureBundle{}, f.bundles...), join.Bundle)
 	source, _, err := nexttrust.BuildCandidateFixtureReader(bundles, nexttrust.CandidateFixtureReaderBudget{MaxRoots: 7, MaxObjects: 128, MaxBytes: 32 << 20})
 	if err != nil {
@@ -154,11 +154,6 @@ func TestCandidateAuthoredAdmissionRequiresExplicitExactApproval(t *testing.T) {
 	f := buildAuthoredAdmission(t, false)
 	ctx := t.Context()
 	bad := f.request
-	bad.Approval.ExpectedNonce[0] ^= 1
-	if got, err := nextrepo.PrepareCandidateReaderAdmission(ctx, f.source, &bad, f.first.device.signer, f.first.budget); got != nil || !errors.Is(err, artifact.ErrAuthority) {
-		t.Fatal(got, err)
-	}
-	bad = f.request
 	bad.Approval.ExpectedDevice[0] ^= 1
 	if got, err := nextrepo.PrepareCandidateReaderAdmission(ctx, f.source, &bad, f.first.device.signer, f.first.budget); got != nil || !errors.Is(err, artifact.ErrAuthority) {
 		t.Fatal(got, err)
