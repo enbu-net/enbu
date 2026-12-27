@@ -3,7 +3,6 @@ package nextwire
 import (
 	"bytes"
 	"crypto/sha256"
-	"slices"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -97,8 +96,14 @@ func (r *Root) validShape() bool {
 	return r.Threshold <= devices
 }
 
+// sortedScopes also refuses a repeated scope, so a set has one encoding.
 func sortedScopes(scopes []ScopeID) bool {
-	return slices.IsSortedFunc(scopes, func(a, b ScopeID) int { return bytes.Compare(a[:], b[:]) })
+	for i := 1; i < len(scopes); i++ {
+		if bytes.Compare(scopes[i-1][:], scopes[i][:]) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func encodeRootSigner(s *RootSigner, limit int) ([]byte, error) {
