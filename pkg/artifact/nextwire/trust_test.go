@@ -96,6 +96,34 @@ func TestRootInvalidShapes(t *testing.T) {
 	}
 }
 
+func TestRootRecoveryScopesAreASortedSet(t *testing.T) {
+	t.Parallel()
+	root, _, err := DecodeRootBody(fixture(t, "root-body.cbor"), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct {
+		scopes []ScopeID
+		ok     bool
+	}{
+		"empty":      {[]ScopeID{}, true},
+		"ascending":  {[]ScopeID{{1}, {2}}, true},
+		"descending": {[]ScopeID{{2}, {1}}, false},
+		"repeated":   {[]ScopeID{{1}, {1}}, false},
+		"missing":    {nil, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := *root
+			r.Recovery = &RecoveryProgress{Scopes: tc.scopes}
+			if _, _, err := EncodeRootBody(&r, limit); (err == nil) != tc.ok {
+				t.Fatalf("encode error = %v, want ok = %v", err, tc.ok)
+			}
+		})
+	}
+}
+
 func TestGrantFixture(t *testing.T) {
 	t.Parallel()
 	wire := fixture(t, "grant-body.cbor")
