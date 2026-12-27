@@ -45,10 +45,8 @@ def test_pull_requests_select_from_their_diff(monkeypatch, tmp_path):
     ci_changes.main()
     assert output.read_text().split() == [
         "code=false",
-        "desktop=false",
         "windows_gui=false",
         "identity=false",
-        "macos=false",
         "web=false",
         "renovate=false",
     ]
@@ -63,10 +61,8 @@ def test_main_runs_everything(monkeypatch, tmp_path, event):
     ci_changes.main()
     assert output.read_text().split() == [
         "code=true",
-        "desktop=true",
         "windows_gui=true",
         "identity=true",
-        "macos=true",
         "web=true",
         "renovate=true",
     ]
@@ -84,10 +80,8 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
     ci_changes.main()
     assert output.read_text().split() == [
         "code=true",
-        "desktop=true",
         "windows_gui=true",
         "identity=true",
-        "macos=true",
         "web=true",
         "renovate=true",
     ]
@@ -99,25 +93,23 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
         ("app/app.go", set()),
         ("pkg/artifact/repository/control.go", set()),
         ("cli/push.go", set()),
-        ("desktop/wails/main.go", {"desktop", "windows_gui", "macos"}),
-        ("desktop/service.go", {"desktop", "windows_gui", "macos"}),
-        ("packaging/darwin/Info.plist", {"desktop", "windows_gui", "macos"}),
-        ("web/src/main.tsx", {"desktop", "windows_gui", "macos", "web"}),
-        ("pkg/identity/tpm.go", {"identity", "macos"}),
-        ("pkg/storage/oci/oci.go", {"identity", "macos"}),
-        ("test/identitye2e/e2e_test.go", {"identity", "macos"}),
+        ("desktop/wails/main.go", {"windows_gui"}),
+        ("desktop/service.go", {"windows_gui"}),
+        ("packaging/darwin/Info.plist", {"windows_gui"}),
+        ("web/src/main.tsx", {"windows_gui", "web"}),
+        ("pkg/identity/tpm.go", {"identity"}),
+        ("pkg/storage/oci/oci.go", {"identity"}),
+        ("test/identitye2e/e2e_test.go", {"identity"}),
         ("test/nativegui/loopbackoci/main.go", {"windows_gui"}),
         ("test/nativegui/loopbackoci/main_test.go", {"windows_gui"}),
         ("test/nativeguide/home.go", set()),
         ("tools/reproarchive/main.go", set()),
         ("pkg/wininstall/install.go", {"windows_gui"}),
         ("pkg/wininstall/system_windows.go", {"windows_gui"}),
-        ("desktop/smoke/stage-macos.sh", {"desktop", "windows_gui", "macos"}),
+        ("desktop/smoke/stage-macos.sh", {"windows_gui"}),
         ("tools/release-darwin/dmg-settings.py", set()),
         ("renovate.json", {"renovate"}),
-        ("app/watch_darwin.go", {"macos"}),
-        ("pkg/artifact/repository/lock_unix_test.go", {"macos"}),
-        ("app/darwinish.go", set()),
+        ("app/watch_darwin.go", set()),
     ],
 )
 def test_slow_area_jobs_follow_the_paths_they_check(path, areas):

@@ -17,6 +17,12 @@ workflows:
     '.github/workflows/claude-code-review.yaml':
         - 'actions/checkout@v7.0.1'
         - 'anthropics/claude-code-action@v1.0.298'
+    '.github/workflows/macos.yaml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-go@v7.0.0'
+        - 'aquaproj/aqua-installer@v4.2.1'
+        - 'voidzero-dev/setup-vp@v1.22.0'
     '.github/workflows/preview.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'

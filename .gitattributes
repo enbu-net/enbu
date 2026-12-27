@@ -4,3 +4,7 @@
 
 # Signed release fixtures must retain their exact bytes on Windows.
 pkg/selfupdate/testdata/checksums-*.txt text eol=lf
+
+# The frontend bundles (.github/actions/frontend-dist) are shared between
+# Linux and Windows jobs, so both must build them from the same bytes.
+web/** text=auto eol=lf

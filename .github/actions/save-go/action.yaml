@@ -1,0 +1,17 @@
+name: Save the Go caches of a failed job
+description: Save on main what setup-go restores for pull requests, although the job failed or was cancelled
+# setup-go's own post step saves only when the job passes. A nightly test that
+# failed for days left its job without any cache (GitHub drops entries unused
+# for a week), and every pull request then compiled everything: Integration
+# took 215 s instead of 100 s. go test never caches a failure, so what a
+# failed job leaves is as good as any. Use it as a job's last step with
+#   if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/save@v6.1.0
+      if: always() && env.ENBU_GO_CACHE_KEY != ''
+      continue-on-error: true
+      with:
+        path: ${{ env.ENBU_GO_CACHE_PATHS }}
+        key: ${{ env.ENBU_GO_CACHE_KEY }}

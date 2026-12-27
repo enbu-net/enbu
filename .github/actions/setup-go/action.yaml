@@ -152,7 +152,18 @@ runs:
       env:
         CACHE_SCOPE: ${{ inputs.cache-scope }}
         GOLANGCI_CACHE: ${{ inputs.golangci-cache }}
+        # The key and paths of the save step below, for save-go to use when the
+        # job fails and that step's post step saves nothing.
+        ENTRY: ${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
       run: |
+        {
+          echo "ENBU_GO_CACHE_KEY=go-$RUNNER_OS-$RUNNER_ARCH-$CACHE_SCOPE-$ENTRY"
+          echo "ENBU_GO_CACHE_PATHS<<ENBU_PATHS"
+          go env GOCACHE GOMODCACHE
+          if [ "$GOLANGCI_CACHE" = true ]; then echo "$RUNNER_TEMP/golangci-lint"; fi
+          echo "!$(go env GOMODCACHE)/cache/download/**/*.zip"
+          echo ENBU_PATHS
+        } >> "$GITHUB_ENV"
         {
           echo "build=$(go env GOCACHE)"
           echo "modules=$(go env GOMODCACHE)"

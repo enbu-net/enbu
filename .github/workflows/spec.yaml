@@ -1,18 +1,14 @@
 name: Protocol model
 
 on:
-  # Only changes to the model or to the code it describes; spec/README.md lists
-  # which files that is.
+  # Only changes to the models and to what runs them. The checks read nothing
+  # else, so a change to the code the models describe cannot change their
+  # result: when it changes the protocol, its pull request changes the model.
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
       - spec/**
-      - pkg/artifact/**
-      - app/artifact_*.go
-      - pkg/signing/composite.go
-      - pkg/signing/signing.go
-      - pkg/age/encrypt.go
-      - pkg/policy/default.rego
+      - scripts/spec_*.py
       - .github/workflows/spec.yaml
       - .github/actions/spec-tools/**
       - Taskfile.yaml
@@ -31,41 +27,85 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # One after another these took 20 minutes and more, so each job runs a part
+  # that keeps the four CPUs of its runner busy for about two minutes.
   model:
-    name: Protocol model (Quint, Apalache, Tamarin)
+    name: Protocol model (${{ matrix.name }})
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 150 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: proofs and examples
+            check: proofs
+          - name: next protocol, 1/3
+            check: next
+            shard: 0
+          - name: next protocol, 2/3
+            check: next
+            shard: 1
+          - name: next protocol, 3/3
+            check: next
+            shard: 2
+          - name: lifecycle, 1/4
+            check: lifecycle
+            shard: 0
+          - name: lifecycle, 2/4
+            check: lifecycle
+            shard: 1
+          - name: lifecycle, 3/4
+            check: lifecycle
+            shard: 2
+          - name: lifecycle, 4/4
+            check: lifecycle
+            shard: 3
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-tools
+        with:
+          cache-scope: model
       - uses: $/.github/actions/setup-go
+        if: matrix.check == 'proofs'
       - uses: $/.github/actions/spec-tools
-      - name: Prove the enrollment and key wrapping lemmas
-        run: task spec/tamarin
-      - name: Typecheck and run the examples
-        run: task spec/test
-      - name: Check Artifact epoch activation and history retention
-        run: task spec/bmc MODULE=artifact_epoch LENGTH=7
+
+      - parallel:
+          - name: Prove the enrollment and key wrapping lemmas
+            if: matrix.check == 'proofs'
+            run: task spec/tamarin
+          - name: Typecheck and run the examples
+            if: matrix.check == 'proofs'
+            run: task spec/test
+          # One after another: Quint compiles all of them on one Apalache server.
+          - name: Check epochs, observations and atomic delivery
+            if: matrix.check == 'proofs'
+            run: |
+              task spec/bmc MODULE=artifact_epoch LENGTH=7
+              task spec/bmc MODULE=artifact_replica LENGTH=9
+              task spec/bmc MODULE=artifact_register LENGTH=10
+          - name: Simulate the next protocol's load
+            if: matrix.check == 'proofs'
+            run: task spec/load
+
+      # Its last two steps hold most of the time, so they are shared out.
       - name: Check Artifact outbox, repeated cuts and recovery
-        run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12
-      - name: Check independent Artifact observations and imports
-        run: task spec/bmc MODULE=artifact_replica LENGTH=9
-      - name: Check atomic delivery of Artifact commits
-        run: task spec/bmc MODULE=artifact_register LENGTH=10
-      - name: Simulate the next protocol's load
-        run: task spec/load
+        if: matrix.check == 'lifecycle'
+        run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12 SHARD=${{ matrix.shard }} SHARDS=4
+
       - name: Explore the next-protocol models and their probes
-        run: task spec/next STEPS=20 SAMPLES=20000
+        if: matrix.check == 'next'
+        run: task spec/next STEPS=20 SAMPLES=20000 SHARD=${{ matrix.shard }} SHARDS=3
       - name: Explore longer Artifact histories
-        if: github.event_name != 'pull_request'
+        if: matrix.check == 'next' && matrix.shard == 0 && github.event_name != 'pull_request'
         run: task spec/simulate STEPS=20 SAMPLES=20000
+
       - name: Upload the counterexample
         if: failure()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: spec-counterexample
+          name: spec-counterexample-${{ strategy.job-index }}
           path: .tmp/spec/**/violation*
           if-no-files-found: ignore
