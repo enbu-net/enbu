@@ -53,25 +53,25 @@ export function NumberSetting({
   value,
   range,
   onCommit,
+  readOnly = false,
 }: {
   id: string;
   value: number;
   range: { min: number; max: number };
   onCommit: (value: number) => void;
+  readOnly?: boolean;
 }) {
-  // What the person typed, until the setting changes from elsewhere.
-  const [typed, setTyped] = useState({ value, text: String(value) });
-  const text = typed.value === value ? typed.text : String(value);
-  const setText = (next: string) => setTyped({ value, text: next });
+  // The caller supplies requested values, not delayed acknowledgments.
+  // Preserve formatting of our own draft while its requested value matches,
+  // but accept a newer independent setting even if focus has not changed.
+  const [typed, setTyped] = useState<{ value: number; text: string } | null>(null);
+  const text = typed?.value === value ? typed.text : String(value);
   const commit = (next: string) => {
     const number = Number(next);
-    if (
-      next.trim() !== "" &&
-      Number.isInteger(number) &&
-      number >= range.min &&
-      number <= range.max
-    )
-      onCommit(number);
+    const valid =
+      next.trim() !== "" && Number.isInteger(number) && number >= range.min && number <= range.max;
+    setTyped({ value: valid ? number : value, text: next });
+    if (valid) onCommit(number);
   };
   return (
     <Input
@@ -82,14 +82,15 @@ export function NumberSetting({
       max={range.max}
       step={1}
       value={text}
+      readOnly={readOnly}
+      cursor={readOnly ? "not-allowed" : "text"}
       w="96px"
       h="auto"
       minH="34px"
       onChange={(event) => {
-        setText(event.target.value);
-        commit(event.target.value);
+        if (!readOnly) commit(event.target.value);
       }}
-      onBlur={() => setText(String(value))}
+      onBlur={() => setTyped(null)}
     />
   );
 }

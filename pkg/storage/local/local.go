@@ -8,8 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"sort"
-	"strings"
+	"slices"
 	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -54,26 +53,38 @@ func syncSubdir(r *os.Root, dir string) error {
 	return syncDirectory(sub)
 }
 
-func readLocal(r *os.Root, path string) ([]byte, error) {
-	if err := rejectSymlink(r, path); err != nil {
-		return nil, err
+// compareLocal checks the complete file against the bytes already validated
+// by Publish. It never keeps another copy of a large immutable object.
+func compareLocal(f *os.File, size int64, expected []byte) error {
+	if size != int64(len(expected)) {
+		return storage.ErrCorrupt
 	}
-	f, err := r.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, storage.ErrNotFound
+	buf := make([]byte, min(len(expected), 32<<10))
+	for start := 0; start < len(expected); start += len(buf) {
+		end := min(start+len(buf), len(expected))
+		part := buf[:end-start]
+		if _, err := io.ReadFull(f, part); err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				// The file became shorter after the stat.
+				return storage.ErrCorrupt
+			}
+			return err
+		}
+		if !bytes.Equal(part, expected[start:end]) {
+			return storage.ErrCorrupt
+		}
 	}
-	if err != nil {
-		return nil, err
+	// Detect a file that became longer after the stat. A shortened file
+	// already failed ReadFull above.
+	var extra [1]byte
+	n, err := f.Read(extra[:])
+	if n != 0 || err == nil {
+		return storage.ErrCorrupt
 	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, storage.MaxFrameBytes+1))
-	if err != nil {
-		return nil, err
+	if !errors.Is(err, io.EOF) {
+		return err
 	}
-	if len(data) > storage.MaxFrameBytes {
-		return nil, storage.ErrTooLarge
-	}
-	return data, nil
+	return nil
 }
 
 // openLocal opens a stored object for ranged reads.
@@ -118,11 +129,13 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 		return err
 	}
 	path := revisionDir + "/" + name
-	if existing, err := readLocal(root, path); err == nil {
-		if bytes.Equal(existing, data) {
-			return nil
+	if existing, size, err := openLocal(root, path); err == nil {
+		defer func() { _ = existing.Close() }()
+		err := compareLocal(existing, size, data)
+		if errors.Is(err, storage.ErrCorrupt) {
+			return fmt.Errorf("%s already holds different content: %w", name, err)
 		}
-		return fmt.Errorf("%w: %s already holds different content", storage.ErrCorrupt, name)
+		return err
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
@@ -145,8 +158,9 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 	if size != int64(len(data)) {
 		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	_, err = o.Kind.ReadHead(f, size, o.Rev)
-	return err
+	// ValidateObject hashed data before writing. Exact equality against
+	// those bytes verifies the published address without a second hash.
+	return compareLocal(f, size, data)
 }
 
 func (s local) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
@@ -171,32 +185,12 @@ func (s local) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Dige
 	return head, err
 }
 
-// OpenPayload streams the payload. The file stays open until the reader is
-// closed, and reads only the payload's range.
+// Discover scans names in bounded batches without retaining foreign entries.
 func (s local) Discover(ctx context.Context, kind storage.Kind) ([]digest.Digest, error) {
 	prefix, err := storage.NamePrefix(kind)
 	if err != nil {
 		return nil, err
 	}
-	names, err := s.names(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var revs []digest.Digest
-	for _, name := range names {
-		if rev, ok := storage.RevFromName(prefix, name); ok {
-			revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	sort.Slice(revs, func(i, j int) bool { return strings.Compare(string(revs[i]), string(revs[j])) < 0 })
-	return revs, ctx.Err()
-}
-
-// names lists the names of every revision stored here.
-func (s local) names(ctx context.Context) ([]string, error) {
 	root, err := s.openRoot()
 	if err != nil {
 		return nil, err
@@ -210,24 +204,31 @@ func (s local) names(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	var names []string
+	var revs []digest.Digest
 	var budget storage.ListingBudget
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		entries, err := f.ReadDir(128)
+		names, err := f.Readdirnames(128)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
-		for _, entry := range entries {
-			if err := budget.Add(entry.Name()); err != nil {
+		for _, name := range names {
+			if err := budget.Add(name); err != nil {
 				return nil, err
 			}
-			names = append(names, entry.Name())
+			if rev, ok := storage.RevFromName(prefix, name); ok {
+				next, err := storage.AppendDiscoveryRef(revs, kind, rev)
+				if err != nil {
+					return nil, err
+				}
+				revs = next
+			}
 		}
 		if errors.Is(err, io.EOF) {
-			return names, nil
+			slices.Sort(revs)
+			return revs, ctx.Err()
 		}
 	}
 }

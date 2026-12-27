@@ -20,6 +20,10 @@ func artifactCache(remote storage.Store, dir string) storage.Store {
 	return &artifactMetadataStore{Store: remote, cache: local.New(filepath.Join(dir, "metadata"))}
 }
 
+func (s *artifactMetadataStore) PrefersParallelReads() bool {
+	return storage.PrefersParallelReads(s.Store)
+}
+
 func (s *artifactMetadataStore) FetchHead(ctx context.Context, kind storage.Kind, ref digest.Digest) ([]byte, error) {
 	if !kind.ArtifactObject() || kind == storage.ArtifactChunk || kind == storage.ArtifactManifest {
 		return s.Store.FetchHead(ctx, kind, ref)

@@ -10,6 +10,9 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as apperr$0 from "../pkg/apperr/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as config$0 from "../pkg/config/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as selfupdate$0 from "../pkg/selfupdate/models.js";
 
 export class AuthStatus {
@@ -56,6 +59,39 @@ export class AuthStatus {
             $$parsedSource["repo"] = $$createField5_0($$parsedSource["repo"]);
         }
         return new AuthStatus($$parsedSource as Partial<AuthStatus>);
+    }
+}
+
+/**
+ * DisplayPreferencesState distinguishes an absent file from a failed read.
+ * Preferences is meaningful only when Found is true.
+ */
+export class DisplayPreferencesState {
+    "found": boolean;
+    "preferences": config$0.DisplayPreferences;
+
+    /** Creates a new DisplayPreferencesState instance. */
+    constructor($$source: Partial<DisplayPreferencesState> = {}) {
+        if (!("found" in $$source)) {
+            this["found"] = false;
+        }
+        if (!("preferences" in $$source)) {
+            this["preferences"] = (new config$0.DisplayPreferences());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DisplayPreferencesState instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DisplayPreferencesState {
+        const $$createField1_0 = $$createType3;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("preferences" in $$parsedSource) {
+            $$parsedSource["preferences"] = $$createField1_0($$parsedSource["preferences"]);
+        }
+        return new DisplayPreferencesState($$parsedSource as Partial<DisplayPreferencesState>);
     }
 }
 
@@ -180,7 +216,7 @@ export class OAuthStatus {
      * Creates a new OAuthStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): OAuthStatus {
-        const $$createField1_0 = $$createType4;
+        const $$createField1_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("error" in $$parsedSource) {
             $$parsedSource["error"] = $$createField1_0($$parsedSource["error"]);
@@ -274,5 +310,6 @@ export type UpdateStatus = selfupdate$0.Status;
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = RepoInfo.createFrom;
 const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = apperr$0.Payload.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
+const $$createType3 = config$0.DisplayPreferences.createFrom;
+const $$createType4 = apperr$0.Payload.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);

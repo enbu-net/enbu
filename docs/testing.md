@@ -23,6 +23,14 @@ establish hosted registry compatibility. In particular they cannot check
 GHCR package permissions, package-version deletion or provider garbage
 collection.
 
+`go test -count=1 -run '^TestMiniocirGHCR' ./pkg/storage/oci` runs
+[miniocir](https://github.com/enbu-net/miniocir) over loopback TLS. It sends
+both Registry and Packages API requests to the fake and checks that
+removing an old version found on the second API page leaves a newer
+root and its shared layer readable from a fresh client. This checks the
+enbu client against the emulation, not actual GHCR permissions, retention
+or garbage collection.
+
 The [model guide](../spec/README.md) lists additional formal checks.
 See [performance](../test/perf/README.md) for scale parameters.
 

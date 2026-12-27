@@ -73,8 +73,10 @@ func TestRemovalDoesNotWaitForPendingCommits(t *testing.T) {
 				t.Fatalf("removal waited for a pending commit: %v", err)
 			}
 			after := cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
-			if !slices.Contains(after.OutsideCut(), artifact.Digest(sha512.Sum384(pub.Commit))) {
-				t.Fatal("left-out commit not outside the cut")
+			// The removed device's Commit is never accepted, so it is not
+			// offered for recovery either.
+			if slices.Contains(after.OutsideCut(), artifact.Digest(sha512.Sum384(pub.Commit))) {
+				t.Fatal("the removed device's commit is offered for recovery")
 			}
 			if _, err := after.Admit(ctx, signer, key.Identity, &joiner); err != nil {
 				t.Fatalf("admit after the removal: %v", err)

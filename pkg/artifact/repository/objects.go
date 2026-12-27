@@ -83,6 +83,16 @@ func (e *Epoch) get(ctx context.Context, s storage.Store, kind storage.Kind, id 
 	if err != nil {
 		return err
 	}
+	return e.openWire(kind, id, wire, content)
+}
+
+// openWire verifies the address, canonical frame and epoch binding before
+// exposing a plaintext object. A prefetch can retrieve ciphertext only;
+// identity use and decoding remain on the caller's sequential path.
+func (e *Epoch) openWire(kind storage.Kind, id artifact.Digest, wire []byte, content any) error {
+	if e.Identity == nil {
+		return artifact.ErrInvalid
+	}
 	limit := int(kind.HeadLimit())
 	if len(wire) > limit || sha512.Sum384(wire) != id {
 		return artifact.ErrInvalid

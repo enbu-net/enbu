@@ -82,6 +82,6 @@ export function startTheme(host: Host = currentHost): () => void {
 
 /** Saves and shows a preference at once; no reload, unlike the language. */
 export function setThemePreference(next: ThemePreference) {
-  updateSettings({ theme: next });
+  void updateSettings({ theme: next });
   render();
 }

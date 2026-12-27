@@ -9,6 +9,7 @@ import {
   updateSettings,
   type Settings,
 } from "../../lib/settings";
+import { useSettingsStatus } from "../../lib/use-settings";
 import { m } from "../../paraglide/messages";
 import { AccountList } from "./account-list";
 import { Section } from "./section";
@@ -26,6 +27,7 @@ export function SettingsForm({
   version: string;
   onAddAccount: () => void;
 }) {
+  const { available } = useSettingsStatus();
   return (
     <VStack alignItems="stretch" gap="8">
       <AccountList onAddAccount={onAddAccount} />
@@ -42,9 +44,10 @@ export function SettingsForm({
           <Row label={<Label htmlFor="sidebar-width">{m.settings_sidebarWidth()}</Label>}>
             <NumberSetting
               id="sidebar-width"
+              readOnly={!available}
               value={settings.sidebarWidth}
               range={sidebarWidthRange}
-              onCommit={(sidebarWidth) => updateSettings({ sidebarWidth })}
+              onCommit={(sidebarWidth) => void updateSettings({ sidebarWidth })}
             />
           </Row>
           <Row
@@ -53,9 +56,10 @@ export function SettingsForm({
           >
             <NumberSetting
               id="font-size"
+              readOnly={!available}
               value={settings.fontSize}
               range={fontSizeRange}
-              onCommit={(fontSize) => updateSettings({ fontSize })}
+              onCommit={(fontSize) => void updateSettings({ fontSize })}
             />
           </Row>
         </Card>
@@ -69,9 +73,10 @@ export function SettingsForm({
           >
             <NumberSetting
               id="clipboard-clear"
+              readOnly={!available}
               value={settings.clipboardClearSeconds}
               range={clipboardClearRange}
-              onCommit={(clipboardClearSeconds) => updateSettings({ clipboardClearSeconds })}
+              onCommit={(clipboardClearSeconds) => void updateSettings({ clipboardClearSeconds })}
             />
           </Row>
         </Card>

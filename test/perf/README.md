@@ -43,8 +43,8 @@ reads, each as a new command would. A device that synced before the first
 admission returns at the end.
 
 The test fails when the last admission, write or read takes more requests
-or rounds than the first one plus a quarter plus four. That catches any
-cost of one request per change in history.
+or rounds than the first one plus four. That catches any cost of one
+request per change in history, and one of an object every few dozen changes.
 
 | Variable | Meaning |
 | --- | --- |
@@ -81,10 +81,10 @@ trips plus transfers. "Time here" is CPU and disk in the test.
 | Admission 10 | 93, 10.6 MiB | 23 (23), 23 KiB |
 | Device back after 10 admissions | 42, 5.5 MiB | 28 (9), 5.1 MiB |
 
-Over 40 admissions (6 members), reads stay at 4 requests and writes at 22
-to 23. Admissions rise from 24 to 33 requests. The Inventory each
-admission writes still carries every receipt, so it gains an object every
-few dozen changes. spec/next replaces it.
+Over 60 admissions (6 members), reads stay at 4 requests, writes at 20 and
+admissions at 23 (measured 2026-12-26). The Inventory each admission writes
+carries every receipt, up to 256 to an object. With 16 to an object,
+admission 60 took 35 requests and the write after it 24.
 
 ### What made the difference
 

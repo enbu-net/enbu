@@ -51,7 +51,18 @@ func compareBinding(a, b Binding) int {
 	if order := strings.Compare(a.Role, b.Role); order != 0 {
 		return order
 	}
-	return strings.Compare(bindingScope(a), bindingScope(b))
+	// Scope names are fixed-width lowercase hex. Comparing the original
+	// bytes gives that same ordering without allocating two strings.
+	switch {
+	case a.Scope == nil && b.Scope == nil:
+		return 0
+	case a.Scope == nil:
+		return -1
+	case b.Scope == nil:
+		return 1
+	default:
+		return bytes.Compare(a.Scope[:], b.Scope[:])
+	}
 }
 
 func bindingScope(b Binding) string {
@@ -71,8 +82,21 @@ func (c *Control) roster() policy.Roster {
 		id := deviceName(p.Device)
 		roster.Devices = append(roster.Devices, policy.Device{ID: id, Name: id})
 	}
+	// Members and bindings are ordered by device after validation.
+	// Reuse the already encoded member ID rather than allocating it
+	// again for every role binding.
+	member := 0
 	for _, b := range c.Bindings {
-		roster.Bindings = append(roster.Bindings, policy.Binding{Device: deviceName(b.Device), Role: b.Role, Env: bindingScope(b)})
+		for member < len(c.Members) && artifact.CompareDigest(c.Members[member].Device, b.Device) < 0 {
+			member++
+		}
+		var id string
+		if member < len(c.Members) && c.Members[member].Device == b.Device {
+			id = roster.Devices[member].ID
+		} else {
+			id = deviceName(b.Device)
+		}
+		roster.Bindings = append(roster.Bindings, policy.Binding{Device: id, Role: b.Role, Env: bindingScope(b)})
 	}
 	for _, s := range c.Spaces {
 		roster.Envs = append(roster.Envs, policy.Env{ID: scopeName(s.Scope), Labels: slices.Sorted(maps.Keys(s.Labels))})
@@ -152,8 +176,15 @@ func (v *VerifiedControl) required(next *VerifiedControl) ([]policy.Request, err
 }
 
 func appendBindingChanges(out []policy.Request, to, from []Binding, action policy.Action) []policy.Request {
+	// Both lists are checked to be in canonical order during Control
+	// validation. As we visit to in order, the cursor into from never
+	// needs to move backwards.
+	at := 0
 	for _, b := range to {
-		if _, ok := slices.BinarySearchFunc(from, b, compareBinding); !ok {
+		for at < len(from) && compareBinding(from[at], b) < 0 {
+			at++
+		}
+		if at == len(from) || compareBinding(from[at], b) != 0 {
 			out = append(out, policy.Request{Action: action, Target: policy.Target{Role: b.Role, Env: bindingScope(b)}})
 		}
 	}
@@ -180,10 +211,9 @@ func (v *VerifiedControl) spaceRequests(next *VerifiedControl, out []policy.Requ
 		if !maps.Equal(s.Labels, old.Labels) {
 			out = append(out, policy.Request{Action: policy.EnvConfigure, Target: target})
 		}
-		readersChanged := !slices.Equal(v.decision.Readers(target.Env), next.decision.Readers(target.Env))
-		oldWriters := v.decision.Holders(policy.EnvWrite, target)
-		nextWriters := next.decision.Holders(policy.EnvWrite, target)
-		writerRemoved := slices.ContainsFunc(oldWriters, func(id string) bool { return !slices.Contains(nextWriters, id) })
+		readerRemoved, readerAdded := v.decision.HolderChanges(next.decision, policy.EnvRead, target)
+		readersChanged := readerRemoved || readerAdded
+		writerRemoved, _ := v.decision.HolderChanges(next.decision, policy.EnvWrite, target)
 		checkpointChanged := !sameCheckpoint(s.Checkpoint, old.Checkpoint)
 		if readersChanged || writerRemoved || checkpointChanged || s.Keys != old.Keys {
 			if s.Keys == old.Keys || s.Checkpoint == nil || !checkpointChanged {

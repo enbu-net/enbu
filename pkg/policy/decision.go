@@ -102,21 +102,43 @@ func decide(roster Roster, out *output) (*Decision, error) {
 	}
 	slices.SortFunc(grants, compareGrants)
 	grants = slices.CompactFunc(grants, func(a, b Grant) bool { return compareGrants(a, b) == 0 })
+	d.splitGrants(grants)
+	// Validate after indexing both lists: a grant's position in the policy
+	// must not matter, including grants for the unlisted environment.
+	for _, list := range [][]Grant{d.Grants, d.unlisted} {
+		for _, g := range list {
+			if g.Action == EnvWrite && !d.Allowed(g.Device, EnvRead, g.Target) {
+				return nil, fmt.Errorf("%w: env.write requires env.read on the same environment", ErrInvalidDecision)
+			}
+		}
+	}
+	return d, nil
+}
+
+// splitGrants reuses the already sorted, compacted grant storage. The
+// listed and unlisted subsequences retain their original canonical order.
+func (d *Decision) splitGrants(grants []Grant) {
+	count := 0
+	for _, g := range grants {
+		if g.Target.Env == UnlistedEnv {
+			count++
+		}
+	}
+	if count > 0 {
+		d.unlisted = make([]Grant, 0, count)
+	}
+	listed := grants[:0]
 	for _, g := range grants {
 		if g.Target.Env == UnlistedEnv {
 			d.unlisted = append(d.unlisted, g)
 		} else {
-			d.Grants = append(d.Grants, g)
+			listed = append(listed, g)
 		}
 	}
-	// Validate after indexing both lists: a grant's position in the policy
-	// must not matter, including grants for the unlisted environment.
-	for _, g := range grants {
-		if g.Action == EnvWrite && !d.Allowed(g.Device, EnvRead, g.Target) {
-			return nil, fmt.Errorf("%w: env.write requires env.read on the same environment", ErrInvalidDecision)
-		}
+	clear(grants[len(listed):])
+	if len(listed) > 0 {
+		d.Grants = slices.Clip(listed)
 	}
-	return d, nil
 }
 
 // readGrants reads a set or array of grants, each an object of exactly the
@@ -126,51 +148,66 @@ func readGrants(v ast.Value, ix rosterIndex) ([]Grant, error) {
 	var items []*ast.Term
 	switch v := v.(type) {
 	case ast.Set:
+		if v.Len() > maxGrants {
+			return nil, grantLimitError(v.Len())
+		}
 		items = v.Slice()
 	case *ast.Array:
-		for i := range v.Len() {
-			items = append(items, v.Elem(i))
+		if v.Len() > maxGrants {
+			return nil, grantLimitError(v.Len())
+		}
+		items = make([]*ast.Term, v.Len())
+		for i := range items {
+			items[i] = v.Elem(i)
 		}
 	case ast.Null:
 		return nil, nil
 	default:
 		return nil, fmt.Errorf("%w: grants are not a set", ErrInvalidDecision)
 	}
-	if len(items) > maxGrants {
-		return nil, fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, len(items), maxGrants)
-	}
-	grants := make([]Grant, 0, len(items))
-	for _, item := range items {
-		g, err := readGrant(item.Value, ix)
-		if err != nil {
+	// Decode into the final allocation. Passing the callback through
+	// Object.Iter makes a temporary Grant escape once per item.
+	grants := make([]Grant, len(items))
+	for i, item := range items {
+		if err := readGrant(item.Value, ix, &grants[i]); err != nil {
 			return nil, err
 		}
-		grants = append(grants, g)
 	}
 	return grants, nil
 }
 
-func readGrant(v ast.Value, ix rosterIndex) (Grant, error) {
-	var g Grant
+func grantLimitError(count int) error {
+	return fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, count, maxGrants)
+}
+
+func readGrant(v ast.Value, ix rosterIndex, g *Grant) error {
+	if parsed, ok := readGrantObject(v, ix); ok {
+		*g = parsed
+		return nil
+	}
+	return readGrantFields(v, ix, g)
+}
+
+func readGrantFields(v ast.Value, ix rosterIndex, g *Grant) error {
 	err := readFields(v, func(key string, value ast.Value) error {
 		switch key {
-		case "device":
+		case grantDeviceKey:
 			s, err := readString(value)
 			g.Device = ix.canonical(s)
 			return err
-		case "action":
+		case grantActionKey:
 			s, err := readString(value)
 			g.Action = canonicalAction(s)
 			return err
-		case "target":
+		case grantTargetKey:
 			return readFields(value, func(key string, value ast.Value) error {
 				s, err := readString(value)
 				switch key {
-				case "env":
+				case grantEnvKey:
 					g.Target.Env = ix.canonical(s)
-				case "device":
+				case grantDeviceKey:
 					g.Target.Device = ix.canonical(s)
-				case "role":
+				case grantRoleKey:
 					g.Target.Role = s
 				default:
 					return fmt.Errorf("unknown target field %q", key)
@@ -181,9 +218,9 @@ func readGrant(v ast.Value, ix rosterIndex) (Grant, error) {
 		return fmt.Errorf("unknown grant field %q", key)
 	})
 	if err != nil {
-		return Grant{}, fmt.Errorf("%w: grants: %w", ErrInvalidDecision, err)
+		return fmt.Errorf("%w: grants: %w", ErrInvalidDecision, err)
 	}
-	return g, nil
+	return nil
 }
 
 // readFields calls f for each field of an object whose keys are strings.
@@ -210,16 +247,6 @@ func readString(v ast.Value) (string, error) {
 		return "", nil
 	}
 	return "", fmt.Errorf("%v is not a string", v)
-}
-
-// canonicalAction returns the Action constant named s, or s.
-func canonicalAction(s string) Action {
-	for a := range actionKinds {
-		if string(a) == s {
-			return a
-		}
-	}
-	return Action(s)
 }
 
 func strictUnmarshal(raw []byte, v any) error {
