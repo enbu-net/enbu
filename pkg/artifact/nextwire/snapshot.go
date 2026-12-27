@@ -62,6 +62,17 @@ func checkSnapshot(candidates []SnapshotCandidate, budget PayloadBudget) error {
 	return nil
 }
 
+// keepsMergeBase reports whether the candidate's artifact is text or dotenv.
+// The candidate's own value says so, since an edit may change the merge
+// kind; a tombstone has none, so the version it replaced says it.
+func (v *SnapshotCandidate) keepsMergeBase() bool {
+	value := v.Value
+	if value == nil {
+		value = &v.Previous.Value
+	}
+	return value.Metadata.Merge == MergeText || value.Metadata.Merge == MergeDotenv
+}
+
 func checkCandidateValue(v *SnapshotCandidate, c *payloadCounter) error {
 	if v.Value != nil {
 		if err := v.Value.check(c); err != nil {
@@ -69,7 +80,7 @@ func checkCandidateValue(v *SnapshotCandidate, c *payloadCounter) error {
 		}
 	}
 	if p := v.Previous; p != nil {
-		if p.Version.Artifact != v.Version.Artifact || p.Version == v.Version || (p.Value.Metadata.Merge != MergeText && p.Value.Metadata.Merge != MergeDotenv) {
+		if p.Version.Artifact != v.Version.Artifact || p.Version == v.Version || !v.keepsMergeBase() {
 			return artifact.ErrInvalid
 		}
 		if !c.takeItems(1) || !c.takeBytes(48) {
