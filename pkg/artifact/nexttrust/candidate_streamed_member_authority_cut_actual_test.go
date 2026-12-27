@@ -186,6 +186,11 @@ func TestCandidateActualStreamedServiceRootsOrdinaryAuthorityCut(t *testing.T) {
 	if len(second.packs) != 3 || len(second.input.versions) != 3 || ws.calls != 4 {
 		t.Fatal("mixed actual second streamed root")
 	}
+	// Independent valid but unselected source is a real negative for
+	// Coverage membership, not a malformed local intent.
+	omittedSigner := &memberWriterCountingSigner{Signer: writer.signer}
+	omitted := publishActualStreamedCutSource(t, st, access(), nil, streamServiceCreate([]byte{0x51}, 1), omittedSigner, b)
+	oldReader := st.delta(t, x.host)
 	locs := []nexttrust.CandidateFixtureLocator{second.input.binding.Locator, first.input.binding.Locator}
 	writes := x.r.publicationCounts()
 	authoritySigner := &memberWriterCountingSigner{Signer: x.f.device.signer}
@@ -263,15 +268,89 @@ func TestCandidateActualStreamedServiceRootsOrdinaryAuthorityCut(t *testing.T) {
 	checkStreamedCutHistory(t, observed, writer.id, first.input, second.input)
 	verifyStreamedCutRecipient(t, st, observed, scaleMemberWriterAccess(t, st, reader, readerPair), want, values, b)
 	verifyStreamedCutRecipient(t, st, observed, access(), want, values, b)
+	checkStreamedCoveredActual(t, st, oldReader, old, access(), first, second, omitted, &cut.Cut, b)
 	// Original markers remain exact and review-blocked under NEW
 	// accepted context. No stale privilege or local/remote deletion.
 	checkStreamedMarkerAfterCut(t, st, first, access(), b, ws)
 	checkStreamedMarkerAfterCut(t, st, second, access(), b, ws)
+	checkStreamedMarkerAfterCut(t, st, omitted, access(), b, omittedSigner)
 	pinAfter, e := st.store.Read(ctx)
 	if e != nil || pinAfter == nil || pinAfter.Value != pinBefore.Value || pinAfter.LocalGeneration != pinBefore.LocalGeneration || x.r.publicationCounts() != pub || ws.calls != 4 || authoritySigner.calls != 1 {
 		t.Fatal("unexpected pin or publication/signature mutation", e)
 	}
 	if _, e = st.store.ReadIssuance(ctx); !errors.Is(e, nextpinlocal.ErrNoCandidateIssuance) {
 		t.Fatal("authority durable issuance changed", e)
+	}
+}
+
+// Read-only covered observation must not turn an old marker into a
+// write-capable or cleanup-capable state. Actual old source and new
+// accepted recipient witnesses are independently read against loopback.
+func checkStreamedCoveredActual(t *testing.T, st *publicPositionalSeries, oldReader *nexttrust.CandidateDeltaFixtureReader, old, current *nexttrust.CandidateScaleMemberWriterInput, first, second, omitted *actualStreamedCutSource, cut *nexttrust.CandidateFixtureCut, b nexttrust.CandidateCreationBudget) {
+	t.Helper()
+	currentReader := st.delta(t, st.x.host)
+	writes := st.x.r.publicationCounts()
+	ctx := t.Context()
+	verify := func(stage *actualStreamedCutSource, states []nexttrust.CandidateStreamedCoveredVersionState) {
+		t.Helper()
+		r := completionRemote(t, st)
+		m0, b0, _ := st.x.r.counts()
+		observed, e := nexttrust.ObserveCandidateStreamedCoveredSuccessor(ctx, r, oldReader, currentReader, old, current, &cut.Coverage, stage.input.wire, b, b.Fixture, st.budget.Roots, 1<<20)
+		m1, b1, _ := st.x.r.counts()
+		if e != nil || observed == nil {
+			t.Fatal("actual covered observation", e)
+		}
+		got, e := observed.Versions()
+		if e != nil || len(got) != len(states) || r.manifests.Load() != 1 {
+			t.Fatal("covered exact versions", e, got)
+		}
+		for i, state := range states {
+			if got[i].Version != stage.input.versions[i] || got[i].State != state {
+				t.Fatal("covered version disposition", i, got[i], state)
+			}
+		}
+		got[0] = nexttrust.CandidateStreamedCoveredVersion{}
+		again, e := observed.Versions()
+		if e != nil || again[0].Version != stage.input.versions[0] {
+			t.Fatal("observation aliases result", e)
+		}
+		t.Logf("read-only post-Cut covered observation versions%d GET%d/%d prospective%d/%d", len(states), m1-m0, b1-b0, r.manifests.Load(), r.blobs.Load())
+	}
+	verify(first, []nexttrust.CandidateStreamedCoveredVersionState{nexttrust.CandidateStreamedCoveredSuperseded, nexttrust.CandidateStreamedCoveredLive})
+	verify(second, []nexttrust.CandidateStreamedCoveredVersionState{nexttrust.CandidateStreamedCoveredLive, nexttrust.CandidateStreamedCoveredTombstone, nexttrust.CandidateStreamedCoveredLive})
+	reject := func(prior, now *nexttrust.CandidateScaleMemberWriterInput, cov *nexttrust.CandidateFixtureLocator, wire []byte, budget nexttrust.CandidateFixtureBudget, preflight bool) {
+		t.Helper()
+		r := completionRemote(t, st)
+		out, e := nexttrust.ObserveCandidateStreamedCoveredSuccessor(ctx, r, oldReader, currentReader, prior, now, cov, wire, b, budget, st.budget.Roots, 1<<20)
+		if out != nil || e == nil || preflight && (r.manifests.Load() != 0 || r.blobs.Load() != 0) {
+			t.Fatal("unverified covered observation", e, r.manifests.Load(), r.blobs.Load())
+		}
+	}
+	uncovered := completionRemote(t, st)
+	absent, e := nexttrust.ObserveCandidateStreamedCoveredSuccessor(ctx, uncovered, oldReader, currentReader, old, current, &cut.Coverage, omitted.input.wire, b, b.Fixture, st.budget.Roots, 1<<20)
+	if absent != nil || !errors.Is(e, nexttrust.ErrCandidateCoverageMismatch) || uncovered.manifests.Load() != 1 {
+		t.Fatal("valid omitted actual root misclassified", e, uncovered.manifests.Load())
+	}
+	reject(old, old, &cut.Coverage, second.input.wire, b.Fixture, true)
+	reject(current, current, &cut.Coverage, second.input.wire, b.Fixture, true)
+	reject(old, current, &cut.Snapshot, second.input.wire, b.Fixture, true)
+	mismatch := *current
+	mismatch.Identity = st.x.f.input.Initial.Identity
+	reject(old, &mismatch, &cut.Coverage, second.input.wire, b.Fixture, false)
+	bad := bytes.Clone(second.input.wire)
+	bad[len(bad)-1] ^= 1
+	reject(old, current, &cut.Coverage, bad, b.Fixture, true)
+	limited := b.Fixture
+	limited.Material.MaxRequests = 1
+	reject(old, current, &cut.Coverage, second.input.wire, limited, false)
+	cmp := routeComparison{s: st}
+	for _, loc := range []nexttrust.CandidateFixtureLocator{cut.Coverage, cut.Snapshot, second.input.binding.Locator} {
+		path := historicalFixtureManifestPath(t, st.bindings, loc)
+		for _, corrupt := range []bool{false, true} {
+			cmp.withDamagedRetainedObject(t, path, corrupt, func() { reject(old, current, &cut.Coverage, second.input.wire, b.Fixture, false) })
+		}
+	}
+	if st.x.r.publicationCounts() != writes {
+		t.Fatal("covered observation wrote remote")
 	}
 }
