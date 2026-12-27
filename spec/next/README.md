@@ -65,7 +65,7 @@ The current repository keeps growing with total history:
 | Late edits | Auto-import with one Origin link; every reader accepts Commits by one rule; the Authority certifies completion at a cut |
 | Local state | Encrypted CBOR in generation directories behind a `CURRENT` pointer |
 | Storage | Storage contract; GHCR first |
-| Hashes | SHA-256 wherever the protocol hashes: object and statement IDs, device IDs, commitments, HKDF, HMAC and the HPKE KDF (decided 2026-12-25). Not CNSA 2.0 compliant (see Records) |
+| Hashes | SHA-256 wherever the protocol hashes: object and statement IDs, device IDs, commitments, HKDF, HMAC and the HPKE KDF (decided 2026-12-25); only the software signing key format keeps its own SHA-384 (see Records). Not CNSA 2.0 compliant (see Records) |
 | Not adopted | DVV, MST, Prolly tree, Hypercore logs, SQLite (until measured), consensus protocols, text CRDTs, the Control DAG, cumulative receipts |
 
 ## Records
@@ -91,7 +91,11 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
   commitment, the artifact ID, the Recovery Code check, HKDF for every
   derived key, the HMAC of `snapshot-digest`, and the HPKE suite's KDF
   (HKDF-SHA256). Signature algorithms keep their own internal hashes
-  (ML-DSA-87's SHAKE, P-256 and Ed25519), and age keeps its format.
+  (ML-DSA-87's SHAKE, P-256 and Ed25519), and age keeps its format. The one
+  derivation left on SHA-384 is how `pkg/signing` expands a software key's
+  seed into its two halves (Recovery Code, below): it is part of that key
+  format, never leaves the device, and a second implementation must follow
+  it to get the same keys.
   Security: 128-bit collision resistance and 256-bit preimage resistance.
   A collision would let two different bodies share a statement ID and
   hide a fork, but finding one costs about 2^128 work. Quantum collision
@@ -1000,7 +1004,7 @@ edits are deleted:
 | Root records | forever | trust chain from genesis |
 | Grant records | forever | which Authority was valid when, and its base |
 | Anchor records | forever (about 7 KB each, 7.3 KB at seq 1,000 with its skip links: the ML-DSA-87 signature alone is 4.6 KB; found by name, never listed) | the chain a device follows to its pin |
-| Roster, seat, tree and path packs, device cards | forever, shared by digest (new only for the pages and nodes a change touches: about 60 KB per membership change at 1,000 people) | who could write and read under each Anchor |
+| Roster, seat, tree and path packs, device cards | forever, shared by digest (new only for the pages and nodes a change touches: about 80 KB per addition and 55 KB per removal at 1,000 people) | who could write and read under each Anchor |
 | Coverage packs (`covered`, `handles`) and their roots | back to the horizon | status of late Commits; finite because no Anchor root references them |
 | Snapshot packs and their roots | the current one and the previous one (audit) | current state |
 | History index and pages | while held by a retained Snapshot root, within the bounded window | display only; no separate root or listing |
@@ -1052,7 +1056,11 @@ stores it; the person keeps it on paper or in their own password manager.
   depends on the genesis Root that contains the recovery key.
 - Derivation (`enbu.recovery.v1`):
   - `sign = HKDF-SHA-256(ikm = code, salt, info = "enbu.recovery.v1 sign", 32)`
-    → `signing.NewSoftwareSigner` (Ed25519 + ML-DSA-87, as software devices).
+    → `signing.NewSoftwareSigner` (Ed25519 + ML-DSA-87, as software devices),
+    which expands it once more:
+    `okm = HKDF-SHA-384(ikm = sign, no salt, info = "enbu.software-signing-key.v1", 64)`,
+    `okm[0:32]` the Ed25519 seed and `okm[32:64]` the ML-DSA-87 seed. This
+    step is the software key format of `pkg/signing` and keeps its SHA-384.
   - `kem = HKDF-SHA-256(ikm = code, salt, info = "enbu.recovery.v1 age", 32)`
     → HPKE `MLKEM768-X25519` private key from that 32-byte seed (the
     `age1pq1` identity; age's Bech32 form is
