@@ -856,8 +856,8 @@ func run(_ bundle: URL) throws {
     }
     try checkedNativeFont(display, editedFontSize)
     print("PASS macOS native Settings: real number control change persisted in the desktop preference file and WKWebView after restart")
-    try checkNativeOpenURL(restarted, newAX, mainWindow(newAX))
     if let relaunchFailure { throw relaunchFailure }
+    try checkNativeOpenURL(restarted, newAX, mainWindow(newAX))
     completed = true
 }
 
