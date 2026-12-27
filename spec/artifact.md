@@ -59,6 +59,17 @@ policy. A Control must leave at least one administrator. Pin accepted Controls
 on disk. When Controls fork, clients keep local edits in their outbox and pause
 publication until an administrator authorized under every head signs a
 resolution. Display divergent rosters and grants for explicit approval.
+The resolution takes the data of every head, but a Commit the selected head
+does not already carry counts only if its author may write under the selected
+roster. A device removed there still holds the other branch's key and could
+publish under it until the fork is resolved. Its Commits, and the edits based
+on them, stay outside the new cut like any late edit, and one of its Commits
+that stays pending does not block the resolution. A Commit missing from
+storage counts as pruned only if a signed retirement plan on the other branch
+lists it, and the authors of that plan and of the branch's last cut must be
+such writers. The resolution is refused if a pruned Commit would be left out,
+or if a version live again without a barred edit no longer has its original
+Commit. The administrator can then select the other head and repeat the change.
 A device with no such administrator reports a fork requiring recovery.
 
 Before compiling a replacement policy, verify the author and the
@@ -103,12 +114,20 @@ other outside a cut: the removed device's are never accepted, and another
 writer's stay discoverable as pending recovery.
 New readers receive this baseline. Earlier epoch identities are accessible only
 through separate administrator-approved, signed history grants to named devices.
+A grant ends when its device is removed. Approving the device again does not
+bring it back: some line of Controls from the approval to the current head must
+keep the device a member throughout. A device admitted again needs a new grant.
 A grant conveys all surviving content encrypted under that epoch key. Loss of a
 grant or revocation cannot erase keys or plaintext already held on another device.
 
 Commits name exactly one scope, Control and Keys. Check write access at that
 Control. After a cut to new Keys, the old epoch is sealed at its baseline.
-Old-epoch edits outside that cut stay discoverable as pending recovery. A
+Old-epoch edits outside that cut stay discoverable as pending recovery when
+their author may still write under the current Control. Edits by any other
+device, and edits whose changes cannot be read, are never offered, and an
+unreadable one never stops a device from loading. A device that had already
+accepted such an edit before the removal reached it keeps the edit in its own
+recovery, like any accepted Commit the cut leaves out. A
 current writer with access to their bytes may explicitly import them under the
 new epoch. Never trust a timestamp to establish that an edit preceded revocation.
 When only write access is revoked, seal the scope with the same cut procedure.
@@ -226,7 +245,10 @@ checkpoints, receipts and baseline dependencies needed for recovery.
 
 Publish and verify the replacement baseline before activating it by Control.
 Delete only old data objects explicitly inventoried and copied or superseded
-at the cut. Separate encrypted page trees hold causal receipts and deletion
+at the cut. Refuse a plan that lists a Commit the current register has no
+receipts for: it was never accepted, may still be waiting for recovery, and
+later edits based on it could no longer be verified. Controls, Keys, grants and
+checkpoints are never deletion targets. Separate encrypted page trees hold causal receipts and deletion
 targets. Each has its own 65,536-entry limit. A signed Checkpoint binds
 both roots. A recovery Commit lists the source and all previous recovery
 attempts in digest order inside its encrypted changes. Preserve that list in

@@ -29,6 +29,10 @@ func LockFile(path string, wait bool) (*Lock, error) {
 	return openLock(path, os.O_CREATE|os.O_RDWR, wait)
 }
 
+// LockBusy reports whether err is a lock that another process holds, from a
+// LockFile or LockExisting that did not wait.
+func LockBusy(err error) bool { return lockBusy(err) }
+
 // LockExisting takes a lock without creating a marker or requiring write access.
 func LockExisting(path string, wait bool) (*Lock, error) {
 	return openLock(path, os.O_RDONLY, wait)

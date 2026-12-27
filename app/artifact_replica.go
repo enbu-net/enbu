@@ -41,11 +41,17 @@ func (p *artifactPin) advance(view *repository.Workspace, preserve func(artifact
 			continue
 		}
 		if err := preserve(id); err != nil {
-			if !errors.Is(err, artifact.ErrAuthority) && !errors.Is(err, storage.ErrNotFound) {
-				return nil, err
+			switch {
+			case errors.Is(err, artifact.ErrInvalid):
+				// A Commit that cannot be read is never recovered. Anyone
+				// holding an earlier epoch key can publish one, so it must
+				// not stop this device from loading the workspace.
+				continue
+			case errors.Is(err, artifact.ErrAuthority), errors.Is(err, storage.ErrNotFound):
+				waiting = append(waiting, id)
+				continue
 			}
-			waiting = append(waiting, id)
-			continue
+			return nil, err
 		}
 		saved[id] = true
 	}

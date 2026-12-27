@@ -129,9 +129,9 @@ func (r *Repository) OpenEpoch(ctx context.Context, controls *Controls, scope ar
 	if err != nil {
 		return nil, err
 	}
-	frame, err := fetchManagement(ctx, r.Store, storage.ArtifactKeys, s.Keys)
+	k, err := p.fetchKeys(ctx, r.Store, s.Keys, manager)
 	if err != nil {
 		return nil, err
 	}
-	return p.Open(frame, s.Keys, manager, device, identity)
+	return k.open(s.Keys, device, identity)
 }

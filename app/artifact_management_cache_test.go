@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -287,5 +288,82 @@ func TestManagementCacheHintsPublishedDependencies(t *testing.T) {
 	raw, err := next.FetchHead(ctx, storage.ArtifactCheckpoint, checkpoint)
 	if err != nil || string(raw) != "checkpoint" || remote.indexes != 1 {
 		t.Fatalf("%q %v after %d manifest reads, want 1", raw, err, remote.indexes)
+	}
+}
+
+// Besides counting one manifest lookup, require two actual layer reads to
+// overlap. A lock around the whole locator would deadlock at that barrier.
+type parallelGraphFake struct {
+	*graphFake
+	barrierMu sync.Mutex
+	misses    int
+	layers    int
+	allMissed chan struct{}
+	overlap   chan struct{}
+}
+
+func (g *parallelGraphFake) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
+	raw, err := g.graphFake.FetchHead(ctx, kind, rev)
+	if kind != storage.ArtifactPage {
+		return raw, err
+	}
+	g.barrierMu.Lock()
+	var barrier <-chan struct{}
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		g.misses++
+		if g.misses == 2 {
+			close(g.allMissed)
+		}
+		barrier = g.allMissed
+	case err == nil:
+		g.layers++
+		if g.layers == 2 {
+			close(g.overlap)
+		}
+		barrier = g.overlap
+	}
+	g.barrierMu.Unlock()
+	if barrier != nil {
+		select {
+		case <-barrier:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return raw, err
+}
+
+func TestManagementCacheConcurrentLocatorMisses(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	remote := newGraphFake()
+	root := object(t, remote, storage.ArtifactControl, "root")
+	pageA := object(t, remote, storage.ArtifactPage, "page A")
+	pageB := object(t, remote, storage.ArtifactPage, "page B")
+	remote.owner[pageA], remote.owner[pageB] = root, root
+	warm := withManagementCache(storage.Operation(remote), dir)
+	if _, err := warm.FetchHead(ctx, storage.ArtifactControl, root); err != nil {
+		t.Fatal(err)
+	}
+	graph := &parallelGraphFake{graphFake: remote.ForOperation().(*graphFake), allMissed: make(chan struct{}), overlap: make(chan struct{})}
+	fresh := withManagementCache(graph, dir)
+	if _, err := fresh.FetchHead(ctx, storage.ArtifactControl, root); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for _, ref := range []digest.Digest{pageA, pageB} {
+		wg.Go(func() {
+			raw, err := fresh.FetchHead(ctx, storage.ArtifactPage, ref)
+			if err != nil || storage.Sum(raw) != ref {
+				t.Errorf("page %s: %v", ref, err)
+			}
+		})
+	}
+	wg.Wait()
+	if graph.indexes != 1 || graph.layers != 2 || graph.misses != 2 {
+		t.Fatalf("manifest indexes %d, layer reads %d, misses %d", graph.indexes, graph.layers, graph.misses)
 	}
 }

@@ -104,7 +104,7 @@ func (i *installer) Install(ctx context.Context) (desktop.SetupStatus, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if err := wininstall.Install(i.sys, i.layout, self, i.version, i.tempDir); err != nil {
-		return desktop.SetupStatus{}, err
+		return desktop.SetupStatus{Directory: i.layout.Dir}, err
 	}
 	return i.status()
 }

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"encoding/hex"
 	"maps"
 	"slices"
 
@@ -72,16 +73,70 @@ func (c *Controls) withHead(id artifact.Digest) *Controls {
 	return &branch
 }
 
+// since returns the Controls the head descends from, itself included, that the
+// other Control does not.
+func (c *Controls) since(other artifact.Digest) []*VerifiedControl {
+	seen := map[artifact.Digest]bool{}
+	c.ancestry(other, seen)
+	return c.ancestry(c.Head.id, seen)
+}
+
+// ancestry collects a Control and its ancestors not seen yet, and marks them.
+func (c *Controls) ancestry(from artifact.Digest, seen map[artifact.Digest]bool) []*VerifiedControl {
+	var out []*VerifiedControl
+	path := []artifact.Digest{from}
+	for len(path) > 0 {
+		v := c.records[path[len(path)-1]]
+		path = path[:len(path)-1]
+		if v == nil || seen[v.id] {
+			continue
+		}
+		seen[v.id] = true
+		out = append(out, v)
+		path = append(path, v.control.Parents...)
+	}
+	return out
+}
+
 func (c *Controls) approvedGrant(id artifact.Digest, g *historyGrant) bool {
+	return len(c.grantApprovals(id, g)) > 0
+}
+
+func (c *Controls) grantApprovals(id artifact.Digest, g *historyGrant) map[artifact.Digest]bool {
+	approvals := map[artifact.Digest]bool{}
 	for _, v := range c.grantChildren[g.Control] {
 		if v.control.Author != g.Author {
 			continue
 		}
 		if _, found := slices.BinarySearchFunc(v.control.Grants, id, artifact.CompareDigest); found {
-			return true
+			approvals[v.id] = true
 		}
 	}
-	return false
+	return approvals
+}
+
+// lapsedGrant reports whether the device left the workspace after the grant
+// was approved. A removal ends its grants: approving the device again must not
+// bring them back. The grant stands while some line of Controls from the head
+// to an approval keeps the device a member, so a removal on a branch that a
+// fork resolution did not select does not end it.
+func (c *Controls) lapsedGrant(id artifact.Digest, g *historyGrant) bool {
+	approvals := c.grantApprovals(id, g)
+	seen := map[artifact.Digest]bool{}
+	path := []artifact.Digest{c.Head.id}
+	for len(path) > 0 {
+		v := c.records[path[len(path)-1]]
+		path = path[:len(path)-1]
+		if v == nil || seen[v.id] || v.control.principal(g.Wrap.Device) == nil {
+			continue
+		}
+		if approvals[v.id] {
+			return false
+		}
+		seen[v.id] = true
+		path = append(path, v.control.Parents...)
+	}
+	return true
 }
 
 func (c *Controls) epochOrigin(scope artifact.ID, key artifact.Digest) (*VerifiedControl, error) {
@@ -106,14 +161,32 @@ func (origin *VerifiedControl) keyPlan(scope artifact.ID) (KeyPlan, signing.Publ
 	if err != nil {
 		return plan, signing.PublicKey{}, err
 	}
-	readers := map[string]bool{}
-	for _, name := range origin.decision.Readers(scopeName(scope)) {
-		readers[name] = true
-	}
-	for _, p := range origin.control.Members {
-		if readers[deviceName(p.Device)] {
-			plan.Readers = append(plan.Readers, Reader{Device: p.Device, Recipient: p.Recipient})
+	plan.Readers = plannedReaders(origin.control.Members, origin.decision.Readers(scopeName(scope)))
+	return plan, manager, nil
+}
+
+// plannedReaders intersects device-sorted members with the sorted policy
+// holder names. Lowercase fixed-length hex preserves digest byte order;
+// comparing encoded member IDs on the stack avoids an allocating map and
+// one string allocation per member.
+func plannedReaders(members []Principal, names []string) []Reader {
+	var out []Reader
+	var encoded [2 * len(artifact.Digest{})]byte
+	at := 0
+	for _, p := range members {
+		if at == len(names) {
+			break
+		}
+		hex.Encode(encoded[:], p.Device[:])
+		for at < len(names) && names[at] < string(encoded[:]) {
+			at++
+		}
+		if at < len(names) && names[at] == string(encoded[:]) {
+			if out == nil {
+				out = make([]Reader, 0, min(len(names), len(members)))
+			}
+			out = append(out, Reader{Device: p.Device, Recipient: p.Recipient})
 		}
 	}
-	return plan, manager, nil
+	return out
 }

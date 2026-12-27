@@ -15,8 +15,7 @@ func TestVersionsOrdersCausalHistoryAndConcurrentSiblings(t *testing.T) {
 	merge := Version{Artifact: item, Commit: Digest{0x10}}
 	other := Version{Artifact: ID{2}, Commit: Digest{1}}
 	r := Register{
-		known:    map[Version]bool{left: true, old: true, merge: true, right: true, other: true},
-		observed: map[Version][]Version{left: {old}, right: {old}, merge: {left, right}},
+		observed: map[Version][]Version{left: {old}, old: nil, right: {old}, merge: {left, right}, other: nil},
 	}
 	got, err := r.Versions(item)
 	if err != nil || !slices.Equal(got, []Version{merge, right, left, old}) {
@@ -60,8 +59,7 @@ func TestVersionsRejectsIncompleteAcceptedReceipts(t *testing.T) {
 	child := Version{Artifact: item, Commit: Digest{2}}
 	other := Version{Artifact: item, Commit: Digest{3}}
 	r := Register{
-		known:    map[Version]bool{child: true, other: true},
-		observed: map[Version][]Version{child: {parent}},
+		observed: map[Version][]Version{child: {parent}, other: nil},
 	}
 	if versions, err := r.Versions(item); !errors.Is(err, ErrDependency) || len(versions) != 0 {
 		t.Fatal("accepted history must not use a partial order", versions, err)

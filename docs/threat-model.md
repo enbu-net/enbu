@@ -26,6 +26,23 @@ descriptor alone. Separate writers can observe different heads.
 A late write outside an epoch cut requires review and recovery. A
 conflicting Control requires an authorized choice based on the current
 heads. Retention can remove objects needed to reconstruct old edits.
+It refuses to delete a Commit that no accepted history accounts for.
+
+A signature is valid in one place only. A Commit names its Control, and
+every Control descends from the genesis in the descriptor, so records
+signed in one workspace have no effect in another. Putting back a pruned
+Commit or an older Control changes nothing on a device that has accepted
+the newer state. A removed device cannot write, regain a history grant or
+pass edits through a fork that is resolved in favor of its removal.
+
+A removed administrator can still sign a Control based on one from before
+its removal. Signatures cannot tell this from two administrators acting at
+once, so it shows as a fork: no device adopts it, but publishing stops
+until the fork is resolved. If that Control removes every other
+administrator, no one can resolve it. The app gives the administrator role
+only to the founder, so this needs a workspace whose Controls were signed
+by other means.
+
 A successful deletion does not imply erasure from backups or other
 devices.
 

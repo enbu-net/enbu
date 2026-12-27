@@ -85,6 +85,16 @@ export enum Code {
     CodeUpdateUnverified = "update_unverified",
 
     /**
+     * the Windows setup cannot write to the folder chosen for the app
+     */
+    CodeInstallFolderDenied = "install_folder_denied",
+
+    /**
+     * another enbu is installing, updating or running the installation
+     */
+    CodeInstallBusy = "install_busy",
+
+    /**
      * an environment file's path is outside the folder or a place enbu never writes
      */
     CodeFilePathInvalid = "file_path_invalid",
@@ -123,6 +133,11 @@ export enum Code {
      * the scope's accepted updates leave no room for another key change
      */
     CodeHistoryFull = "history_full",
+
+    /**
+     * a file to be written has edits on this device that were not sent
+     */
+    CodeLocalChanges = "local_changes",
 
     /**
      * Command line mistakes. Their parameters are command names, flag names

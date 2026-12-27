@@ -12,7 +12,7 @@ vi.mock("@wailsio/runtime", async (importOriginal) => ({
 // environment. A tick after jsdom tears the window down throws an unhandled
 // ReferenceError, so the runtime's timers are registered as fakes and dropped.
 vi.useFakeTimers();
-const { installExternalLinkHandling, openURL } = await import("./platform");
+const { installExternalLinkHandling, openURL, pageLoaded } = await import("./platform");
 // The import above is the module's setup; its timers are checked once, here.
 // oxlint-disable-next-line vitest/no-standalone-expect -- see above
 expect(vi.getTimerCount()).toBeGreaterThan(0);
@@ -44,4 +44,18 @@ describe("platform", () => {
     expect(window.open("https://example.com/other")).toBeNull();
     expect(runtime.OpenURL).toHaveBeenLastCalledWith("https://example.com/other");
   });
+});
+
+it("waits for document navigation without blocking synchronous UI work", async () => {
+  const readiness = vi.spyOn(document, "readyState", "get").mockReturnValue("interactive");
+  const called = vi.fn();
+  const ready = pageLoaded().then(called);
+  await Promise.resolve();
+  expect(called).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event("load"));
+  await ready;
+  expect(called).toHaveBeenCalledOnce();
+  readiness.mockReturnValue("complete");
+  await pageLoaded();
+  readiness.mockRestore();
 });

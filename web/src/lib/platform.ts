@@ -1,5 +1,6 @@
 import {
   Browser,
+  Events,
   Clipboard,
   objectNames,
   setTransport,
@@ -91,4 +92,16 @@ export async function exchangeDotenvDraft(
   draft?: string,
 ): Promise<unknown> {
   return vscodeBridge?.dotenvDraft(owner, key, draft);
+}
+
+/** Native close requests are vetoed until the desktop preference queue drains. */
+export function onNativeDisplayClose(onClose: () => void): void {
+  Events.On("enbu:display-close", onClose);
+}
+
+/** Start native preference calls once the document has completed navigation.
+ * The initial app render must not depend on the host replying. */
+export function pageLoaded(): Promise<void> {
+  if (document.readyState === "complete") return Promise.resolve();
+  return new Promise((resolve) => window.addEventListener("load", () => resolve(), { once: true }));
 }
