@@ -345,7 +345,9 @@ Anchor or thousands (a new device is the case with no pin: it skips steps
    review: O(t) records for t terms crossed (terms are rare; a returning
    device usually crosses none).
 3. Reads the current seat index and its own seat page, its tree path
-   (one batch through the path index), climbs to the data key, then reads
+   (one batch through the path index; a device with a pin asks for the
+   path of the leaf it had together with the seat page, and again only if
+   the seat names another leaf), climbs to the data key, then reads
    the roster index and its own roster page.
 4. Does not read the roster of intermediate Anchors. It
    keeps every revocation it saw before sleeping (its pinned roster) and

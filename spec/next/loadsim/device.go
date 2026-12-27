@@ -161,12 +161,18 @@ func (d *Device) openKeys(sc *Scope, m *Meter, n int) {
 		r.fetch(st, c, keys[0]) // roster index, opened after the climb
 		r.fetch(st, c, keys[1]) // seat index: its leaf may have moved
 	})
+	// A device with a pin asks for the path of the leaf it had together with
+	// its seat page, which confirms the leaf; a new one learns its leaf first.
+	seat := sc.seats[sc.seatPage(sc.persons[d.leaf].devices[0])]
+	if d.pin < 0 {
+		m.round(func(r *Round) { r.fetch(st, c, seat) })
+	}
 	m.round(func(r *Round) {
 		r.fetch(st, c, sc.paths[d.leaf/subtreeLeaf])
 		for l := 1; l < sub; l++ { // upper nodes, listed in the path index
 			r.fetch(st, c, sc.nodes[l][d.leaf>>(2*(sc.depth-l))])
 		}
-		r.fetch(st, c, sc.seats[sc.seatPage(sc.persons[d.leaf].devices[0])])
+		r.fetch(st, c, seat)
 	})
 	m.round(func(r *Round) { // the subtree's nodes on its path, from the path page
 		for l := max(sub, 1); l < sc.depth; l++ {

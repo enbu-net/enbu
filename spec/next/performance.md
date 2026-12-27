@@ -187,7 +187,7 @@ breaks (skip path length, sync requests, membership growth from 1,000 to
   bound: 20 scopes take 3 RTT with 16 probes outstanding, 11 with 4, and
   100 scopes 15 with 16. Probes are small, so their bound is set apart
   from the transfer bound.
-- A new device opens a scope in 10 or 11 round trips and 30 to 100 KB from 10 to
+- A new device opens a scope in 11 round trips and 30 to 100 KB from 10 to
   10,000 people, Root chain and Snapshot not counted.
 
 ## GHCR spike (before implementation)

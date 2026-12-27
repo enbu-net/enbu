@@ -101,3 +101,19 @@ func TestBackReadsSeats(t *testing.T) {
 		t.Errorf("%d blobs read with nothing new", m.Requests[reqBlob])
 	}
 }
+
+// A new device learns its leaf from its seat page before it can ask for its
+// path, which costs one round trip more than for a device with a pin.
+func TestNewDeviceReadsSeatFirst(t *testing.T) {
+	st := newStore()
+	sc := newScope(st, "s", 100, 101, devicesEach, 1, seatsPerPage)
+	rounds := func(pin int) int {
+		m := newMeter()
+		(&Device{cache: Cache{}, pin: pin, leaf: 0}).openKeys(sc, m, sc.Newest())
+		return m.Rounds
+	}
+	_, _ = sc.AddPerson(devicesEach)
+	if fresh, back := rounds(-1), rounds(0); fresh != back+1 {
+		t.Errorf("new device %d round trips, returning %d", fresh, back)
+	}
+}
