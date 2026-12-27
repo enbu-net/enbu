@@ -28,6 +28,32 @@ func TestFrontendSetupPreventsParallelViteConfigWrites(t *testing.T) {
 	}
 }
 
+// A Windows job waits for the bundles a Linux job cached, so the key must not
+// come from hashFiles, whose order of files differs between file systems.
+func TestFrontendBundlesHaveOneKeyOnEveryOS(t *testing.T) {
+	t.Parallel()
+	action := readYAML(t, "../../.github/actions/frontend-dist/action.yaml")
+	steps := field(field(action, "runs"), "steps").Content
+	if run := field(steps[0], "run").Value; !strings.Contains(run, "git rev-parse HEAD:web HEAD:aqua.yaml HEAD:Taskfile.yaml") {
+		t.Fatalf("the bundles' key must name the web sources and tools by Git object: %s", run)
+	}
+	cached := 0
+	for _, step := range steps {
+		with := field(step, "with")
+		if with == nil || field(with, "key") == nil {
+			continue
+		}
+		cached++
+		key := field(with, "key").Value
+		if !strings.Contains(key, "steps.sources.outputs.key") && !strings.Contains(key, "steps.restore.outputs.cache-primary-key") {
+			t.Fatalf("frontend bundle key %q is not the Git object key", key)
+		}
+	}
+	if cached != 4 {
+		t.Fatalf("frontend bundle cache steps = %d, want 4", cached)
+	}
+}
+
 func TestCIConfiguresViteBeforeParallelFrontendTests(t *testing.T) {
 	t.Parallel()
 	workflow := readYAML(t, "../../.github/workflows/ci.yaml")

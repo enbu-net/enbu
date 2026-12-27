@@ -13,6 +13,13 @@ description: Restore the desktop and VS Code frontend bundles of these web sourc
 runs:
   using: composite
   steps:
+    # Git's object names are the same on every OS. hashFiles is not: it reads
+    # the files in the order the file system lists them.
+    - name: Name the web sources
+      id: sources
+      shell: bash
+      run: echo "key=$(git rev-parse HEAD:web HEAD:aqua.yaml HEAD:Taskfile.yaml | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
     - name: Restore the frontend bundles
       id: restore
       uses: actions/cache/restore@v6.1.0
@@ -22,7 +29,7 @@ runs:
           web/dist-vscode
           web/src/routeTree.gen.ts
         enableCrossOsArchive: true
-        key: frontend-dist-${{ hashFiles('web/**', 'aqua.yaml', 'Taskfile.yaml') }}
+        key: frontend-dist-${{ steps.sources.outputs.key }}
 
     - name: Wait for a Linux job to cache the bundles (1/2)
       if: runner.os == 'Windows' && steps.restore.outputs.cache-hit != 'true'
