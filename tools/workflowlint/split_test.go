@@ -31,8 +31,8 @@ func TestFailedJobsOnMainStillSaveTheirGoCaches(t *testing.T) {
 	t.Parallel()
 	checked := 0
 	const failed = "(failure() || cancelled()) && github.ref == 'refs/heads/main'"
-	for name, condition := range map[string]string{"ci.yaml": failed, "macos.yaml": failed + " && github.event_name != 'push'"} {
-		checked += checkSaveGo(t, name, condition)
+	for _, name := range []string{"ci.yaml", "macos.yaml"} {
+		checked += checkSaveGo(t, name, failed)
 	}
 	if checked < 2 {
 		t.Fatal("no job sets up Go")
@@ -83,5 +83,15 @@ func TestPackagesLeftOutOfTheGoUnitJobRunElsewhere(t *testing.T) {
 		if !strings.Contains(race, task) {
 			t.Errorf("no job runs %s", task)
 		}
+	}
+}
+
+// GitHub took minutes to find a macOS runner, so nothing may wait for one
+// before the nightly run on main.
+func TestMacOSRunsOnlyNightlyOrByHand(t *testing.T) {
+	t.Parallel()
+	on := field(readYAML(t, "../../.github/workflows/macos.yaml"), "on")
+	if field(on, "schedule") == nil || field(on, "workflow_dispatch") == nil || len(on.Content) != 4 {
+		t.Fatal("macOS must run nightly and by hand only")
 	}
 }

@@ -89,8 +89,8 @@ func TestOnlyMainSavesTheGoCaches(t *testing.T) {
 		t.Fatal("actions/setup-go saves its own immutable cache")
 	}
 	want := map[string]string{
-		"actions/cache@":         "inputs.cache == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'push'",
-		"actions/cache/restore@": "inputs.cache == 'true' && (github.ref != 'refs/heads/main' || github.event_name == 'push')",
+		"actions/cache@":         "inputs.cache == 'true' && github.ref == 'refs/heads/main'",
+		"actions/cache/restore@": "inputs.cache == 'true' && github.ref != 'refs/heads/main'",
 	}
 	for _, step := range steps.Content[1:] {
 		node := field(step, "uses")

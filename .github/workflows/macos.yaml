@@ -3,48 +3,10 @@ name: macOS
 # Not a pull request check. In December 2026 almost half of the macOS jobs
 # waited 5, 10 or 15 minutes for GitHub to find them a runner, and it cancels
 # those still waiting after 15, so that one job decided how long a pull request
-# took. A merge that changes what behaves differently on macOS runs this on
-# main instead, and so does every night; GitHub notifies whoever merged when it
-# fails. To test a branch on macOS before its merge, run this workflow on it.
+# took. It runs on main every night instead, so what breaks only on macOS shows
+# up the next morning. To test a branch on macOS before its merge, run this
+# workflow on it.
 on:
-  push:
-    branches: [main]
-    paths:
-      # The desktop app and its web UI.
-      - desktop/**
-      - web/**
-      - packaging/**
-      - tools/wails3/**
-      - pkg/selfupdate/**
-      # OS keyrings, files, processes and the storage race tests.
-      - pkg/identity/**
-      - pkg/keystore/**
-      - pkg/auth/**
-      - pkg/winbridge/**
-      - pkg/signing/**
-      - pkg/age/**
-      - pkg/storage/**
-      - pkg/process/**
-      - pkg/fsutil/**
-      - pkg/clock/**
-      - pkg/config/**
-      - test/identitye2e/**
-      # Go files built only for some systems.
-      - '**/*_darwin.go'
-      - '**/*_darwin_test.go'
-      - '**/*_unix.go'
-      - '**/*_unix_test.go'
-      - '**/*_other.go'
-      - '**/*_other_test.go'
-      - '**/*_bsd.go'
-      - '**/*_bsd_test.go'
-      # What the job itself is made of.
-      - go.mod
-      - go.sum
-      - Taskfile.yaml
-      - aqua.yaml
-      - .github/workflows/macos.yaml
-      - .github/actions/**
   schedule:
     # Off the hour, between the other nightly runs.
     - cron: '22 14 * * *' # 23:22 Asia/Tokyo
@@ -117,4 +79,4 @@ jobs:
           printf 'macOS native GUI: **PASS** (%s s, includes DMG preparation and Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: $/.github/actions/save-go
-        if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && github.event_name != 'push'
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
