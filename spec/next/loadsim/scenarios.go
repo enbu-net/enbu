@@ -91,7 +91,9 @@ type BackResult struct {
 }
 
 // Back measures a device of the first person after k changes (each an
-// addition or removal in its own Anchor), both ways.
+// addition or removal in its own Anchor), both ways. Every rewritten page
+// counts as new content, as with k unrelated changes: that the repeated
+// addition and removal here restores a seat page is not credited.
 func Back(n int, ks []int) []BackResult {
 	var out []BackResult
 	for _, k := range ks {

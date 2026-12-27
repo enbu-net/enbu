@@ -21,12 +21,12 @@ func TestHopsBound(t *testing.T) {
 	}
 }
 
-// Batched catch-up grows only by the probe rounds (log16 k): at most 11
+// Batched catch-up grows only by the probe rounds (log16 k): at most 12
 // round trips up to k = 1,000 with the default concurrency, never more than
 // the specified procedure.
 func TestBackRoundTrips(t *testing.T) {
 	for _, b := range Back(100, []int{1, 10, 100, 1000}) {
-		if b.Batch.Rounds > 11 || b.Batch.Rounds > b.Spec.Rounds {
+		if b.Batch.Rounds > 12 || b.Batch.Rounds > b.Spec.Rounds {
 			t.Errorf("k %d: %d round trips batched, %d as specified", b.K, b.Batch.Rounds, b.Spec.Rounds)
 		}
 		if b.Walked > bits.Len(uint(b.K)) {
@@ -71,5 +71,49 @@ func TestInboxSteady(t *testing.T) {
 	}
 	if r := Inbox(50000, 20, 12000, ghcrPage); r.Backlog == 0 {
 		t.Errorf("deletes below the need must leave a backlog: %+v", r)
+	}
+}
+
+// An addition writes the new devices' cards with its Anchor, a removal none.
+func TestAddWritesCards(t *testing.T) {
+	r := Membership(100)
+	if got, want := r.Add.Objects["device cards"], devicesEach*cardSize; got != want {
+		t.Errorf("add: %d bytes of cards, want %d", got, want)
+	}
+	if got := r.Remove.Objects["device cards"]; got != 0 {
+		t.Errorf("remove: %d bytes of cards", got)
+	}
+}
+
+// A returning device reads the current seat index too, and no index or
+// page it already holds.
+func TestBackReadsSeats(t *testing.T) {
+	st := newStore()
+	sc := newScope(st, "s", 100, 101, devicesEach, 1, seatsPerPage)
+	d := &Device{cache: snapshotCache(st), pin: sc.Newest(), leaf: 0}
+	sc.AddPerson(devicesEach)
+	seats := sc.idx[1]
+	d.CatchUp(sc, Spec)
+	if !d.cache[seats] {
+		t.Error("the current seat index was not read")
+	}
+	if m := d.CatchUp(sc, Spec); m.Requests[reqBlob] != 0 {
+		t.Errorf("%d blobs read with nothing new", m.Requests[reqBlob])
+	}
+}
+
+// A new device learns its leaf from its seat page before it can ask for its
+// path, which costs one round trip more than for a device with a pin.
+func TestNewDeviceReadsSeatFirst(t *testing.T) {
+	st := newStore()
+	sc := newScope(st, "s", 100, 101, devicesEach, 1, seatsPerPage)
+	rounds := func(pin int) int {
+		m := newMeter()
+		(&Device{cache: Cache{}, pin: pin, leaf: 0}).openKeys(sc, m, sc.Newest())
+		return m.Rounds
+	}
+	_, _ = sc.AddPerson(devicesEach)
+	if fresh, back := rounds(-1), rounds(0); fresh != back+1 {
+		t.Errorf("new device %d round trips, returning %d", fresh, back)
 	}
 }
