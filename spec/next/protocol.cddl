@@ -182,12 +182,16 @@ pack = [
                                     ; under its page key (roster-ref.key);
                                     ; every other kind (roster-index
                                     ; included): AES-256-GCM under the
-                                    ; scope data key. See pack-aead.
+                                    ; scope data key; history-page: the data
+                                    ; key of its `covered-under` Anchor.
+                                    ; See pack-aead.
 ]
 
 ; pack-aead: every encrypted payload is nonce (12 random bytes) || ciphertext
 ; with tag, AES-256-GCM, key = the DEK (material), the page key
-; (roster-page) or the scope data key (every other encrypted kind), and
+; (roster-page) or the scope data key (every other encrypted kind; which
+; Anchor's is the record's own, or `covered-under` for history-page, whose
+; reader tries the data keys it holds), and
 ; AAD = deterministic CBOR of [kind, version, workspace, scope, content]
 ; from this pack, so a payload cannot move to another pack kind or scope.
 ; age is not used here: it has no recipient for a raw 32-byte key.
@@ -605,5 +609,11 @@ join-request = [
                                     ; one the seat's `pause` as it read it,
                                     ; approved only while the current seat
                                     ; still holds the same value
-  nonce: bstr .size 16,             ; shown as the comparison code on both sides
 ]
+
+; The comparison code both sides show is derived, never carried: the first
+; 128 bits of the device-id, as pkg/signing's Fingerprint shows it (32 hex
+; characters in groups of four). The approver's app computes it from the
+; card in the verified request. A value the request carried could be copied
+; from the Inbox into a request with another card, and a shorter code could
+; be matched by trying cards.
