@@ -171,3 +171,39 @@ func TestSnapshotAuditIndependentDigestAndRekey(t *testing.T) {
 		t.Fatal(changed, err)
 	}
 }
+
+// The candidate's own merge kind decides whether it keeps a merge base, also
+// when the edit changed the kind. A tombstone goes by the version it replaced.
+func TestSnapshotMergeBaseFollowsTheCandidate(t *testing.T) {
+	t.Parallel()
+	opaque, text, dotenv := nextwire.MergeOpaque, nextwire.MergeText, nextwire.MergeDotenv
+	cases := map[string]struct {
+		current  *nextwire.ArtifactValue
+		previous nextwire.MergeKind
+		ok       bool
+	}{
+		"opaque to text":      {snapshotValue(text, []byte("a")), opaque, true},
+		"opaque to dotenv":    {snapshotValue(dotenv, []byte("a")), opaque, true},
+		"text to opaque":      {snapshotValue(opaque, []byte("a")), text, false},
+		"opaque to opaque":    {snapshotValue(opaque, []byte("a")), opaque, false},
+		"tombstone of text":   {nil, text, true},
+		"tombstone of opaque": {nil, opaque, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := snapshotCandidate(2, 1, tc.current)
+			c.Previous = &nextwire.PreviousCandidate{Version: nextwire.VersionID{Commit: nextwire.StatementID{8}, Artifact: c.Version.Artifact}, Value: *snapshotValue(tc.previous, []byte("base"))}
+			wire, err := nextwire.EncodeSnapshot([]nextwire.SnapshotCandidate{c}, snapshotBudget)
+			if (err == nil) != tc.ok {
+				t.Fatalf("encode error = %v, want ok = %v", err, tc.ok)
+			}
+			if !tc.ok {
+				return
+			}
+			if out, err := nextwire.DecodeSnapshot(wire, snapshotBudget); err != nil || out[0].Previous == nil {
+				t.Fatal("merge base lost", err)
+			}
+		})
+	}
+}
