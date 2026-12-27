@@ -102,17 +102,18 @@ protocol.cddl:
 
 | People N | Tree depth | Authority writes per add / remove | The 3 indexes in it | A member's download per change (average / largest) | Member round trips |
 | ---: | ---: | --- | ---: | --- | ---: |
-| 10 | 2 | 29 / 20 KB | 0.2 KB | 16 / 20 KB | 7 |
-| 100 | 4 | 50 / 39 KB | 0.6 KB | 17 / 30 KB | 7 |
-| 1,000 | 5 | 66 / 55 KB | 5.1 KB | 19 / 38 KB | 7 |
-| 10,000 | 7 | 108 / 94 KB | 51 KB | 40 / 59 KB | 7 |
+| 10 | 2 | 44 / 20 KB | 0.2 KB | 19 / 23 KB | 7 |
+| 100 | 4 | 65 / 39 KB | 0.6 KB | 20 / 34 KB | 7 |
+| 1,000 | 5 | 80 / 55 KB | 5.1 KB | 22 / 41 KB | 7 |
+| 10,000 | 7 | 122 / 94 KB | 51 KB | 66 / 85 KB | 7 |
 
-An addition at 1,000 people writes the new leaf (7 KB: its public key and
+An addition at 1,000 people writes the cards of the three new devices
+(14 KB), the new leaf (7 KB: its public key and
 the seed wrapped to three devices), five nodes (23 KB), the person's
 roster page (9 KB), the three seat pages its devices land on (11 KB),
 its path page, the three indexes and the Anchor (7 KB). A member downloads
-the Anchor, the tree root, the path and roster indexes and the nodes it
-shares with the changed path; the largest download is a member in the
+the Anchor, the tree root, the three indexes, its seat page when that
+changed and the nodes it shares with the changed path; the largest download is a member in the
 changed person's own subtree.
 
 The three indexes (seat, path and roster) are the only records that grow
@@ -126,7 +127,7 @@ record kind, which pays off only around 50,000 people (about 250 KB of
 indexes per change), far beyond the expected size.
 
 Every row is a fixed number of round trips: the probe, the Anchor, the
-tree root with the path and roster indexes, its path page with the upper
+tree root with the three indexes, its seat and path pages with the upper
 nodes, the subtree's nodes on its path, its leaf when it changed, and its
 roster page when it changed. Unchanged records are cached by digest and
 skipped. A device back after k changes adds only the probe and walk
@@ -134,16 +135,16 @@ rounds of keys.md (Catching up), measured at 1,000 people:
 
 | k | Anchors on the skip path | Probing and walking one record at a time | Batched by name (keys.md) |
 | ---: | ---: | --- | --- |
-| 1 | 1 | 4 RTT, 17 KB, 0.5 s | 4 RTT, 17 KB, 0.5 s |
-| 10 | 2 | 11 RTT, 34 KB, 1.3 s | 6 RTT, 39 KB, 0.7 s |
-| 100 | 3 | 18 RTT, 51 KB, 2.2 s | 8 RTT, 73 KB, 1.0 s |
-| 1,000 | 6 | 27 RTT, 88 KB, 3.3 s | 11 RTT, 135 KB, 1.3 s |
+| 1 | 1 | 4 RTT, 20 KB, 0.5 s | 4 RTT, 20 KB, 0.5 s |
+| 10 | 2 | 12 RTT, 41 KB, 1.5 s | 7 RTT, 46 KB, 0.9 s |
+| 100 | 3 | 19 RTT, 58 KB, 2.3 s | 9 RTT, 80 KB, 1.1 s |
+| 1,000 | 6 | 28 RTT, 95 KB, 3.4 s | 12 RTT, 142 KB, 1.5 s |
 
 (times over the "home" link of test/perf: 120 ms, 50 / 10 Mbit/s, with
 at most 16 probes and 4 transfers outstanding, keys.md Round trips). The
 current protocol's returning device takes 15 to 18 rounds after #1017 on
 a mock OCI registry at 1,000 devices. At
-10,000 people each row adds about 25 KB and no round trip. The test of the
+10,000 people each row adds about 40 to 50 KB and no round trip. The test of the
 implementation is `task perf/growth` (test/perf/README.md, added in
 #988), which admits devices one at a time over a modeled network and
 fails when requests or round trips grow with history. Its 2026-12-19

@@ -17,10 +17,15 @@ func (c *Change) add(kind string, st *Store, id int64) []int64 {
 
 // apply refreshes the path of leaf (keys.md, Operations), rewrites the
 // roster page, the seat pages of the given devices, the path page and the
-// indexes, and publishes them in one Anchor.
-func (sc *Scope) apply(leaf int, devices []int64, newLeaf bool) *Change {
+// indexes, and publishes them in one Anchor with the cards of its newCards
+// new devices (README, Placement: an Anchor's root holds the device cards
+// it introduced).
+func (sc *Scope) apply(leaf int, devices []int64, newLeaf bool, newCards int) *Change {
 	c := &Change{Meter: newMeter(), Objects: map[string]int{}}
 	var out []int64
+	for range newCards {
+		out = append(out, c.add("device cards", sc.st, sc.st.object(cardSize))...)
+	}
 	if newLeaf {
 		out = append(out, c.add("leaf", sc.st, sc.writeNode(sc.depth, leaf))...)
 	}
@@ -66,7 +71,7 @@ func (sc *Scope) AddPerson(n int) (*Change, int) {
 	for leaf, p := range sc.persons {
 		if p == nil {
 			q := sc.place(leaf, n)
-			return sc.apply(leaf, q.devices, true), leaf
+			return sc.apply(leaf, q.devices, true, n), leaf
 		}
 	}
 	panic("scope full")
@@ -78,7 +83,7 @@ func (sc *Scope) RemovePerson(leaf int) *Change {
 	devices := sc.persons[leaf].devices
 	sc.unplace(leaf)
 	sc.writeNode(sc.depth, leaf)
-	return sc.apply(leaf, devices, false)
+	return sc.apply(leaf, devices, false, 0)
 }
 
 // RemoveDevice removes one device of the person at leaf: a new person seed
@@ -87,7 +92,7 @@ func (sc *Scope) RemoveDevice(leaf int) *Change {
 	p := sc.persons[leaf]
 	gone := p.devices[len(p.devices)-1]
 	p.devices = p.devices[:len(p.devices)-1]
-	return sc.apply(leaf, []int64{gone}, true)
+	return sc.apply(leaf, []int64{gone}, true, 0)
 }
 
 // Cut publishes an Anchor that changes no membership (a daily cut): the

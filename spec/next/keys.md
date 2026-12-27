@@ -388,7 +388,7 @@ in round trips (RTT) as well as requests and bytes:
 - No head hints: the next names are probed in parallel, and a device far
   behind probes four doublings per batch, then narrows sixteen ways per
   batch, and fetches its whole skip path in one batch. At 1,000 missed
-  Anchors that is 11 round trips in all instead of 27 one by one
+  Anchors that is 12 round trips in all instead of 28 one by one
   (spec/next/loadsim, with the bounds above). "Sync with nothing new"
   is the parallel probes plus the Inbox listing: 2 RTT.
 - A step whose inputs are known in advance (path index, roster pages,
