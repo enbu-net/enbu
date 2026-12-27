@@ -7,9 +7,9 @@ description: Restore the desktop and VS Code frontend bundles of these web sourc
 # organization's shared runners (20 jobs at once). A pull request that changes
 # web/ builds in the first job to get there and caches the result for its
 # later runs; jobs that start before that cache exists build their own copy.
-# macOS and Windows take one to two minutes for that, so they wait a moment
-# for the copy a Linux job of the same run caches: the bundles are the same on
-# every OS, as the release's cross-built Windows app has them.
+# Windows takes over a minute for that, so it waits a moment for the copy a
+# Linux job of the same run caches: the bundles are the same on every OS, as
+# the release's cross-built Windows app has them.
 runs:
   using: composite
   steps:
@@ -25,12 +25,12 @@ runs:
         key: frontend-dist-${{ hashFiles('web/**', 'aqua.yaml', 'Taskfile.yaml') }}
 
     - name: Wait for a Linux job to cache the bundles (1/2)
-      if: runner.os != 'Linux' && steps.restore.outputs.cache-hit != 'true'
+      if: runner.os == 'Windows' && steps.restore.outputs.cache-hit != 'true'
       shell: bash
       run: sleep 20
     - name: Restore the frontend bundles of a Linux job (1/2)
       id: linux-1
-      if: runner.os != 'Linux' && steps.restore.outputs.cache-hit != 'true'
+      if: runner.os == 'Windows' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/restore@v6.1.0
       with:
         path: |
@@ -41,12 +41,12 @@ runs:
         key: ${{ steps.restore.outputs.cache-primary-key }}
 
     - name: Wait for a Linux job to cache the bundles (2/2)
-      if: runner.os != 'Linux' && steps.restore.outputs.cache-hit != 'true' && steps.linux-1.outputs.cache-hit != 'true'
+      if: runner.os == 'Windows' && steps.restore.outputs.cache-hit != 'true' && steps.linux-1.outputs.cache-hit != 'true'
       shell: bash
       run: sleep 20
     - name: Restore the frontend bundles of a Linux job (2/2)
       id: linux-2
-      if: runner.os != 'Linux' && steps.restore.outputs.cache-hit != 'true' && steps.linux-1.outputs.cache-hit != 'true'
+      if: runner.os == 'Windows' && steps.restore.outputs.cache-hit != 'true' && steps.linux-1.outputs.cache-hit != 'true'
       uses: actions/cache/restore@v6.1.0
       with:
         path: |

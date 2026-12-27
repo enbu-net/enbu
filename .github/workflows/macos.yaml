@@ -1,0 +1,120 @@
+name: macOS
+
+# Not a pull request check. In December 2026 almost half of the macOS jobs
+# waited 5, 10 or 15 minutes for GitHub to find them a runner, and it cancels
+# those still waiting after 15, so that one job decided how long a pull request
+# took. A merge that changes what behaves differently on macOS runs this on
+# main instead, and so does every night; GitHub notifies whoever merged when it
+# fails. To test a branch on macOS before its merge, run this workflow on it.
+on:
+  push:
+    branches: [main]
+    paths:
+      # The desktop app and its web UI.
+      - desktop/**
+      - web/**
+      - packaging/**
+      - tools/wails3/**
+      - pkg/selfupdate/**
+      # OS keyrings, files, processes and the storage race tests.
+      - pkg/identity/**
+      - pkg/keystore/**
+      - pkg/auth/**
+      - pkg/winbridge/**
+      - pkg/signing/**
+      - pkg/age/**
+      - pkg/storage/**
+      - pkg/process/**
+      - pkg/fsutil/**
+      - pkg/clock/**
+      - pkg/config/**
+      - test/identitye2e/**
+      # Go files built only for some systems.
+      - '**/*_darwin.go'
+      - '**/*_darwin_test.go'
+      - '**/*_unix.go'
+      - '**/*_unix_test.go'
+      - '**/*_other.go'
+      - '**/*_other_test.go'
+      - '**/*_bsd.go'
+      - '**/*_bsd_test.go'
+      # What the job itself is made of.
+      - go.mod
+      - go.sum
+      - Taskfile.yaml
+      - aqua.yaml
+      - .github/workflows/macos.yaml
+      - .github/actions/**
+  schedule:
+    # Off the hour, between the other nightly runs.
+    - cron: '22 14 * * *' # 23:22 Asia/Tokyo
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # The composite actions pull their bundles from GHCR.
+  packages: read
+
+env:
+  # The same Go experiments as Taskfile.yaml (pkg/secretmem).
+  GOEXPERIMENT: runtimesecret
+  AQUA_GITHUB_TOKEN: ${{ github.token }}
+  # Reuse the results the nightly run cached, as ci.yaml does.
+  ENBU_TEST_SHUFFLE: ""
+
+jobs:
+  native:
+    name: macOS (arm64)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      ENBU_FRONTEND_PREBUILT: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - parallel:
+          - uses: $/.github/actions/setup-go
+          - uses: $/.github/actions/setup-tools
+
+      - uses: $/.github/actions/frontend-dist
+
+      # The identity tests share the OS keyring and stay in order; nothing
+      # else here touches it.
+      - parallel:
+          - name: Test core
+            run: task core/test
+          - name: Identity E2E and package tests with native OS keyring
+            run: |
+              task identity/test/e2e
+              go test -v ./pkg/identity
+          # Core runs pkg/storage without cgo, so the race detector covers it here.
+          - name: Storage race tests
+            run: go test -v -race ./pkg/storage/...
+          - name: Build desktop app
+            env:
+              CGO_ENABLED: '1'
+            run: task gui/build
+
+      - name: Native GUI smoke (macOS)
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          SECONDS=0
+          runner="$RUNNER_TEMP/enbu-gui-smoke"
+          xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o "$runner"
+          if "$runner" --preflight; then
+            :
+          else
+            rc=$?
+            if [ "$rc" -ne 77 ]; then exit "$rc"; fi
+            echo 'macOS native GUI: **NOT RUN** (interactive session or Accessibility unavailable).' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash desktop/smoke/stage-macos.sh desktop/wails/build/bin/enbu-desktop.app "$runner"
+          printf 'macOS native GUI: **PASS** (%s s, includes DMG preparation and Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && github.event_name != 'push'

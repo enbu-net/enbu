@@ -29,7 +29,19 @@ func usesAction(step *yaml.Node, name string) bool {
 // every pull request compiled everything.
 func TestFailedJobsOnMainStillSaveTheirGoCaches(t *testing.T) {
 	t.Parallel()
-	jobs := field(readYAML(t, "../../.github/workflows/ci.yaml"), "jobs")
+	checked := 0
+	const failed = "(failure() || cancelled()) && github.ref == 'refs/heads/main'"
+	for name, condition := range map[string]string{"ci.yaml": failed, "macos.yaml": failed + " && github.event_name != 'push'"} {
+		checked += checkSaveGo(t, name, condition)
+	}
+	if checked < 2 {
+		t.Fatal("no job sets up Go")
+	}
+}
+
+func checkSaveGo(t *testing.T, workflow, condition string) int {
+	t.Helper()
+	jobs := field(readYAML(t, "../../.github/workflows/"+workflow), "jobs")
 	checked := 0
 	for i := 0; i < len(jobs.Content); i += 2 {
 		steps := jobSteps(jobs.Content[i+1])
@@ -42,13 +54,11 @@ func TestFailedJobsOnMainStillSaveTheirGoCaches(t *testing.T) {
 		}
 		checked++
 		last := steps[len(steps)-1]
-		if !usesAction(last, "save-go") || field(last, "if").Value != "(failure() || cancelled()) && github.ref == 'refs/heads/main'" {
+		if !usesAction(last, "save-go") || field(last, "if").Value != condition {
 			t.Errorf("%s loses its Go caches when a nightly run fails: end it with save-go", jobs.Content[i].Value)
 		}
 	}
-	if checked == 0 {
-		t.Fatal("no job sets up Go")
-	}
+	return checked
 }
 
 // The Go unit job leaves out the packages that other jobs run; each must be

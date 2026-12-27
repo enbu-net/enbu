@@ -183,9 +183,10 @@ runs:
     # the entry holds one night's packages instead of every version of the
     # last few days, and pull requests unpack less (time that dominated the
     # Windows and macOS jobs). The key is new on every run, so the restore
-    # misses and the post step saves what this run built.
+    # misses and the post step saves what this run built. A merge (macos.yaml)
+    # restores like a pull request, or each would add an entry.
     - name: Save the Go caches on main
-      if: inputs.cache == 'true' && github.ref == 'refs/heads/main'
+      if: inputs.cache == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'push'
       uses: actions/cache@v6.1.0
       with:
         path: |
@@ -195,7 +196,7 @@ runs:
           !${{ steps.go.outputs.modules }}/cache/download/**/*.zip
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Restore the Go caches
-      if: inputs.cache == 'true' && github.ref != 'refs/heads/main'
+      if: inputs.cache == 'true' && (github.ref != 'refs/heads/main' || github.event_name == 'push')
       uses: actions/cache/restore@v6.1.0
       with:
         path: |

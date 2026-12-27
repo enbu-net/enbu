@@ -1,3 +1,5 @@
+import pytest
+
 import spec_next
 
 
@@ -19,3 +21,11 @@ def test_only_a_reported_violation_reaches_a_probe():
     assert spec_next.passed(probe, 1, "[violation] Found an issue")
     assert not spec_next.passed(probe, 1, "error: parsing failed")
     assert not spec_next.passed(probe, 0, "[ok] No violation found")
+
+
+def test_the_shards_run_every_check_once():
+    found = spec_next.checks("a b c", "a:p b:q", "a:broken", 1, 1)
+    dealt = [c for shard in range(4) for c in spec_next.shard_of(found, shard, 4)]
+    assert sorted(dealt, key=found.index) == found
+    with pytest.raises(ValueError):
+        spec_next.shard_of(found, 4, 4)

@@ -81,7 +81,7 @@ func TestImDiskIsNotInstalledOnARM64(t *testing.T) {
 }
 
 // A cache key fixed by go.sum is saved once and restored unchanged forever.
-// main saves a new entry on every run; every other run only restores.
+// main's nightly and manual runs save a new entry; every other run only restores.
 func TestOnlyMainSavesTheGoCaches(t *testing.T) {
 	t.Parallel()
 	steps := field(field(readYAML(t, "../../.github/actions/setup-go/action.yaml"), "runs"), "steps")
@@ -89,8 +89,8 @@ func TestOnlyMainSavesTheGoCaches(t *testing.T) {
 		t.Fatal("actions/setup-go saves its own immutable cache")
 	}
 	want := map[string]string{
-		"actions/cache@":         "inputs.cache == 'true' && github.ref == 'refs/heads/main'",
-		"actions/cache/restore@": "inputs.cache == 'true' && github.ref != 'refs/heads/main'",
+		"actions/cache@":         "inputs.cache == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'push'",
+		"actions/cache/restore@": "inputs.cache == 'true' && (github.ref != 'refs/heads/main' || github.event_name == 'push')",
 	}
 	for _, step := range steps.Content[1:] {
 		node := field(step, "uses")

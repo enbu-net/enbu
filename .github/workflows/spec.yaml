@@ -27,8 +27,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One after another these took 20 minutes and more. Each job prepares in half
-  # a minute and keeps its runner's four CPUs busy for two.
+  # One after another these took 20 minutes and more, so each job runs a part
+  # that keeps the four CPUs of its runner busy for about two minutes.
   model:
     name: Protocol model (${{ matrix.name }})
     if: github.event.action != 'closed'
@@ -40,14 +40,27 @@ jobs:
         include:
           - name: proofs and examples
             check: proofs
-          - name: next protocol
+          - name: next protocol, 1/3
             check: next
-          - name: lifecycle, 1/2
+            shard: 0
+          - name: next protocol, 2/3
+            check: next
+            shard: 1
+          - name: next protocol, 3/3
+            check: next
+            shard: 2
+          - name: lifecycle, 1/4
             check: lifecycle
             shard: 0
-          - name: lifecycle, 2/2
+          - name: lifecycle, 2/4
             check: lifecycle
             shard: 1
+          - name: lifecycle, 3/4
+            check: lifecycle
+            shard: 2
+          - name: lifecycle, 4/4
+            check: lifecycle
+            shard: 3
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -77,17 +90,16 @@ jobs:
             if: matrix.check == 'proofs'
             run: task spec/load
 
-      # Its last step holds most of the time, so its transitions are shared out.
+      # Its last two steps hold most of the time, so they are shared out.
       - name: Check Artifact outbox, repeated cuts and recovery
         if: matrix.check == 'lifecycle'
-        run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12 SHARD=${{ matrix.shard }} SHARDS=2
+        run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12 SHARD=${{ matrix.shard }} SHARDS=4
 
       - name: Explore the next-protocol models and their probes
-        if: matrix.check == 'next' && github.event_name == 'pull_request'
-        run: task spec/next STEPS=20 SAMPLES=20000
-      # Includes the next-protocol models.
+        if: matrix.check == 'next'
+        run: task spec/next STEPS=20 SAMPLES=20000 SHARD=${{ matrix.shard }} SHARDS=3
       - name: Explore longer Artifact histories
-        if: matrix.check == 'next' && github.event_name != 'pull_request'
+        if: matrix.check == 'next' && matrix.shard == 0 && github.event_name != 'pull_request'
         run: task spec/simulate STEPS=20 SAMPLES=20000
 
       - name: Upload the counterexample

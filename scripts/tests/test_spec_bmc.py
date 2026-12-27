@@ -18,23 +18,29 @@ def options(length: int, part: int, parts: int) -> tuple[re.Pattern, re.Pattern]
     )
 
 
+def owners(pattern: int, word: str) -> int:
+    return sum(
+        options(12, part, 16)[pattern].fullmatch(word) is not None
+        for part in range(1, 16)
+    )
+
+
 def test_the_parts_check_every_transition_of_the_last_step_once():
-    for transition in range(100):
-        owners = [
-            part
-            for part in range(1, 8)
-            if options(12, part, 8)[1].fullmatch(f"12->{transition}")
-        ]
-        assert len(owners) == 1
+    assert all(owners(1, f"12->{n}") == 1 for n in range(100))
+    assert all(owners(0, f"12->state{n}") == 15 for n in range(100))
 
 
-def test_the_parts_take_every_earlier_transition_but_leave_its_invariants_to_part_0():
-    assert spec_bmc.tuning(12, 0, 8) == ["--length=11"]
-    for part in range(1, 8):
-        invariants, transitions = options(12, part, 8)
-        assert all(transitions.fullmatch(f"{step}->7") for step in range(12))
-        assert not any(invariants.fullmatch(f"{step}->state0") for step in range(12))
-        assert invariants.fullmatch("12->state0")
+def test_the_parts_check_every_invariant_of_the_step_before_once():
+    for kind in ("state", "action"):
+        assert all(owners(0, f"11->{kind}{n}") == 1 for n in range(100))
+
+
+def test_the_parts_leave_earlier_invariants_to_part_0():
+    assert spec_bmc.tuning(12, 0, 16) == ["--length=10"]
+    for step in range(12):
+        assert owners(1, f"{step}->7") == 15
+    for step in range(11):
+        assert owners(0, f"{step}->state0") == 0
 
 
 def test_the_shards_run_every_part_once():

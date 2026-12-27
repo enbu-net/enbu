@@ -34,7 +34,8 @@ models and the tools that check them, and nightly. The checks read no Go
 code, so a pull request that changes the protocol in code must change its
 model too for them to say anything about it.
 
-`artifact_lifecycle` is checked in eight parts on two runners
-(`SHARD` and `SHARDS` of `task spec/bmc`, [spec_bmc.py](../scripts/spec_bmc.py)):
-one for the first eleven steps, and seven that share out the transitions of
-the twelfth. Together they check what one run would.
+`artifact_lifecycle` is checked in sixteen parts on four runners (`SHARD` and
+`SHARDS` of `task spec/bmc`, [spec_bmc.py](../scripts/spec_bmc.py)): one for
+the first ten steps, and fifteen that share out the invariants of the
+eleventh and the transitions of the twelfth. Together they check what one
+run would.

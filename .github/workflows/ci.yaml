@@ -52,12 +52,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.select.outputs.code }}
-      desktop: ${{ steps.select.outputs.desktop }}
       windows_gui: ${{ steps.select.outputs.windows_gui }}
       identity: ${{ steps.select.outputs.identity }}
       web: ${{ steps.select.outputs.web }}
       renovate: ${{ steps.select.outputs.renovate }}
-      macos: ${{ steps.select.outputs.macos }}
     steps:
       # The merge commit of the pull request and its first parent, the base tip.
       - uses: actions/checkout@v7.0.1
@@ -95,16 +93,13 @@ jobs:
       - uses: $/.github/actions/save-go
         if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
-  # macOS and Windows runners are the scarcest (the organization runs only a
-  # few at once, so a pull request's jobs queued for minutes behind other
-  # pull requests') and the slowest to prepare. Each OS gets one job that
-  # prepares once and runs that OS's checks side by side: the core packages
-  # every time; Identity E2E with the native keyring and the storage race
-  # tests when the pull request touches them (scripts/ci_changes.py); and on
-  # macOS the desktop app, which links WebKit with cgo, when it touches that
-  # (Linux cross-builds the Windows app). Windows ARM64 runs the same Go code
-  # as Windows x64 and fails only where the architecture differs, so the
-  # nightly run on main tests its core packages.
+  # Each Windows runner prepares once and runs that system's checks side by
+  # side: the core packages every time, and Identity E2E with the native keyring
+  # and the storage race tests when the pull request touches them
+  # (scripts/ci_changes.py). Windows ARM64 runs the same Go code as Windows x64
+  # and fails only where the architecture differs, so the nightly run on main
+  # tests its core packages. macOS has its own workflow (macos.yaml), which no
+  # pull request waits for.
   native:
     name: ${{ matrix.name }}
     needs: [changes]
@@ -114,35 +109,21 @@ jobs:
     env:
       ENBU_FRONTEND_PREBUILT: "1"
       IDENTITY: ${{ matrix.identity && needs.changes.outputs.identity == 'true' }}
-      DESKTOP: ${{ matrix.desktop && needs.changes.outputs.desktop == 'true' }}
       WINDOWS_GUI: ${{ matrix.runner == 'windows-2025' && needs.changes.outputs.windows_gui == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        # macOS runners are the scarcest, so a pull request runs the macOS
-        # row only when it changes what behaves differently there (the macos
-        # area of scripts/ci_changes.py); the nightly run on main always does.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && (needs.changes.outputs.macos == 'true' && '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]' || '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false}]') || '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"Windows (arm64)","runner":"windows-11-arm","identity":false,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"Windows (x64)","runner":"windows-2025","identity":true}]' || '[{"name":"Windows (x64)","runner":"windows-2025","identity":true},{"name":"Windows (arm64)","runner":"windows-11-arm","identity":false}]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       # Concurrent composite preparation races the runner's event.json on
-      # Windows (run 42394154896 / job 128467827950). Keep Windows setup serial
-      # until the runner fixes that shared-file lock; Unix setup remains parallel.
-      - parallel:
-          - uses: $/.github/actions/setup-go
-            if: runner.os != 'Windows'
-
-          - uses: $/.github/actions/setup-tools
-            if: runner.os != 'Windows'
-
+      # Windows (run 42394154896 / job 128467827950), so it stays serial until
+      # the runner fixes that shared-file lock.
       - uses: $/.github/actions/setup-go
-        if: runner.os == 'Windows'
-
       - uses: $/.github/actions/setup-tools
-        if: runner.os == 'Windows'
 
       - name: Probe Windows UI session
         if: env.WINDOWS_GUI == 'true'
@@ -161,7 +142,7 @@ jobs:
           'available=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - uses: $/.github/actions/frontend-dist
-        if: env.DESKTOP == 'true' || steps.windows-ui.outputs.available == 'true'
+        if: steps.windows-ui.outputs.available == 'true'
 
       # The identity tests share the OS keyring and stay in order; nothing
       # else here touches it.
@@ -179,10 +160,10 @@ jobs:
             if: env.IDENTITY == 'true'
             run: go test -v -race ./pkg/storage/...
           - name: Build desktop app
-            if: env.DESKTOP == 'true' || steps.windows-ui.outputs.available == 'true'
+            if: steps.windows-ui.outputs.available == 'true'
             shell: bash
             env:
-              CGO_ENABLED: ${{ runner.os == 'Windows' && '0' || '1' }}
+              CGO_ENABLED: '0'
             run: task gui/build
 
       # Run on the already-selected native rows, using the build above. A missing
@@ -297,27 +278,6 @@ jobs:
           $details = Join-Path $env:RUNNER_TEMP 'enbu-install-diagnostics'
           & ./desktop/smoke/windows.ps1 -Install -App $exe -Diagnostics $details | Out-Host
           "Windows install and uninstall: **PASS** ($([int]$clock.Elapsed.TotalSeconds) s, includes the build)." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-
-      - name: Native GUI smoke (macOS)
-        if: env.DESKTOP == 'true'
-        id: macos-smoke
-        shell: bash
-        timeout-minutes: 2
-        run: |
-          set -euo pipefail
-          SECONDS=0
-          runner="$RUNNER_TEMP/enbu-gui-smoke"
-          xcrun swiftc -swift-version 5 -O desktop/smoke/macos.swift -o "$runner"
-          if "$runner" --preflight; then
-            :
-          else
-            rc=$?
-            if [ "$rc" -ne 77 ]; then exit "$rc"; fi
-            echo 'macOS native GUI: **NOT RUN** (interactive session or Accessibility unavailable).' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          bash desktop/smoke/stage-macos.sh desktop/wails/build/bin/enbu-desktop.app "$runner"
-          printf 'macOS native GUI: **PASS** (%s s, includes DMG preparation and Swift driver build).\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep a native UI failure screenshot
         if: failure() && steps.windows-smoke.outcome == 'failure'
@@ -631,7 +591,7 @@ jobs:
         if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
   # The Linux app, its packages and the Windows app (no cgo, cross-built as
-  # the release does); macOS builds its app in its native job.
+  # the release does); macos.yaml builds the macOS app.
   desktop:
     name: Desktop build
     needs: [changes]

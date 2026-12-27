@@ -2,8 +2,8 @@
 
 `code` is false only when every changed path is documentation, so a docs-only
 change skips the builds and tests. The AREAS outputs hold back the slow jobs
-that check one part of the code (macOS and Windows runners above all) unless
-the pull request changes that part. Scheduled and manual runs on main run
+that check one part of the code (the Windows runner's above all) unless the
+pull request changes that part. Scheduled and manual runs on main run
 everything. The reproducible-build comparison is not part of CI: the release
 workflow runs it, and its dry run checks it before a release.
 """
@@ -30,32 +30,19 @@ SHARED = re.compile(
 
 # Jobs a pull request runs only when it changes what they check; the nightly
 # run on main runs them all.
-#   desktop: the desktop app on macOS (Linux builds it, and cross-builds the
-#            Windows one, every time; Core compiles desktop/ on every OS)
-#   windows_gui: desktop paths, the Windows installer and the Windows native
-#            test fixtures; this does not add a macOS runner for a
-#            Windows-only input
-#   identity: OS keyrings, TPM and the storage race tests on macOS and Windows,
-#            selected by the packages that behave differently per OS (Linux
-#            runs Identity E2E every time, and Core runs app/ and desktop/ on
-#            macOS and Windows on every pull request)
-#   macos: the whole macOS job (core tests included), whose runners are the
-#          scarcest: a pull request waited over an hour for one. It runs
-#          when the desktop or identity areas run, or a Go file built only
-#          for some systems (_darwin, _unix, _other, _bsd) changes; the
-#          nightly run on main covers everything else on macOS.
+#   windows_gui: the desktop app, its web UI, the Windows installer and the
+#            Windows native test fixtures
+#   identity: OS keyrings, TPM and the storage race tests on Windows, selected
+#            by the packages that behave differently per OS (Linux runs
+#            Identity E2E every time, and Core runs app/ and desktop/ on
+#            Windows on every pull request)
 #   web: the GUI properties exploration of the browser preview
 #   renovate: the Renovate configuration
-DESKTOP = r"desktop/.*|web/.*|packaging/.*|tools/wails3/.*|pkg/selfupdate/.*"
-WINDOWS_ONLY = r"pkg/wininstall/.*|test/nativegui/.*"
+WINDOWS_GUI = r"(desktop|web|packaging|tools/wails3|pkg/(selfupdate|wininstall)|test/nativegui)/.*"
 IDENTITY = r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process|fsutil|clock|config)/.*|test/identitye2e/.*"
 AREAS = {
-    "desktop": re.compile(DESKTOP),
-    "windows_gui": re.compile(rf"{DESKTOP}|{WINDOWS_ONLY}"),
+    "windows_gui": re.compile(WINDOWS_GUI),
     "identity": re.compile(IDENTITY),
-    "macos": re.compile(
-        rf"{DESKTOP}|{IDENTITY}|.*_(darwin|unix|other|bsd)(_test)?\.go"
-    ),
     "web": re.compile(r"web/.*"),
     "renovate": re.compile(r"renovate\.json"),
 }

@@ -1,19 +1,22 @@
-"""Explore the next-protocol models (spec/next), several at once.
+"""Explore the next-protocol models (spec/next), or one shard of the runs.
 
 Usage: spec_next.py --steps N --samples N --probe-samples N --backend NAME
+                    [--shard I --shards N]
                     --models "M ..." --probes "M:INVARIANT ..." --mutants "FILE:MODULE ..."
 
 Every model must keep `safety`. A probe names a situation the exploration must
 reach, and a mutant is a model with one rule dropped: quint must report a
 violation of each. Only a reported invariant violation counts; any other
 failure (a model or tool error) fails the run instead of passing as "reached".
+
+The runs follow one another, because each uses every CPU already; shards are
+for separate machines.
 """
 
 import argparse
-import os
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+import time
 from dataclasses import dataclass
 
 VIOLATION = "[violation] Found"
@@ -32,7 +35,7 @@ class Check:
 def checks(
     models: str, probes: str, mutants: str, samples: int, probe_samples: int
 ) -> list[Check]:
-    """Every run, the long safety ones first so none is left alone at the end."""
+    """Every run. The models come first, so shards deal out the long ones evenly."""
     found = [
         Check(f"model {m}", m, m, "safety", samples, False) for m in models.split()
     ]
@@ -49,6 +52,12 @@ def checks(
     return found
 
 
+def shard_of(all_checks: list[Check], shard: int, shards: int) -> list[Check]:
+    if shards < 1 or not 0 <= shard < shards:
+        raise ValueError(f"shard {shard} of {shards} does not exist")
+    return all_checks[shard::shards]
+
+
 def passed(check: Check, code: int, output: str) -> bool:
     return VIOLATION in output if check.violated else code == 0
 
@@ -59,9 +68,16 @@ def main() -> int:
         parser.add_argument(f"--{name}", type=int, required=True)
     for name in ("backend", "models", "probes", "mutants"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
     args = parser.parse_args()
 
-    def run(check: Check) -> tuple[Check, int, str]:
+    todo = checks(
+        args.models, args.probes, args.mutants, args.samples, args.probe_samples
+    )
+    failed = []
+    for check in shard_of(todo, args.shard, args.shards):
+        started = time.monotonic()
         done = subprocess.run(
             [
                 "quint",
@@ -78,19 +94,12 @@ def main() -> int:
             stderr=subprocess.STDOUT,
             text=True,
         )
-        return check, done.returncode, done.stdout
-
-    todo = checks(
-        args.models, args.probes, args.mutants, args.samples, args.probe_samples
-    )
-    failed = []
-    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
-        for check, code, output in pool.map(run, todo):
-            if passed(check, code, output):
-                print(f"ok   {check.label}", flush=True)
-                continue
-            failed.append(check.label)
-            print(f"FAIL {check.label} (exit {code})\n{output}", flush=True)
+        seconds = time.monotonic() - started
+        if passed(check, done.returncode, done.stdout):
+            print(f"ok   {check.label} ({seconds:.0f} s)", flush=True)
+            continue
+        failed.append(check.label)
+        print(f"FAIL {check.label} (exit {done.returncode})\n{done.stdout}", flush=True)
     if failed:
         print("Failed: " + ", ".join(failed), file=sys.stderr)
     return int(bool(failed))

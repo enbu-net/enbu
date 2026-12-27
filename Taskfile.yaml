@@ -148,6 +148,9 @@ tasks:
       # are then still found on every run.
       PROBE_SAMPLES: '{{.PROBE_SAMPLES | default "200000"}}'
       BACKEND: '{{.BACKEND | default "rust"}}'
+      # CI deals the runs out to SHARDS runners.
+      SHARD: '{{.SHARD | default "0"}}'
+      SHARDS: '{{.SHARDS | default "1"}}'
       PROBES: >-
         next_authority:noConcurrentGrants next_authority:noTermHalt next_authority:noRootHalt
         next_authority:noAdoptionAfterRemoval next_authority:noReviewedEmergency next_authority:noRecoveryRoot next_authority:noCarriedGrant next_authority:noEndedPin next_authority:noWriteOnlyRevocation
@@ -166,7 +169,7 @@ tasks:
       - >-
         python3 scripts/spec_next.py --steps {{.STEPS}} --samples {{.SAMPLES}} --probe-samples {{.PROBE_SAMPLES}} --backend {{.BACKEND}}
         --models 'next_cut next_keys next_authority next_gc next_history next_display_history next_catchup next_recovery'
-        --probes '{{.PROBES}}' --mutants '{{.MUTANTS}}'
+        --probes '{{.PROBES}}' --mutants '{{.MUTANTS}}' --shard {{.SHARD}} --shards {{.SHARDS}}
 
   cli/test:
     desc: Run all CLI tests
