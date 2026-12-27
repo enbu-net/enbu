@@ -6,14 +6,21 @@ permissions:
   contents: read
   packages: read
 jobs:
-  mac:
+  spec:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
-        label: [macos-14, macos-15, macos-26]
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
-    runs-on: ${{ matrix.label }}
-    timeout-minutes: 2
+        include:
+          - {name: life0, run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12 SHARD=0 SHARDS=2}
+          - {name: life1, run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12 SHARD=1 SHARDS=2}
+          - {name: next, run: task spec/next STEPS=20 SAMPLES=20000}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     steps:
-      - run: sw_vers; xcodebuild -version; go version || true
+      - uses: actions/checkout@v7.0.1
+      - uses: $/.github/actions/setup-tools
+        with:
+          cache-scope: model
+      - uses: $/.github/actions/spec-tools
+      - run: time ${{ matrix.run }}

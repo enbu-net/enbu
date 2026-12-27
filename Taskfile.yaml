@@ -98,7 +98,9 @@ tasks:
       - mkdir -p '{{.OUT}}'
       - cp 'spec/{{.MODULE}}.qnt' '{{.OUT}}/'
       - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main {{.MODULE}} '{{.OUT}}/{{.MODULE}}.qnt' > '{{.OUT}}/{{.MODULE}}.tla'
-      - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
+      # With SHARDS, shard SHARD of a long check, split into parts that run at once (scripts/spec_bmc.py).
+      - |
+        {{if .SHARDS}}python3 scripts/spec_bmc.py '{{.OUT}}' {{.MODULE}} {{.LENGTH}} {{.SHARD}} {{.SHARDS}} -- apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}}{{else}}cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla{{end}}
 
   spec/tamarin:
     desc: Prove the Tamarin lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures, hybrid wraps) and of the next protocol in spec/next (key tree; Root updates and Grants against stolen keys and Recovery Codes; threshold 2; handover) for unbounded sessions; needs tamarin-prover and maude
@@ -161,26 +163,10 @@ tasks:
         next_keys:next_keys_keepPersonKey next_keys:next_keys_reuseSeed next_keys:next_keys_pinApproval next_keys:next_keys_keepApproval
         next_catchup:next_catchup_landOnly next_catchup:next_catchup_storedSkips next_catchup:next_catchup_overshoot
     cmds:
-      - for: [next_cut, next_authority, next_gc, next_recovery, next_history, next_keys, next_display_history, next_catchup]
-        cmd: quint run spec/next/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
-      # A probe names a situation the safety run must reach; finding no
-      # violation means the exploration stopped reaching it. Only a reported
-      # invariant violation counts: any other failure (a model or tool
-      # error) fails the task instead of passing as "reached".
-      - for: { var: PROBES, split: ' ' }
-        cmd: >-
-          m='{{splitList ":" .ITEM | first}}' p='{{splitList ":" .ITEM | last}}';
-          out=$(quint run "spec/next/$m.qnt" --main "$m" --backend={{.BACKEND}} --invariant="$p"
-          --max-steps={{.STEPS}} --max-samples={{.PROBE_SAMPLES}} 2>&1) || true;
-          case "$out" in *'[violation] Found'*) ;; *)
-          printf '%s\n' "$out" | tail -n 5 >&2; echo "probe $m.$p was not reached" >&2; exit 1;; esac
-      - for: { var: MUTANTS, split: ' ' }
-        cmd: >-
-          f='{{splitList ":" .ITEM | first}}' m='{{splitList ":" .ITEM | last}}';
-          out=$(quint run "spec/next/$f.qnt" --main "$m" --backend={{.BACKEND}} --invariant=safety
-          --max-steps={{.STEPS}} --max-samples={{.PROBE_SAMPLES}} 2>&1) || true;
-          case "$out" in *'[violation] Found'*) ;; *)
-          printf '%s\n' "$out" | tail -n 5 >&2; echo "mutant $m was not caught" >&2; exit 1;; esac
+      - >-
+        python3 scripts/spec_next.py --steps {{.STEPS}} --samples {{.SAMPLES}} --probe-samples {{.PROBE_SAMPLES}} --backend {{.BACKEND}}
+        --models 'next_cut next_keys next_authority next_gc next_history next_display_history next_catchup next_recovery'
+        --probes '{{.PROBES}}' --mutants '{{.MUTANTS}}'
 
   cli/test:
     desc: Run all CLI tests
