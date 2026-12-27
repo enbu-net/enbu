@@ -8,7 +8,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/deploymenttheory/go-sdk-vtpm2 v1.0.2
 	github.com/ebitengine/purego v0.11.3
-	github.com/enbu-net/miniocir v0.0.0-20261213100012-f48fecfdf9ba
+	github.com/enbu-net/miniocir v0.0.0-20261215171656-f68888e0ea30
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/go-ole/go-ole v1.3.0
 	github.com/goccy/tobari v0.14.0
