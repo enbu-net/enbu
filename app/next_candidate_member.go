@@ -106,7 +106,7 @@ type NextCandidateMember struct {
 }
 
 func NewNextCandidateMember(service *nextmemberflow.Service, owner NextCandidateMemberIdentity, expected *nexttrust.CandidatePinValue, runtime CandidateMemberRuntime, resolve CandidateMemberCommitResolver, signer CandidateMemberSigner) (*NextCandidateMember, error) {
-	if service == nil || owner.Workspace == (nextwire.WorkspaceID{}) || owner.Scope == (nextwire.ScopeID{}) || owner.Device == (nextwire.DeviceID{}) || expected == nil || expected.Workspace != owner.Workspace || expected.Scope != owner.Scope || expected.Anchor.Statement == (nextwire.StatementID{}) || expected.Anchor.Object == (nextwire.ObjectID{}) || expected.Term == 0 || expected.Sequence == 0 || runtime == nil || resolve == nil || signer == nil {
+	if service == nil || !memberOwnerValid(owner, expected, runtime, resolve, signer) {
 		return nil, memberInvalid()
 	}
 	return &NextCandidateMember{service: service, owner: owner, expected: *expected, runtime: runtime, resolve: resolve, signer: signer}, nil
@@ -118,11 +118,17 @@ func memberInvalid() error {
 func memberConflict() error {
 	return apperr.New(apperr.CodeConflict, "candidate member position changed", nil)
 }
-func (w *NextCandidateMember) scope(ctx context.Context, pos NextCandidateMemberPosition) (*nextmemberflow.ScopeContext, error) {
-	if w == nil || w.service == nil || pos.Anchor == (nextwire.StatementID{}) || pos.Term == 0 || pos.Sequence == 0 {
+
+// Both candidate ports use one exact owner/position contract, independent
+// of their borrowed Reader or buffered data transport.
+func memberOwnerValid(owner NextCandidateMemberIdentity, expected *nexttrust.CandidatePinValue, runtime CandidateMemberRuntime, resolve CandidateMemberCommitResolver, signer CandidateMemberSigner) bool {
+	return owner.Workspace != (nextwire.WorkspaceID{}) && owner.Scope != (nextwire.ScopeID{}) && owner.Device != (nextwire.DeviceID{}) && expected != nil && expected.Workspace == owner.Workspace && expected.Scope == owner.Scope && expected.Anchor.Statement != (nextwire.StatementID{}) && expected.Anchor.Object != (nextwire.ObjectID{}) && expected.Term != 0 && expected.Sequence != 0 && runtime != nil && resolve != nil && signer != nil
+}
+func memberBoundScope(ctx context.Context, pos NextCandidateMemberPosition, owner NextCandidateMemberIdentity, expected *nexttrust.CandidatePinValue, runtime CandidateMemberRuntime) (*nextmemberflow.ScopeContext, error) {
+	if pos.Anchor == (nextwire.StatementID{}) || pos.Term == 0 || pos.Sequence == 0 {
 		return nil, memberInvalid()
 	}
-	scope, err := w.runtime(ctx)
+	scope, err := runtime(ctx)
 	if err != nil {
 		return nil, memberSafeError(err)
 	}
@@ -130,10 +136,16 @@ func (w *NextCandidateMember) scope(ctx context.Context, pos NextCandidateMember
 		return nil, memberInvalid()
 	}
 	a := scope.Access
-	if a.Device != w.owner.Device || a.Expected != w.expected || a.Expected.Workspace != w.owner.Workspace || a.Expected.Scope != w.owner.Scope || a.Expected.Anchor.Statement != pos.Anchor || a.Expected.Term != pos.Term || a.Expected.Sequence != pos.Sequence {
+	if a.Device != owner.Device || a.Expected != *expected || a.Expected.Workspace != owner.Workspace || a.Expected.Scope != owner.Scope || a.Expected.Anchor.Statement != pos.Anchor || a.Expected.Term != pos.Term || a.Expected.Sequence != pos.Sequence {
 		return nil, memberConflict()
 	}
 	return scope, nil
+}
+func (w *NextCandidateMember) scope(ctx context.Context, pos NextCandidateMemberPosition) (*nextmemberflow.ScopeContext, error) {
+	if w == nil || w.service == nil {
+		return nil, memberInvalid()
+	}
+	return memberBoundScope(ctx, pos, w.owner, &w.expected, w.runtime)
 }
 
 func (w *NextCandidateMember) Begin(ctx context.Context, input NextCandidateMemberBegin) (NextCandidateMemberResult, error) {
