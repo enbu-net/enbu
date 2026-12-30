@@ -31,7 +31,7 @@
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
-    "@antithesishq/bombadil": "0.8.1",
+    "@antithesishq/bombadil": "0.9.0",
     "@inlang/paraglide-js": "3.2.2",
     "@inlang/plugin-message-format": "4.6.4",
     "@pandacss/dev": "2.5.0",
