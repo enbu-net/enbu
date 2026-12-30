@@ -43,13 +43,14 @@ jobs:
     outputs:
       run: ${{ steps.passed.outputs.count == '0' }}
     steps:
+      # Test when the lookup fails: another macOS run costs less than none.
       - id: passed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           count=0
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yaml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq .total_count)
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yaml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq .total_count) || count=0
           fi
           echo "count=$count" >> "$GITHUB_OUTPUT"
 

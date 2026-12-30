@@ -90,11 +90,18 @@ func TestPackagesLeftOutOfTheGoUnitJobRunElsewhere(t *testing.T) {
 // before the nightly run on main.
 func TestMacOSRunsOnlyNightlyOrByHand(t *testing.T) {
 	t.Parallel()
-	on := field(readYAML(t, "../../.github/workflows/macos.yaml"), "on")
+	root := readYAML(t, "../../.github/workflows/macos.yaml")
+	on := field(root, "on")
 	if field(on, "schedule") == nil || field(on, "workflow_dispatch") == nil || len(on.Content) != 4 {
 		t.Fatal("macOS must run nightly and by hand only")
 	}
 	if len(field(on, "schedule").Content) < 2 {
 		t.Fatal("a night in which GitHub finds no macOS runner needs another try")
+	}
+	// The later tries wait for the earlier ones and skip a commit that passed.
+	native := field(field(root, "jobs"), "native")
+	if field(root, "concurrency") == nil || field(native, "needs") == nil || field(native, "if") == nil ||
+		field(native, "if").Value != "needs.untested.outputs.run == 'true'" {
+		t.Fatal("a commit that passed on macOS must not run there again the same night")
 	}
 }
