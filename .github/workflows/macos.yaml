@@ -17,9 +17,10 @@ on:
   workflow_dispatch:
 
 # GitHub starts scheduled runs hours late, so two can come together; the later
-# one waits to see whether the earlier one passed.
+# one waits to see whether the earlier one passed. Of two that wait, GitHub
+# keeps the newer, which is try enough. A run by hand never waits or gives way.
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.event_name == 'schedule' && 'nightly' || github.run_id }}
 
 permissions:
   contents: read
