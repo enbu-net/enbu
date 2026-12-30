@@ -94,4 +94,7 @@ func TestMacOSRunsOnlyNightlyOrByHand(t *testing.T) {
 	if field(on, "schedule") == nil || field(on, "workflow_dispatch") == nil || len(on.Content) != 4 {
 		t.Fatal("macOS must run nightly and by hand only")
 	}
+	if len(field(on, "schedule").Content) < 2 {
+		t.Fatal("a night in which GitHub finds no macOS runner needs another try")
+	}
 }
