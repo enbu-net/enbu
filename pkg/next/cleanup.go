@@ -20,6 +20,8 @@ type discard struct {
 	Count    uint64
 	Ticket   []byte
 	Audience ID
+	// A control may name this stream. Reread its use before deletion.
+	Rewritten bool
 }
 
 func (c *Client) CancelUpload(expected Progress) error {
@@ -74,33 +76,24 @@ func (c *Client) SweepCancelled(ctx context.Context, limit int) (int, error) {
 	if err := c.readdress(ctx); err != nil {
 		return 0, err
 	}
-	remaining := slices.Clone(c.state.Abandoned)
+	queue := slices.Clone(c.state.Abandoned)
+	guards := map[Scope]map[string]bool{}
+	var remaining []discard
 	n := 0
 	var err error
-	for len(remaining) > 0 && n < limit {
-		d := &remaining[0]
-		if d.Count == 0 || d.Stream == (ID{}) || d.Scope == (Scope{}) {
-			return n, ErrInvalid
-		}
-		if len(d.Ticket) > 0 && !same(c.card, c.pinned.Owner) {
-			if err = c.deliverCancellation(ctx, d); err != nil {
-				break
-			}
-			remaining = remaining[1:]
-			n++
-			continue
-		}
+	for len(queue) > 0 && n < limit && err == nil {
+		d := queue[0]
 		var done int
-		done, err = c.eraseParts(ctx, d, limit-n, len(d.Ticket) != 0)
+		done, err = c.sweepOne(ctx, &d, limit-n, guards)
 		n += done
-		if err != nil {
-			break
-		}
-		if d.Count == 0 {
-			remaining = remaining[1:]
+		queue = queue[1:]
+		// A stream still in use, or not yet checked, never stops the others.
+		if d.Count > 0 {
+			remaining = append(remaining, d)
 		}
 	}
-	if n != 0 {
+	remaining = append(remaining, queue...)
+	if n != 0 || len(remaining) != len(c.state.Abandoned) {
 		// Delivery can advance our verified head. Persist progress on
 		// the latest journal, never the snapshot before the refresh.
 		st := c.state
@@ -108,6 +101,38 @@ func (c *Client) SweepCancelled(ctx context.Context, limit int) (int, error) {
 		err = errors.Join(err, c.save(&st))
 	}
 	return n, err
+}
+
+// sweepOne leaves a zero count only when nothing remains for this device.
+func (c *Client) sweepOne(ctx context.Context, d *discard, limit int, guards map[Scope]map[string]bool) (int, error) {
+	if d.Count == 0 || d.Stream == (ID{}) || d.Scope == (Scope{}) {
+		return 0, ErrInvalid
+	}
+	if len(d.Ticket) > 0 && !same(c.card, c.pinned.Owner) {
+		if err := c.deliverCancellation(ctx, d); err != nil {
+			return 0, err
+		}
+		d.Count = 0
+		return 1, nil
+	}
+	if d.Rewritten {
+		use, err := c.usage(ctx, d, guards)
+		if use == liveStream {
+			d.Count = 0
+		}
+		if use != unusedStream {
+			return 0, err
+		}
+	}
+	n := 0
+	for d.Count > 0 && n < limit {
+		done, err := c.eraseParts(ctx, d, limit-n, len(d.Ticket) != 0)
+		n += done
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 // Never schedule a long series of deletes solely on a signed count.

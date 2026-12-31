@@ -41,7 +41,7 @@ func explain(err error) string {
 	case errors.Is(err, next.ErrUncertain):
 		return "反映されたか確認できません。再送せず、接続を確認して一覧を更新してください。"
 	case errors.Is(err, next.ErrPaused):
-		return "送信を一時停止しました。再開するには「送信状況」で対象を選び、「同じ変更を再送」を押してください。"
+		return "送信を一時停止しました。変更はすでに保存先へ届いている可能性があり、下書きを消しても後から共有されることがあります。一覧を確認し、再開するには「送信状況」で対象を選んで「同じ変更を再送」を押してください。"
 	case errors.Is(err, next.ErrDraftUnavailable):
 		return "下書きの内容を取得できません。接続を確認し、復元できない場合は手元の原本を選び直してください。"
 	case errors.Is(err, next.ErrFull), errors.Is(err, syscall.ENOSPC):

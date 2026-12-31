@@ -91,7 +91,7 @@ func (c *Client) cleanUp(ctx context.Context, m *Maintenance) error {
 	} else if len(c.state.Abandoned) == 0 {
 		// Refresh has settled every attempted publication. Drain prior
 		// cancellations before queuing the former owner's unpublished work.
-		if err := c.discardWork(c.state.Rewrite); err != nil {
+		if err := c.discardWork(c.state.Rewrite, nil); err != nil {
 			return err
 		}
 	}

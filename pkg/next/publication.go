@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -31,13 +32,14 @@ func (c *Client) settleProposal(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if bytes.Equal(seen, raw) {
-		return true, c.advance(h, raw, trail(c.state.Trail, c.pinned, h, raw))
+		return true, c.advance(&c.state, h, raw, trail(c.state.Trail, c.pinned, h, raw))
 	}
 	// Only a different authorized publisher can legitimately win the
 	// same slot. An invalid transition or conflicting signature under
 	// the same device is still a fork, and must not erase our evidence.
+	// Our own earlier attempt can land late and win against this one.
 	other, err := checkHead(c.pinned, c.state.Head, seen, c.Genesis())
-	if err != nil || same(h.Owner, other.Owner) {
+	if err != nil || same(h.Owner, other.Owner) && !c.state.attempted(seen) {
 		return false, ErrFork
 	}
 	return false, c.otherWinner(other, seen, trail(c.state.Trail, c.pinned, other, seen))
@@ -57,9 +59,9 @@ func (c *Client) missingProposal(ctx context.Context, h *control) (bool, error) 
 		case err == nil:
 			path := []ID{hash(raw)}
 			if end.Batch[h.Number%blockSize] == hash(c.state.Proposal) {
-				return true, c.advance(end, raw, path)
+				return true, c.advance(&c.state, end, raw, path)
 			}
-			if same(h.Owner, end.Owner) {
+			if same(h.Owner, end.Owner) && !slices.ContainsFunc(c.state.Attempts, func(a attempt) bool { return slices.Contains(end.Batch, a.Control) }) {
 				return false, ErrFork
 			}
 			return false, c.otherWinner(end, raw, path)
@@ -68,9 +70,9 @@ func (c *Client) missingProposal(ctx context.Context, h *control) (bool, error) 
 		}
 	}
 	// Exact-key absence: keep the previously verified head and all
-	// resumable rewrite work. A future action must start a fresh review.
+	// resumable rewrite work. The request may still land. A future action must start a fresh review.
 	st := c.state
-	st.Proposal, st.Completing = nil, nil
+	st.withdraw(h.Number)
 	return false, c.save(&st)
 }
 
@@ -78,7 +80,8 @@ func (c *Client) otherWinner(h *control, raw []byte, path []ID) error {
 	st := c.state
 	st.Proposal, st.Completing = nil, nil
 	st.Head, st.Trail = raw, path
-	if err := c.save(&st); err != nil {
+	st.land(h, raw)
+	if err := c.finishRewrites(&st); err != nil {
 		return err
 	}
 	c.pinned = h
@@ -88,7 +91,7 @@ func (c *Client) otherWinner(h *control, raw []byte, path []ID) error {
 func (c *Client) publishAttempt(ctx context.Context, h *control, raw []byte) error {
 	err := put(ctx, c.remote, slot(h.Number), raw)
 	if err == nil {
-		if err = c.advance(h, raw, trail(c.state.Trail, c.pinned, h, raw)); err != nil {
+		if err = c.advance(&c.state, h, raw, trail(c.state.Trail, c.pinned, h, raw)); err != nil {
 			return errors.Join(ErrUncertain, err)
 		}
 		return nil

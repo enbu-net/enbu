@@ -105,6 +105,7 @@ type journal struct {
 	Rewrite    map[ID]*rewrap
 	Completing []ID
 	Trail      []ID
+	Attempts   []attempt
 }
 
 type signed struct {
@@ -248,9 +249,10 @@ func openPinned(ctx context.Context, r Remote, j Journal, k Keys, p Pin) (*Clien
 	return c, nil
 }
 
-func (c *Client) advance(h *control, raw []byte, path []ID) error {
-	st := c.state
+func (c *Client) advance(base *journal, h *control, raw []byte, path []ID) error {
+	st := *base
 	st.Head, st.Proposal, st.Trail = raw, nil, path
+	st.land(h, raw)
 	if err := c.finishRewrites(&st); err != nil {
 		return err
 	}

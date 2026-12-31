@@ -2,6 +2,7 @@ package next
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding"
 	"errors"
@@ -20,6 +21,9 @@ type rewrap struct {
 	Scope  Scope
 	Dest   *stream
 	Digest []byte
+	Access ID
+	Name   string
+	Proof  ID
 }
 
 func (c *Client) finishRewrites(st *journal) error {
@@ -45,7 +49,8 @@ func (c *Client) finishRewrites(st *journal) error {
 }
 
 // A replaced source can make unfinished work obsolete. A published
-// destination was already removed atomically with pin advancement.
+// destination is normally removed atomically with pin advancement. One
+// still in use was published without our knowledge and is only released.
 func (c *Client) trimWork(v *view) error {
 	if len(c.state.Rewrite) == 0 {
 		return nil
@@ -56,24 +61,41 @@ func (c *Client) trimWork(v *view) error {
 			unused[id] = w
 		}
 	}
+	if len(unused) == 0 {
+		return nil
+	}
+	keep := map[string]bool{}
+	v.retainHistory(keep)
 	for _, x := range v.live {
 		if d, _ := descriptor(x.Value); d != nil {
 			clear(d.Key)
 			delete(unused, d.ID)
+			keep[prefix(v.scope, d.ID)] = true
 		}
 	}
-	return c.discardWork(unused)
+	return c.discardWork(unused, keep)
 }
 
-func (c *Client) discardWork(unused map[ID]*rewrap) error {
+func (c *Client) discardWork(unused map[ID]*rewrap, keep map[string]bool) error {
 	if len(unused) == 0 {
 		return nil
 	}
 	st := c.state
 	st.Abandoned = slices.Clone(st.Abandoned)
 	for id, w := range unused {
-		st.Abandoned = append(st.Abandoned, discard{Scope: w.Scope, Stream: w.Dest.ID, Count: partCount(w.Dest.Size) + 1})
 		st.Completing = append(st.Completing, id)
+		if keep[prefix(w.Scope, w.Dest.ID)] {
+			continue
+		}
+		d := discard{Scope: w.Scope, Stream: w.Dest.ID, Count: partCount(w.Dest.Size) + 1, Rewritten: true, Audience: c.recipientSet()}
+		// A former owner cannot check for use. The ticket lets the
+		// current owner do so before deleting anything.
+		var err error
+		d.Ticket, err = c.cancellation(&transfer{Scope: w.Scope, Access: w.Access, Name: w.Name, Stream: w.Dest, Proof: w.Proof}, d.Count)
+		if err != nil {
+			return err
+		}
+		st.Abandoned = append(st.Abandoned, d)
 	}
 	return c.finishRewrites(&st)
 }
@@ -105,7 +127,10 @@ func (c *Client) beginWork(v *view, old *stream, name string) (*rewrap, hashpkg.
 		}
 		return w, digest, nil
 	}
-	w := &rewrap{Scope: v.scope, Dest: c.fresh(v, name)}
+	w := &rewrap{Scope: v.scope, Dest: c.fresh(v, name), Access: v.access, Name: name}
+	rand.Read(w.Proof[:])
+	w.Dest.Salt = commitment(w.Proof)
+	w.Dest.ID = streamID(v.scope, v.access, c.id, name, w.Dest.Salt)
 	return w, digest, c.recordWork(old.ID, w)
 }
 
@@ -137,7 +162,7 @@ func (c *Client) rewritePiece(ctx context.Context, w *rewrap, old *stream, sum h
 	if err != nil {
 		return nil, err
 	}
-	next := &rewrap{Scope: w.Scope, Dest: &d, Digest: digest}
+	next := &rewrap{Scope: w.Scope, Dest: &d, Digest: digest, Access: w.Access, Name: w.Name, Proof: w.Proof}
 	if err = c.recordWork(old.ID, next); err != nil {
 		return nil, err
 	}

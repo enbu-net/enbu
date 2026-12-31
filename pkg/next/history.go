@@ -95,6 +95,7 @@ func (c *Client) refreshPinned(ctx context.Context, p Pin) error {
 
 func (c *Client) followHead(ctx context.Context, p Pin, period ID) error {
 	head, raw, path := c.pinned, c.state.Head, c.state.Trail
+	st := c.state
 	if head != nil {
 		seen, err := c.remote.Get(ctx, slot(head.Number))
 		switch {
@@ -104,6 +105,7 @@ func (c *Client) followHead(ctx context.Context, p Pin, period ID) error {
 				return errors.Join(ErrFork, err)
 			}
 			path = []ID{hash(raw)}
+			st.land(head, raw)
 		case err != nil:
 			return err
 		case !bytes.Equal(seen, raw):
@@ -133,6 +135,7 @@ func (c *Client) followHead(ctx context.Context, p Pin, period ID) error {
 		}
 		path = trail(path, head, h, b)
 		head, raw = h, b
+		st.land(h, b)
 	}
 	if err := p.checkPeriod(head, raw, period); err != nil {
 		return err
@@ -140,7 +143,7 @@ func (c *Client) followHead(ctx context.Context, p Pin, period ID) error {
 	if head == c.pinned {
 		return nil
 	}
-	return c.advance(head, raw, path)
+	return c.advance(&st, head, raw, path)
 }
 
 func (c *Client) compact(ctx context.Context, h *control, cur *cursor, limit int) (int, error) {
