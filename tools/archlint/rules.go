@@ -20,6 +20,9 @@ const (
 // pull request, where review sees it. Every edge must also follow the layers
 // (rank).
 var graph = map[string][]string{
+	"cmd/enbu-next":           {"assets", "pkg/identity", "pkg/clock", "pkg/process", "pkg/next", "pkg/next/store", "pkg/storage/s3", nextWirePkg},
+	"pkg/next":                {artifactPkg, nextWirePkg, "pkg/clock", "pkg/signing", "pkg/age", "pkg/secretmem", "pkg/merge"},
+	"pkg/next/store":          {"pkg/next", "pkg/fsutil", "pkg/storage/oci", storagePkg},
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},
 	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/git", storagePkg, "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge"},
 	"app/apptest":             {"pkg/fsutil", "pkg/identity", "pkg/signing"},
@@ -93,6 +96,7 @@ func rank(pkg string) int {
 // pure packages decide; they never touch files, the network, processes or
 // the OS. Their tests drive them with plain values.
 var pure = []string{
+	"pkg/next",
 	artifactPkg,
 	artifactRepoPkg,
 	artifactCausalPkg,

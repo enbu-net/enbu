@@ -1,13 +1,17 @@
 name: Protocol model
 
 on:
-  # Only changes to the models and to what runs them. The checks read nothing
-  # else, so a change to the code the models describe cannot change their
-  # result: when it changes the protocol, its pull request changes the model.
+  # The next runtime lane also checks the Go implementation and its
+  # storage and merge behavior against named regression scenarios.
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
       - spec/**
+      - pkg/next/**
+      - cmd/enbu-next/**
+      - test/enbu-next/**
+      - pkg/merge/**
+      - pkg/artifact/nextwire/**
       - scripts/spec_*.py
       - .github/workflows/spec.yaml
       - .github/actions/spec-tools/**
@@ -38,6 +42,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: next runtime
+            check: runtime
           - name: proofs and examples
             check: proofs
           - name: next protocol, 1/3
@@ -69,9 +75,21 @@ jobs:
         with:
           cache-scope: model
       - uses: $/.github/actions/setup-go
-        if: matrix.check == 'proofs'
+        if: matrix.check == 'proofs' || matrix.check == 'runtime'
       - uses: $/.github/actions/spec-tools
 
+      - name: Check the executable runtime models
+        if: matrix.check == 'runtime'
+        run: |
+          task next/review
+          task next/model
+          task next/bmc
+      - name: Check long-term capacity
+        if: matrix.check == 'runtime' && github.event_name != 'pull_request'
+        run: |
+          task next/decade
+          task next/backlog
+          task next/scale
       - parallel:
           - name: Prove the enrollment and key wrapping lemmas
             if: matrix.check == 'proofs'
@@ -107,5 +125,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: spec-counterexample-${{ strategy.job-index }}
-          path: .tmp/spec/**/violation*
+          path: |
+            .tmp/spec/**/violation*
+            .tmp/next/**/violation*
           if-no-files-found: ignore

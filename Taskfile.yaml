@@ -14,6 +14,100 @@ tasks:
     cmds:
       - task --list-all --sort alphanumeric
 
+  next/build:
+    desc: Build the standalone next protocol client
+    cmds:
+      - go build -trimpath -o .tmp/bin/enbu-next{{exeExt}} ./cmd/enbu-next
+
+  next/desktop:
+    desc: Build the next Wails desktop client
+    cmds:
+      - go build -tags=production,nextgui -trimpath -o .tmp/bin/enbu-next-desktop{{exeExt}} ./cmd/enbu-next
+
+  next/gui-test:
+    desc: Test the next desktop UI with Chromium and the Go desktop bridge
+    deps: [next/build, gui/install]
+    cmds:
+      - task: gui/a11y/browser
+      - go test -c -tags=nextuitest -o .tmp/next/gui-test{{exeExt}} ./cmd/enbu-next
+      - node test/enbu-next/gui.mjs
+
+  next/test:
+    desc: Check next, its storage adapters and the interactive client
+    cmds:
+      - go test -count=1 -race -tags=fixture ./pkg/next/... ./cmd/enbu-next ./pkg/merge
+
+  next/review:
+    desc: Require every named regression scenario, including fault schedules
+    cmds:
+      - python3 -m unittest discover -s test/enbu-next
+      - python3 test/enbu-next/review.py
+
+  next/audit:
+    desc: Check the regression ledger against current Go and desktop test results
+    cmds:
+      - task: next/review
+      - task: next/gui-test
+      - python3 test/enbu-next/history.py
+
+  next/audit-full:
+    desc: Also check the runtime models and capacity scenarios
+    cmds:
+      - task: next/audit
+      - task: next/model
+      - task: next/bmc
+      - task: next/decade
+      - task: next/backlog
+      - task: next/scale
+      - python3 test/enbu-next/history.py --full
+
+  next/decade:
+    desc: Replay the event model and exercise one million encrypted metadata entries
+    cmds:
+      - python3 test/enbu-next/run_checks.py decade
+
+  next/backlog:
+    desc: Sign and verify the backlog after a six-month owner outage
+    cmds:
+      - python3 test/enbu-next/run_checks.py backlog
+
+  next/scale:
+    desc: Test 1000 members, 3653 daily cuts and a 5 GiB transfer (needs 6 GiB of scratch space)
+    cmds:
+      - python3 test/enbu-next/run_checks.py scale
+
+  next/model:
+    desc: Check the examples and simulate the runtime models
+    dir: spec/next/runtime
+    cmds:
+      - for: [engine, transfer, reconcile, rotation, offline]
+        cmd: quint typecheck {{.ITEM}}.qnt
+      - for: [engine, transfer, reconcile, rotation, offline]
+        cmd: quint test --backend typescript {{.ITEM}}.qnt
+      - for: [engine, transfer, reconcile, rotation, offline]
+        cmd: quint run --backend rust --max-samples=10000 --max-steps=30 --invariant=safety {{.ITEM}}.qnt
+
+  next/bmc:
+    desc: Check the next runtime models with Apalache
+    cmds:
+      - task: next/check-model
+        vars: {MODULE: engine, LENGTH: 10, PORT: 8871}
+      - task: next/check-model
+        vars: {MODULE: transfer, LENGTH: 14, PORT: 8873}
+      - task: next/check-model
+        vars: {MODULE: reconcile, LENGTH: 10, PORT: 8875}
+      - task: next/check-model
+        vars: {MODULE: rotation, LENGTH: 10, PORT: 8877}
+      - task: next/check-model
+        vars: {MODULE: offline, LENGTH: 10, PORT: 8879}
+
+  next/check-model:
+    internal: true
+    dir: .tmp/next
+    cmds:
+      - quint compile --target tlaplus --server-endpoint localhost:{{.PORT}} --main {{.MODULE}} ../../spec/next/runtime/{{.MODULE}}.qnt > {{.MODULE}}.tla
+      - apalache-mc check --init=init --next=step --inv=safety --length={{.LENGTH}} {{.MODULE}}.tla
+
   all/test:
     desc: Run all tests
     deps:
@@ -303,6 +397,7 @@ tasks:
       - curl --fail --silent --show-error --retry-all-errors --retry 50 --retry-delay 1 --retry-connrefused --retry-max-time 50 http://localhost:5002/v2/
       - curl --fail --silent --show-error --retry-all-errors --retry 50 --retry-delay 1 --retry-connrefused --retry-max-time 50 http://localhost:9002/health
       - go test -v -race -count=1 -tags=storagee2e ./pkg/storage -run TestRemoteStorage
+      - go test -v -race -count=1 -tags=storagee2e ./pkg/next/store -run TestNextRustFS
       - go test -v -count=1 -tags=fixture,identitye2e ./test/identitye2e -run TestStorageBackendLifecycles
 
   gui/test:
@@ -325,6 +420,8 @@ tasks:
     desc: Build CLI, GUI and the VS Code extension
     deps:
       - cli/build
+      - next/build
+      - next/desktop
       - gui/build
       - vscode/build
 

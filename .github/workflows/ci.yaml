@@ -485,6 +485,10 @@ jobs:
           - name: Automation tests
             run: task scripts/test
 
+      - name: Check next desktop sharing and recovery against Go RPC
+        timeout-minutes: 5
+        run: task next/gui-test
+
       - uses: $/.github/actions/save-go
         if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 

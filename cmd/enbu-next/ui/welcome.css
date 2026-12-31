@@ -1,0 +1,240 @@
+.welcome {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: #fcfbf9;
+  padding: 2.1rem clamp(1.2rem, 5vw, 4rem);
+}
+.welcome-head,
+.safety {
+  display: flex;
+  align-items: center;
+  gap: 0.86rem;
+}
+.tag {
+  background: #f0ede9;
+  font-weight: 550;
+  font-size: 0.73rem;
+  border-radius: 1rem;
+  padding: 0.15rem 0.65rem;
+  color: #655f5b;
+}
+.start {
+  display: grid;
+  grid-template-columns: 1fr 1.12fr;
+  align-items: center;
+  gap: clamp(2rem, 7vw, 7rem);
+  margin: auto;
+  width: min(56rem, 100%);
+  padding: 1.7rem 0;
+}
+.intro {
+  text-align: center;
+}
+.intro h1 {
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  letter-spacing: -0.025em;
+}
+.intro p {
+  color: #6a6669;
+  font-size: 0.96rem;
+  margin: 0.9rem auto 0;
+  line-height: 1.95;
+}
+.paths {
+  padding: 2rem 2rem 1.55rem;
+  border: 1px solid #ebe7e2;
+  border-radius: 1.45rem;
+  background: white;
+  box-shadow:
+    0 0.8rem 3rem #48392708,
+    0 0.2rem 0.45rem #33231a04;
+}
+.paths h2 {
+  font-size: 1.22rem;
+  margin: 0 0 1.2rem 0.35rem;
+}
+.paths .row {
+  padding: 1.24rem 0.42rem;
+  gap: 1rem;
+  font-size: 0.96rem;
+}
+.paths .row svg:first-child {
+  box-sizing: content-box;
+  background: #fceced;
+  padding: 0.73rem;
+  border-radius: 0.8rem;
+}
+.paths .row small {
+  font-size: 0.78rem;
+  margin-top: 0.18rem;
+}
+.safety {
+  font-size: 0.81rem;
+  color: #686368;
+  justify-content: center;
+  gap: 0.4rem;
+  text-align: center;
+}
+.art {
+  position: relative;
+  height: 15rem;
+  width: 19.5rem;
+  margin: 0 auto 1.85rem;
+  font-size: 1rem;
+}
+.orbit {
+  position: absolute;
+  inset: 0.3em 2.05em 0.4em;
+  border-radius: 50%;
+  background: #fff0df;
+}
+.orbit:after {
+  content: "";
+  position: absolute;
+  inset: 3.75em -2em;
+  border: 1px dashed #e9b891;
+  border-radius: 50%;
+  transform: rotate(-18deg);
+}
+.cover {
+  position: absolute;
+  top: 4.7em;
+  left: 4em;
+  width: 11.5em;
+  height: 8em;
+  transform: rotate(-8deg);
+  border-radius: 0.8em;
+  background: #f8a236;
+  box-shadow: 0 1em 1.1em #a5532a17;
+}
+.tab {
+  position: absolute;
+  top: -0.89em;
+  left: 0;
+  width: 5.9em;
+  height: 1.9em;
+  background: #f8a236;
+  border-radius: 0.7em 1em 0 0;
+}
+.paper,
+.photo {
+  position: absolute;
+  border-radius: 0.55em;
+  border: 1px solid #f5dfcd;
+  box-shadow: 0 0.4em 0.8em #5c330b16;
+}
+.paper {
+  width: 6.8em;
+  height: 8.5em;
+  background: #fffdfb;
+  left: 1em;
+  top: -1.8em;
+  transform: rotate(-7deg);
+  padding: 1.4em 0.86em;
+}
+.paper b,
+.paper i {
+  display: block;
+  height: 0.33em;
+  background: #e7d8ca;
+  margin-bottom: 0.65em;
+  border-radius: 1em;
+}
+.paper b {
+  background: #df5263;
+  width: 2.6em;
+  height: 0.55em;
+}
+.photo {
+  background: #fff;
+  padding: 0.35em;
+  right: 0.1em;
+  top: -1em;
+  transform: rotate(21deg);
+}
+.photo svg {
+  padding: 0.5em;
+  color: #447484;
+  background: #cee7df;
+  width: 5.1em;
+  height: 5.1em;
+  border-radius: 0.3em;
+}
+.front {
+  position: absolute;
+  inset: 24% -0.24em 0 0.28em;
+  background: linear-gradient(150deg, #ff6973, #d7314d 85%);
+  border-radius: 0.74em 0.74em 0.9em 0.86em;
+  transform: skew(-8deg);
+  box-shadow: inset 0 1px #ff9395;
+  display: grid;
+  place-items: center;
+  color: #fff5ee;
+}
+.front svg {
+  transform: skew(8deg);
+}
+.spark {
+  position: absolute;
+  color: #e79622;
+  font-size: 1.8em;
+}
+.spark.one {
+  top: 10%;
+  right: 13%;
+}
+.spark.two {
+  bottom: 5%;
+  left: 13%;
+  font-size: 1.2em;
+  color: #d93752;
+}
+.spark.three {
+  top: 32%;
+  left: 5%;
+  font-size: 1em;
+}
+@media (max-width: 50rem) {
+  .paths {
+    padding: 1.45rem 1.3rem;
+  }
+  .art {
+    font-size: 0.76rem;
+    width: 19.5em;
+    height: 15em;
+  }
+  .start {
+    gap: 1.6rem;
+  }
+  .welcome {
+    padding: 1.35rem;
+  }
+}
+@media (max-width: 39rem) {
+  .start {
+    grid-template-columns: 1fr;
+    max-width: 26rem;
+    gap: 1.75rem;
+  }
+  .art {
+    font-size: 0.56rem;
+    margin-bottom: 1rem;
+  }
+  .intro p {
+    font-size: 0.84rem;
+    margin-top: 0.35rem;
+  }
+  .paths .row {
+    padding: 0.85rem 0.3rem;
+  }
+  .paths h2 {
+    display: none;
+  }
+  .paths {
+    padding: 0.6rem 1.15rem 1rem;
+  }
+  .safety {
+    font-size: 0.75rem;
+  }
+}

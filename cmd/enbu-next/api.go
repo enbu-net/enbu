@@ -1,0 +1,197 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+
+	"github.com/enbu-net/enbu/pkg/next"
+)
+
+const (
+	actSwitchStorage = "switch-storage"
+	actOverview      = "overview"
+	actPurgeDownload = "discard-download"
+	actBulk          = "upload-files"
+	actSaveGroup     = "save-files"
+	actCheck         = "check-storage"
+	actRemoveAll     = "remove-device"
+	actRename        = "rename"
+	actConfig        = "configure-environment"
+	actInit          = "init"
+	actOpen          = "open"
+	actJoin          = "join"
+	actStatus        = "status"
+	actUpload        = "upload"
+	actDownload      = "download"
+	actCompare       = "compare"
+	actDelete        = "delete"
+	actApprove       = "approve"
+	actDesignate     = "designate"
+	actRestore       = "restore"
+	actInvite        = "invite"
+	actCreate        = "create"
+	actRole          = "role"
+	actOffboard      = "offboard"
+	actStartRekey    = "start-rekey"
+	actEmergency     = "emergency-remove"
+	actTakeover      = "takeover"
+	actDisable       = "disable-recovery"
+	actPrune         = "prune"
+	actCut           = "cut"
+	actRekey         = "rekey"
+	actForget        = "forget"
+	actRetry         = "retry"
+	actCancel        = "cancel-upload"
+	actClose         = "close"
+	actEnvs          = "environments"
+	actInspect       = "inspect"
+	actSuggest       = "suggest"
+	actMerge         = "merge"
+	actSelect        = "select-version"
+	actUndo          = "undo"
+	actMaintain      = "maintain"
+	actBrowse        = "browse"
+)
+
+var (
+	errAuth    = errors.New("provider credentials required")
+	errConfirm = errors.New("explicit confirmation required")
+	errScope   = errors.New("select an environment")
+)
+
+type operation struct {
+	NewStore     string      `json:"newStore"`
+	Scopes       []string    `json:"scopes"`
+	Files        []string    `json:"files"`
+	Selections   []selection `json:"selections"`
+	SessionToken string      `json:"sessionToken"`
+	Region       string      `json:"region"`
+	Folder       bool        `json:"folder"`
+	group        *fileGroup
+
+	Batch []approval `json:"batch,omitempty"`
+
+	Archived       bool `json:"archived"`
+	source         os.FileInfo
+	Paged          bool   `json:"paged"`
+	Offset         int    `json:"offset"`
+	SortSize       bool   `json:"sortSize"`
+	Catalog        string `json:"catalog"`
+	Exact          bool   `json:"exact"`
+	Review         string `json:"review"`
+	ShowInputs     bool   `json:"showInputs"`
+	Preview        bool   `json:"preview"`
+	CopyAs         string `json:"copyAs"`
+	Action         string `json:"action"`
+	Store          string `json:"store"`
+	Scope          string `json:"scope"`
+	Name           string `json:"name"`
+	Path           string `json:"path"`
+	Expected       string `json:"expected"`
+	Version        string `json:"version"`
+	ID             string `json:"id"`
+	Anchor         string `json:"anchor"`
+	Device         string `json:"device"`
+	Role           string `json:"role"`
+	From           string `json:"from"`
+	Code           string `json:"code"`
+	Invite         string `json:"invite"`
+	Label          string `json:"label"`
+	Confirm        bool   `json:"confirm"`
+	StorageRevoked bool   `json:"storageRevoked"`
+	Resolve        bool   `json:"resolve"`
+	Recovery       bool   `json:"recovery"`
+	User           string `json:"user"`
+	Token          string `json:"token"`
+	DeleteToken    string `json:"deleteToken"`
+}
+type response struct {
+	Names   []string `json:"names,omitempty"`
+	Skipped int      `json:"skipped,omitempty"`
+
+	LocalName    string               `json:"localName,omitempty"`
+	Affected     []next.AffectedScope `json:"affected,omitempty"`
+	Inputs       []string             `json:"inputs,omitempty"`
+	Decision     string               `json:"decision,omitempty"`
+	Rows         []fileInfo           `json:"rows,omitempty"`
+	Text         string               `json:"text,omitempty"`
+	Changed      bool                 `json:"changed,omitempty"`
+	OK           bool                 `json:"ok"`
+	Code         string               `json:"code,omitempty"`
+	Message      string               `json:"message,omitempty"`
+	View         *view                `json:"view,omitempty"`
+	Environments []environment        `json:"environments,omitempty"`
+	Invite       string               `json:"invite,omitempty"`
+	Comparison   string               `json:"comparison,omitempty"`
+	ID           string               `json:"id,omitempty"`
+	More         bool                 `json:"more,omitempty"`
+	Count        int                  `json:"count,omitempty"`
+	Name         string               `json:"name,omitempty"`
+	Size         string               `json:"size,omitempty"`
+	Recovery     bool                 `json:"recovery,omitempty"`
+}
+
+func failure(err error) *response {
+	if err == nil {
+		return &response{OK: true}
+	}
+	r := &response{Code: "io", Message: explain(err)}
+	if errors.Is(err, errDevice) && errors.Is(err, next.ErrAbsent) {
+		r.Code = "not_joined"
+		return r
+	}
+	if review, ok := errors.AsType[*next.ReviewRequiredError](err); ok {
+		r.Affected = review.Affected
+		r.Code, r.ID, r.Count = "review_required", hexValue(review.Review[:]), review.Changes
+		return r
+	}
+	for _, x := range []struct {
+		err  error
+		code string
+	}{
+		{next.ErrCleanupPending, "cleanup_pending"}, {next.ErrUncertain, "uncertain"}, {next.ErrPaused, "paused"}, {next.ErrDraftUnavailable, "draft_unavailable"},
+		{next.ErrFull, "full"}, {errAuth, "credentials"}, {errAWS, "credentials"}, {errConnection, "connection"}, {errScope, "select_scope"}, {errConfirm, "confirmation_required"},
+		{errDevice, "device"}, {next.ErrFork, "fork"}, {next.ErrInvalid, "invalid"}, {next.ErrDenied, "denied"}, {next.ErrIncomplete, "incomplete"},
+		{next.ErrConflict, "conflict"}, {next.ErrMissing, "missing"}, {next.ErrPending, "pending"}, {next.ErrLate, "late"}, {next.ErrLimit, "budget"},
+		{os.ErrExist, "exists"}, {os.ErrNotExist, "not_found"}, {errCancel, cancelled}, {context.Canceled, cancelled},
+	} {
+		if errors.Is(err, x.err) {
+			r.Code = x.code
+			break
+		}
+	}
+	return r
+}
+
+func (o *operation) check() error {
+	if o.Action == actOffboard && !o.StorageRevoked {
+		return errConfirm
+	}
+	if o.Action != actOffboard && o.StorageRevoked || o.Action == actOffboard && o.Role != "" {
+		return next.ErrInvalid
+	}
+	switch o.Action {
+	case actRemoveAll:
+		if !o.Preview && !o.Confirm {
+			return errConfirm
+		}
+	case actSwitchStorage, actPurgeDownload, actSaveGroup, actRename, actConfig, actInit, actJoin, actDelete, actApprove, actDesignate, actRole, actEmergency, actTakeover, actDisable,
+		actPrune, actCut, actRekey, actOffboard, actStartRekey, actForget, actCancel, actMerge, actSelect, actUndo, actMaintain:
+		if !o.Confirm {
+			return errConfirm
+		}
+	case actUpload:
+		if (o.Expected != "" || o.Resolve || o.CopyAs != "" || o.Review != "") && !o.Confirm {
+			return errConfirm
+		}
+	case actBulk:
+		if !o.Preview && !o.Confirm {
+			return errConfirm
+		}
+	case actCheck, actOverview, actCompare, actBrowse, actSuggest, actOpen, actStatus, actDownload, actRestore, actInvite, actCreate, actRetry, actClose, actEnvs, actInspect:
+	default:
+		return next.ErrInvalid
+	}
+	return nil
+}
