@@ -4,8 +4,6 @@ import (
 	"crypto/sha256"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	wire "github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
@@ -15,13 +13,6 @@ import (
 func fileID(s Scope, name string) wire.ArtifactID {
 	d := sha256.Sum256(append(associated(s, "file"), name...))
 	return wire.ArtifactID(d[:16])
-}
-
-func validName(s string) bool {
-	if len(s) == 0 || len(s) > 512 || !utf8.ValidString(s) || s == "." || s == ".." || strings.TrimSpace(s) != s {
-		return false
-	}
-	return !strings.ContainsAny(s, "/\\") && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
 type change struct {

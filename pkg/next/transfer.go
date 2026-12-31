@@ -208,7 +208,7 @@ func (c *Client) commitUpload(ctx context.Context, v *view, u *transfer) (ID, er
 	edit := wire.Edit{Artifact: fileID(u.Scope, u.Name), Observed: v.heads(u.Name), Value: value}
 	ch := wire.ChangesPayload{ObservedAnchor: anchor(u.Anchor), Edits: []wire.Edit{edit}}
 	if m := u.Move; m != nil {
-		if err := v.validateEdits(m.edits(Edit{Name: u.Name})); err != nil {
+		if err := v.validateEdits(m.edits(Edit{Name: u.Name, Expected: u.Expected, Resolve: true})); err != nil {
 			return ID{}, err
 		}
 		ch.Edits = append(ch.Edits, wire.Edit{Artifact: fileID(u.Scope, m.Name), Observed: v.heads(m.Name)})

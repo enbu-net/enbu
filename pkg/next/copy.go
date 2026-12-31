@@ -14,6 +14,7 @@ const (
 	keepSeparate = "separate"
 	noChange     = "unchanged"
 	proposeMerge = "merge"
+	recreateFile = "recreate"
 	copyDomain   = "enbu.next.copy.5"
 	lineage      = "parents"
 	maxParents   = 4
@@ -134,6 +135,9 @@ func (c *Client) Compare(ctx context.Context, s Scope, e Edit, path string, src 
 	if e.Anchor == (ID{}) || src == nil {
 		return nil, ErrInvalid
 	}
+	if err := CheckFileName(e.Name); err != nil {
+		return nil, err
+	}
 	b, err := c.origin(c.copyKey(s, e.Name, path))
 	if err != nil && !errors.Is(err, ErrAbsent) {
 		return nil, err
@@ -146,7 +150,7 @@ func (c *Client) Compare(ctx context.Context, s Scope, e Edit, path string, src 
 		if b == nil {
 			return &Comparison{Decision: "new"}, nil
 		}
-		return &Comparison{Decision: "recreate"}, nil
+		return &Comparison{Decision: recreateFile}, nil
 	}
 	v, err := c.review(ctx, s, e)
 	if err != nil {
@@ -154,6 +158,9 @@ func (c *Client) Compare(ctx context.Context, s Scope, e Edit, path string, src 
 	}
 	defer v.close()
 	heads := v.heads(e.Name)
+	if v.deletedOnly(heads) {
+		return &Comparison{Decision: recreateFile}, nil
+	}
 	if len(heads) != 1 || v.live[heads[0]].Value == nil {
 		return skip, nil
 	}
@@ -220,6 +227,9 @@ func (c *Client) UploadCopy(ctx context.Context, s Scope, e Edit, path string, s
 	if src == nil {
 		return ID{}, false, ErrInvalid
 	}
+	if err := CheckFileName(e.Name); err != nil {
+		return ID{}, false, err
+	}
 	if review != (ID{}) {
 		return c.uploadReviewed(ctx, s, e, path, src, review)
 	}
@@ -231,8 +241,10 @@ func (c *Client) UploadCopy(ctx context.Context, s Scope, e Edit, path string, s
 	if b != nil {
 		clear(b.Text)
 		base := wire.VersionID{Artifact: fileID(s, e.Name), Commit: wire.StatementID(b.Version)}
-		if !recreating(e) && (b.Diverged || token([]wire.VersionID{base}) != e.Expected) {
-			return ID{}, false, ErrConflict
+		if b.Diverged || token([]wire.VersionID{base}) != e.Expected {
+			if err := c.recreating(ctx, s, e); err != nil {
+				return ID{}, false, err
+			}
 		}
 	} else if e.Expected != "" && !e.Resolve {
 		return ID{}, false, ErrConflict
@@ -244,12 +256,6 @@ func (c *Client) UploadCopy(ctx context.Context, s Scope, e Edit, path string, s
 		return id, false, err
 	}
 	return id, w.remember(c, s, e.Name, path, id, false) == nil, nil
-}
-
-// Re-creating a deleted name needs an explicit decision. Upload also
-// checks the anchor and exact absence, including intervening deletions.
-func recreating(e Edit) bool {
-	return e.Resolve && e.Expected == "" && e.Anchor != (ID{})
 }
 
 func (b *copyBase) current(src io.Reader) (*Comparison, error) {

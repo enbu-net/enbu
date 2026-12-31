@@ -26,7 +26,12 @@ func (s *session) pickerTarget(scope, path string) (pickerTarget, error) {
 	if err != nil {
 		return pickerTarget{}, err
 	}
-	base := filepath.Base(path)
+	base := next.NormalizeName(filepath.Base(path))
+	if name == "" {
+		if err := next.CheckFileName(base); err != nil {
+			return pickerTarget{}, err
+		}
+	}
 	if name == "" || name == base {
 		return pickerTarget{scope: id, name: base}, nil
 	}

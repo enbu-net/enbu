@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -20,6 +21,8 @@ type fileGroup struct {
 	token, scope, anchor string
 	items                []pickedItem
 	skipped              int
+	rejected             []rejection
+	observed             map[string]string
 }
 
 func partial(r *response, msg string) string {
@@ -62,6 +65,9 @@ func (d *Desktop) bulk(o *operation) *response {
 		return failure(err)
 	}
 	g.scope, g.anchor = o.Scope, o.Anchor
+	if err := d.session.observeGroup(g); err != nil {
+		return failure(err)
+	}
 	d.group = g
 	return g.page(0)
 }
@@ -81,8 +87,12 @@ func (g *fileGroup) page(offset int) *response {
 	}
 	end := offset + min(pageRows, len(g.items)-offset)
 	r := &response{OK: true, ID: g.token, Count: len(g.items), More: end < len(g.items), Skipped: g.skipped}
+	r.reject(g)
 	for _, x := range g.items[offset:end] {
 		r.Names = append(r.Names, x.name)
+		if g.observed[x.name] != "" {
+			r.Recreated = append(r.Recreated, x.name)
+		}
 	}
 	return r
 }
@@ -92,7 +102,6 @@ func collectFiles(ctx context.Context, paths []string, folder bool) (*fileGroup,
 	if len(paths) == 0 || folder && len(paths) != 1 {
 		return nil, next.ErrInvalid
 	}
-	seen := map[string]bool{}
 	for _, p := range paths {
 		abs, err := filepath.Abs(p)
 		if err != nil {
@@ -103,18 +112,19 @@ func collectFiles(ctx context.Context, paths []string, folder bool) (*fileGroup,
 			if err != nil || !info.IsDir() || filepath.Dir(abs) == abs {
 				return nil, next.ErrInvalid
 			}
-			err = filepath.WalkDir(abs, g.visitor(ctx, filepath.Dir(abs), seen))
+			err = filepath.WalkDir(abs, g.visitor(ctx, filepath.Dir(abs)))
 			if err != nil {
 				return nil, err
 			}
-		} else if err := g.add(ctx, abs, filepath.Base(abs), seen); err != nil {
+		} else if err := g.add(ctx, abs, filepath.Base(abs)); err != nil {
 			return nil, err
 		}
 	}
+	g.rejectDuplicates()
 	return g, nil
 }
 
-func (g *fileGroup) visitor(ctx context.Context, base string, seen map[string]bool) fs.WalkDirFunc {
+func (g *fileGroup) visitor(ctx context.Context, base string) fs.WalkDirFunc {
 	return func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -136,28 +146,27 @@ func (g *fileGroup) visitor(ctx context.Context, base string, seen map[string]bo
 		if err != nil {
 			return err
 		}
-		return g.add(ctx, path, filepath.ToSlash(name), seen)
+		return g.add(ctx, path, filepath.ToSlash(name))
 	}
 }
 
-func (g *fileGroup) add(ctx context.Context, path, name string, seen map[string]bool) error {
+func (g *fileGroup) add(ctx context.Context, path, name string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if seen[name] {
-		return next.ErrConflict
-	}
-	if !next.ValidFileName(name) {
-		return next.ErrInvalid
+	name = next.NormalizeName(name)
+	if bad, ok := errors.AsType[*next.NameError](next.CheckFileName(name)); ok {
+		g.reject(name, nameReason(bad.Problem))
+		return nil
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return next.ErrInvalid
+		g.reject(name, "通常のファイルではありません。")
+		return nil
 	}
-	seen[name] = true
 	g.items = append(g.items, pickedItem{name: name, path: path, info: info})
 	return nil
 }
@@ -169,6 +178,10 @@ func (s *session) uploadFiles(o *operation, r *response, scope next.Scope) error
 			return err
 		}
 		if o.Preview {
+			g.scope = hexValue(scope[:])
+			if err := s.observeGroup(g); err != nil {
+				return err
+			}
 			*r = *g.page(o.Offset)
 			r.ID = ""
 			return nil
@@ -176,6 +189,7 @@ func (s *session) uploadFiles(o *operation, r *response, scope next.Scope) error
 		o.group = g
 	}
 	r.Skipped = o.group.skipped
+	r.reject(o.group)
 	e, err := o.edit()
 	if err != nil || e.Anchor == (next.ID{}) {
 		return next.ErrInvalid
@@ -188,34 +202,4 @@ func (s *session) uploadFiles(o *operation, r *response, scope next.Scope) error
 		return next.ErrLate
 	}
 	return s.sendGroup(o, r, st)
-}
-func (s *session) sendGroup(o *operation, r *response, st *next.Status) error {
-	scope, anchor, waiting := st.Scope, st.Anchor, st.Applied
-	existing := map[string]bool{}
-	for _, f := range st.Files {
-		existing[f.Name] = true
-	}
-	for _, item := range o.group.items {
-		if existing[item.name] {
-			r.Skipped++
-			continue
-		}
-		r.Name = item.name
-		if waiting >= next.CutThreshold && st.Members[s.c.Device()] == next.Owner {
-			nextAnchor, err := s.c.CheckpointBatch(s.ctx, scope, anchor)
-			if err != nil {
-				return err
-			}
-			anchor, waiting = nextAnchor, 0
-		}
-		op := &operation{source: item.info, Name: item.name, Path: item.path, Anchor: hexValue(anchor[:])}
-		_, err := s.upload(op, r, scope)
-		if err != nil {
-			return err
-		}
-		r.Count++
-		waiting++
-	}
-	r.Name = ""
-	return nil
 }

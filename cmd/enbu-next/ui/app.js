@@ -313,7 +313,7 @@ async function choose() {
     (src.localName ? note(`手元の「${src.localName}」を「${src.name}」として共有します。`) : "") +
     note(`「${environmentName(v)}」の${v.members.length}台の端末で開けます。`);
   if (!["new", "current"].includes(result.decision)) {
-    reviewLocal(target, result, card);
+    reviewLocal(target, result, card, existing);
     return;
   }
   panel(

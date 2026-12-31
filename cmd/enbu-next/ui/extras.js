@@ -14,7 +14,7 @@ import {
   question,
   close,
 } from "./common.js";
-import { audience } from "./review.js";
+import { audience, reuse } from "./review.js";
 
 function selected(box) {
   return [...document.querySelectorAll("#" + box + " input:checked")].map((x) => x.value);
@@ -92,6 +92,15 @@ async function list(scopes, offset = 0, name = "") {
   );
 }
 
+// Files with an unusable name never stop the others from being shared.
+function blocked(r) {
+  if (!r.blocked) return "";
+  const shown = r.rejected || [];
+  return `<details open><summary>共有できない項目（${r.blocked} 件）</summary><ul>${shown
+    .map((x) => `<li>${esc(x.name)}<small>　${esc(x.reason)}</small></li>`)
+    .join("")}</ul>${r.blocked > shown.length ? note(`ほか ${r.blocked - shown.length} 件`) : ""}</details>`;
+}
+
 async function preview(folder, refresh, id = "", offset = 0) {
   const r = await call("upload-files", { folder, id, preview: true, offset });
   const target = m.view.environment;
@@ -103,12 +112,20 @@ async function preview(folder, refresh, id = "", offset = 0) {
   panel(
     "共有するファイルを確認",
     note(
-      `「${destination}」の全員に、一覧の ${r.count || 0} 件を順に送ります。共有済みの名前は飛ばします。中断しても送信済みのファイルは残ります。`,
+      `「${destination}」の全員に、一覧の ${r.count || 0} 件を順に送ります。すでに共有中の名前は飛ばします。中断しても送信済みのファイルは残ります。`,
     ) +
       (folder ? note(`ドットで始まる項目とリンクは除外しました（${r.skipped || 0} 件）。`) : "") +
+      blocked(r) +
+      (r.recreated
+        ? note(
+            "「削除済み」の名前は新しく共有します。削除したファイルは「元に戻す」で復元できなくなります。",
+          )
+        : "") +
       audience(m.view, false) +
       "<ul>" +
-      (r.names || []).map((n) => "<li>" + esc(n) + "</li>").join("") +
+      (r.names || [])
+        .map((n) => `<li>${esc(n)}${r.recreated?.includes(n) ? " <em>削除済み</em>" : ""}</li>`)
+        .join("") +
       "</ul>" +
       pages(offset, r.more),
     r.count ? "まとめて共有" : "",
@@ -129,6 +146,7 @@ async function preview(folder, refresh, id = "", offset = 0) {
         return;
       }
       let msg = `${result.count || 0} 件を送信し、${result.skipped || 0} 件を飛ばしました。`;
+      if (result.blocked) msg += `共有できない項目が ${result.blocked} 件あります。`;
       try {
         await refresh();
       } catch {
@@ -175,7 +193,8 @@ export function extras(apply, refresh) {
       field("newFile", "新しい名前", "", "text", f.name) +
         note(
           "フォルダーに移動するには「資料/見積書.pdf」のように入力します。内容を再送するため、大きなファイルでは時間がかかります。手元の原本は変わりません。",
-        ),
+        ) +
+        note(reuse),
       "名前を変更",
       () =>
         apply(

@@ -92,7 +92,7 @@ func (o *operation) picked() (*stableSource, error) {
 		return nil, err
 	}
 	if o.Name == "" {
-		o.Name = filepath.Base(path)
+		o.Name = next.NormalizeName(filepath.Base(path))
 	}
 	if old := o.source; old != nil && (!os.SameFile(old, src.before) || old.Size() != src.before.Size() || !old.ModTime().Equal(src.before.ModTime())) {
 		_ = src.file.Close()
@@ -150,7 +150,10 @@ func (s *session) upload(o *operation, r *response, scope next.Scope) (next.ID, 
 		if o.Resolve || o.CopyAs == o.Name {
 			return next.ID{}, next.ErrInvalid
 		}
-		e.Name, e.Expected = o.CopyAs, ""
+		if e.Expected, err = s.c.Vacant(s.ctx, scope, e.Anchor, o.CopyAs); err != nil {
+			return next.ID{}, err
+		}
+		e.Name, e.Resolve = o.CopyAs, e.Expected != ""
 	}
 	id, tracked, err := s.c.UploadCopy(s.ctx, scope, e, o.Path, src, review)
 	if err == nil && !tracked {

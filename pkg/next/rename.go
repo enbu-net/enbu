@@ -33,7 +33,10 @@ func (c *Client) uploadView(ctx context.Context, s Scope, name string, m *moveSo
 }
 
 func (c *Client) Rename(ctx context.Context, s Scope, e Edit, to string) (ID, error) {
-	if !validFile(to) || to == e.Name || e.Resolve {
+	if err := CheckFileName(to); err != nil {
+		return ID{}, err
+	}
+	if to == e.Name || e.Resolve {
 		return ID{}, ErrInvalid
 	}
 	v, err := c.review(ctx, s, e)
@@ -46,7 +49,11 @@ func (c *Client) Rename(ctx context.Context, s Scope, e Edit, to string) (ID, er
 		return ID{}, ErrConflict
 	}
 	x := v.live[heads[0]].Value
-	return c.republish(ctx, s, Edit{Anchor: e.Anchor, Name: to}, x, &moveSource{Name: e.Name, Token: e.Expected})
+	dst, err := c.vacantEdit(ctx, s, e.Anchor, to)
+	if err != nil {
+		return ID{}, err
+	}
+	return c.republish(ctx, s, dst, x, &moveSource{Name: e.Name, Token: e.Expected})
 }
 
 func (c *Client) republish(ctx context.Context, s Scope, dst Edit, x *wire.ArtifactValue, move *moveSource) (ID, error) {

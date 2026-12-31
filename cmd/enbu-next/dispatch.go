@@ -3,6 +3,7 @@ package main
 import "github.com/enbu-net/enbu/pkg/next"
 
 func (s *session) call(o *operation) *response {
+	o.normalize()
 	if err := o.check(); err != nil {
 		return failure(err)
 	}

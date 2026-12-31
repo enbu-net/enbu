@@ -16,6 +16,8 @@ import {
 } from "./common.js";
 
 let apply, author;
+export const reuse =
+  "削除済みの名前も使えます。その場合、削除したファイルは「元に戻す」で復元できなくなります。";
 const observed = (f) => ({ name: f.name, expected: f.expected });
 
 export function audience(view, expanded = true) {
@@ -52,9 +54,11 @@ export function details(id) {
   let extra = "";
   if (canEdit() && f.restorable)
     extra = row("undo", "削除を元に戻す", "refresh", "直前の内容を同じ名前で戻します。", id);
+  if (canEdit() && f.versions.every((v) => v.deleted))
+    extra += row("recreate", "新しく共有する", "plus", "手元のファイルをこの名前で共有します。", id);
   if (canEdit() && !multi && !f.versions[0].deleted)
     extra += button("renameFile", "名前を変更", "files", "plain", id);
-  if (canEdit() && (multi || !f.versions[0].deleted)) {
+  if (canEdit() && f.versions.some((v) => !v.deleted)) {
     extra += button(
       "delete",
       multi ? "すべての版を削除" : "共有から削除",
@@ -131,6 +135,7 @@ function keep(index, copy) {
       "別名で共有",
       field("copy", "新しい名前", "", "text", "コピー - " + f.name) +
         note("元の変更はすべて残ります。同じ共有先にもう1つファイルを作ります。") +
+        note(reuse) +
         audience(m.view),
       "別名で共有",
       () => {
@@ -155,7 +160,28 @@ function keep(index, copy) {
   );
 }
 
-export function reviewLocal(target, result, card) {
+// Share a picked file under a deleted name, whatever its local name is.
+async function recreate(id) {
+  const f = m.view.files[id];
+  const src = await call("choose");
+  const target =
+    src.name === f.name
+      ? { id: src.id, name: src.name, expected: f.expected, resolve: true }
+      : { id: src.id, name: src.name, copyAs: f.name };
+  panel(
+    "この名前で新しく共有しますか",
+    note(`手元の「${src.localName || src.name}」（${sizeLabel(src.size)}）を「${f.name}」として共有します。`) +
+      note(f.restorable ? lost : again) +
+      audience(m.view),
+    "新しく共有する",
+    () => apply("upload", target, "新しく共有しました。"),
+  );
+}
+const again = "今の共有先に新しいファイルとして届きます。";
+const lost =
+  again + "削除したファイルは「元に戻す」で復元できなくなります。必要なら先に元に戻してください。";
+
+export function reviewLocal(target, result, card, existing) {
   const people = audience(m.view, result.decision !== "merge");
   const copy = () =>
     panel(
@@ -163,6 +189,7 @@ export function reviewLocal(target, result, card) {
       card +
         note("今の共有内容は変えずに、手元のファイルを別の名前で共有します。") +
         field("copy", "新しい名前", "", "text", "コピー - " + target.name) +
+        note(reuse) +
         people,
       "別名で共有",
       () => {
@@ -202,7 +229,7 @@ export function reviewLocal(target, result, card) {
     panel(
       "この名前でもう一度共有しますか",
       card +
-        note("以前のファイルは共有されていません。もう一度共有すると、今の共有先に新しいファイルとして届きます。") +
+        note("以前のファイルは共有されていません。" + (existing?.restorable ? lost : again)) +
         button("copyLocal", "別名で共有", "plus", "outline") +
         people,
       "新しく共有する",
@@ -250,6 +277,7 @@ export function setupReview(commit, who) {
   author = who;
   Object.assign(actions, {
     suggest,
+    recreate,
     keep: (i) => keep(i, false),
     duplicate: (i) => keep(i, true),
     undo: (i) => {

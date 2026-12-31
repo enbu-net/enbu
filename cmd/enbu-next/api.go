@@ -107,8 +107,12 @@ type operation struct {
 	DeleteToken    string `json:"deleteToken"`
 }
 type response struct {
-	Names   []string `json:"names,omitempty"`
-	Skipped int      `json:"skipped,omitempty"`
+	Names []string `json:"names,omitempty"`
+	// Recreated names on this page were deleted and will be shared again.
+	Recreated []string    `json:"recreated,omitempty"`
+	Rejected  []rejection `json:"rejected,omitempty"`
+	Blocked   int         `json:"blocked,omitempty"`
+	Skipped   int         `json:"skipped,omitempty"`
 
 	LocalName    string               `json:"localName,omitempty"`
 	Affected     []next.AffectedScope `json:"affected,omitempty"`
@@ -140,6 +144,10 @@ func failure(err error) *response {
 	r := &response{Code: "io", Message: explain(err)}
 	if errors.Is(err, errDevice) && errors.Is(err, next.ErrAbsent) {
 		r.Code = "not_joined"
+		return r
+	}
+	if bad, ok := errors.AsType[*next.NameError](err); ok {
+		r.Code, r.Name, r.Message = "invalid", visibleName(bad.Name), nameMessage(bad)
 		return r
 	}
 	if review, ok := errors.AsType[*next.ReviewRequiredError](err); ok {

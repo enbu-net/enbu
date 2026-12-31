@@ -175,7 +175,7 @@ func (c *Client) Accept(ctx context.Context, s Scope, e Edit, digest ID) (ID, er
 }
 
 // Select restores a soft deletion (zero version), keeps one conflicting
-// version, or copies a chosen version under a previously unused name.
+// version, or copies a chosen version under a previously unused or deleted name.
 // The source is verified all the way to EOF before publishing a new stream.
 func (c *Client) Select(ctx context.Context, s Scope, e Edit, version ID, copyAs string) (ID, error) {
 	v, err := c.review(ctx, s, e)
@@ -207,7 +207,9 @@ func (c *Client) Select(ctx context.Context, s Scope, e Edit, version ID, copyAs
 	}
 	e.Resolve = true
 	if copyAs != "" {
-		e = Edit{Anchor: e.Anchor, Name: copyAs}
+		if e, err = c.vacantEdit(ctx, s, e.Anchor, copyAs); err != nil {
+			return ID{}, err
+		}
 	}
 	return c.republish(ctx, s, e, x, nil)
 }
