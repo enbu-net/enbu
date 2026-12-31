@@ -21,7 +21,6 @@ type rewrap struct {
 	Scope  Scope
 	Dest   *stream
 	Digest []byte
-	Access ID
 	Name   string
 	Proof  ID
 }
@@ -91,7 +90,7 @@ func (c *Client) discardWork(unused map[ID]*rewrap, keep map[string]bool) error 
 		// A former owner cannot check for use. The ticket lets the
 		// current owner do so before deleting anything.
 		var err error
-		d.Ticket, err = c.cancellation(&transfer{Scope: w.Scope, Access: w.Access, Name: w.Name, Stream: w.Dest, Proof: w.Proof}, d.Count)
+		d.Ticket, err = c.cancellation(&transfer{Scope: w.Scope, Name: w.Name, Stream: w.Dest, Proof: w.Proof}, d.Count)
 		if err != nil {
 			return err
 		}
@@ -127,10 +126,10 @@ func (c *Client) beginWork(v *view, old *stream, name string) (*rewrap, hashpkg.
 		}
 		return w, digest, nil
 	}
-	w := &rewrap{Scope: v.scope, Dest: c.fresh(v, name), Access: v.access, Name: name}
+	w := &rewrap{Scope: v.scope, Dest: c.fresh(v, name), Name: name}
 	rand.Read(w.Proof[:])
 	w.Dest.Salt = commitment(w.Proof)
-	w.Dest.ID = streamID(v.scope, v.access, c.id, name, w.Dest.Salt)
+	w.Dest.ID = streamID(v.scope, c.id, name, w.Dest.Salt)
 	return w, digest, c.recordWork(old.ID, w)
 }
 
