@@ -82,6 +82,8 @@ type view struct {
 	rightsOnly      bool
 	closeAdmissions bool
 	done            []ID
+	withheld        []Withheld
+	hold            *holding
 }
 
 func emptyView(s Scope) *view {

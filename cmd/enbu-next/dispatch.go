@@ -14,12 +14,13 @@ func (s *session) call(o *operation) *response {
 			failed.LocalName = r.LocalName
 			failed.Message = partial(failed, failed.Message)
 		}
-		return failed
+		failed.Withheld = r.Withheld
+		return s.reportWithheld(failed)
 	}
 	if o.Paged && r.View != nil {
 		s.paginate(r.View, o.Catalog)
 	}
-	return r
+	return s.reportWithheld(r)
 }
 
 func (s *session) dispatch(o *operation, r *response) error {

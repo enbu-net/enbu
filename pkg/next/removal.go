@@ -36,7 +36,7 @@ func (r *ReviewRequiredError) Unwrap() error { return ErrReviewRequired }
 func (v *view) removalReview(id DeviceID, from Role) error {
 	err := newVerificationBudget().consume(v)
 	if errors.Is(err, ErrReviewRequired) {
-		return &ReviewRequiredError{Review: v.removalToken(id, from), Changes: len(v.applied)}
+		return &ReviewRequiredError{Review: v.removalToken(id, from), Changes: len(v.applied) + v.pending}
 	}
 	return err
 }
@@ -48,9 +48,6 @@ func newVerificationBudget() *verificationBudget {
 }
 
 func (b *verificationBudget) consume(v *view) error {
-	if v.pending != 0 || v.invalid != 0 {
-		return ErrIncomplete
-	}
 	if len(v.applied) == 0 {
 		return nil
 	}
@@ -91,6 +88,11 @@ func (v *view) removalToken(id DeviceID, from Role) ID {
 	slices.SortFunc(v.applied, func(a, b wire.StatementID) int { return bytes.Compare(a[:], b[:]) })
 	for _, entry := range v.applied {
 		h.Write(entry[:])
+	}
+	h.Write([]byte("withheld"))
+	slices.SortFunc(v.withheld, func(a, b Withheld) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	for i := range v.withheld {
+		h.Write(v.withheld[i].ID[:])
 	}
 	return ID(h.Sum(nil))
 }

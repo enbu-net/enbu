@@ -209,7 +209,8 @@ func (e *inboxSelection) replay(ctx context.Context, c *Client, v *view) error {
 	if err := c.replayGroup(ctx, v, e.names); err != nil {
 		return err
 	}
-	if v.pending+v.invalid != 0 || len(v.applied) != len(e.names) {
+	// Quarantined objects are not edits. A withheld edit needs a review.
+	if v.pending != 0 || len(v.applied)+v.invalid != len(e.names) {
 		return ErrIncomplete
 	}
 	return nil

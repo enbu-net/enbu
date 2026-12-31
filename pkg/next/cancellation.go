@@ -113,7 +113,8 @@ func (c *Client) checkCancellation(ctx context.Context, t *cancellation) error {
 		return err
 	}
 	defer v.close()
-	if v.invalid+v.pending > 0 {
+	// A withheld change can still refer to this stream.
+	if v.pending > 0 {
 		return ErrIncomplete
 	}
 	for _, x := range v.live {

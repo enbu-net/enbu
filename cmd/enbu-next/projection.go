@@ -33,6 +33,7 @@ type view struct {
 	Applied     int             `json:"applied"`
 	Invalid     int             `json:"invalid"`
 	Waiting     int             `json:"waiting"`
+	Withheld    []withheld      `json:"withheld,omitempty"`
 	Cleanup     uint64          `json:"cleanup"`
 	Rewriting   int             `json:"rewriting"`
 	Protection  next.Protection `json:"protection"`
@@ -118,6 +119,7 @@ func (s *session) maintain(o *operation, r *response) error {
 	busy, cleanup := s.c.Unfinished(), s.c.CleanupRemaining()
 	m, err := s.c.Maintain(s.ctx)
 	r.Count, r.More = m.Deleted, m.More
+	r.Withheld = projectWithheld(m.Withheld)
 	after := s.c.Info()
 	r.Changed = m.Retried > 0 || busy != s.c.Unfinished() || cleanup != s.c.CleanupRemaining() || before.Pending != after.Pending
 	if o.Scope == "" || o.Anchor == "" {
@@ -190,7 +192,7 @@ func (s *session) project(st *next.Status) *view {
 	v := &view{Multiple: len(info.Scopes) > 1, Unfinished: s.c.Unfinished(), Store: s.url, Cleanup: s.c.CleanupRemaining(), Device: hexValue(me[:]), Owner: hexValue(info.Owner[:]), Environment: s.env(st),
 		Anchor: hexValue(st.Anchor[:]), Files: make([]fileInfo, 0, len(st.Files)),
 		Members: make([]member, 0, len(st.Members)), Applied: st.Applied, Invalid: st.Invalid,
-		Waiting: st.Waiting, Protection: st.Protection, Rewriting: st.Rewriting, Pending: s.pending()}
+		Waiting: st.Waiting, Withheld: projectWithheld(st.Withheld), Protection: st.Protection, Rewriting: st.Rewriting, Pending: s.pending()}
 	for _, g := range info.Guardians {
 		v.Guardians = append(v.Guardians, hexValue(g[:]))
 	}

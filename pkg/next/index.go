@@ -143,7 +143,13 @@ func leafEnd(rows []wire.SnapshotCandidate) int {
 	for i := range rows {
 		size += 256
 		if x := rows[i].Value; x != nil {
-			size += len(x.Metadata.Name) + len(x.Material.Inline)
+			size += len(x.Metadata.Name) + len(x.Metadata.MediaType) + len(x.Material.Inline)
+			for k, value := range x.Metadata.Annotations {
+				size += len(k) + len(value)
+			}
+			for _, tag := range x.Metadata.Tags {
+				size += len(tag)
+			}
 		}
 		if i > 0 && (i >= leafRows || size > leafBytes) {
 			return i

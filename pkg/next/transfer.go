@@ -68,9 +68,6 @@ func (c *Client) upload(ctx context.Context, s Scope, e Edit, src io.Reader, mov
 	if !v.canWrite(c.id) {
 		return ID{}, ErrDenied
 	}
-	if v.pending+v.invalid != 0 {
-		return ID{}, ErrIncomplete
-	}
 	if err := c.acknowledge(ctx, v); err != nil {
 		return ID{}, err
 	}

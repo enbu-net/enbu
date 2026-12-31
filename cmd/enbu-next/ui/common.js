@@ -13,7 +13,7 @@ export const roles = {
   reader: "閲覧のみ",
   recovery: "復旧端末",
 };
-export const model = { view: null, page: "files", filter: "", dir: "", issue: "" };
+export const model = { view: null, page: "files", filter: "", dir: "", issue: "", withheld: [] };
 export const canEdit = () =>
   !model.view?.environment.archived && ["owner", "writer"].includes(model.view?.environment.role);
 export const owner = () => model.view?.environment.role === "owner";
@@ -81,6 +81,7 @@ async function invoke(action, opts) {
     ...opts,
   };
   const r = JSON.parse(await Call.ByName("main.Desktop.Execute", JSON.stringify(request)));
+  if (r.withheld) model.withheld = model.withheld.concat(r.withheld).slice(-100);
   if (!r.ok)
     throw Object.assign(new Error(r.message), {
       code: r.code,

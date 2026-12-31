@@ -90,6 +90,7 @@ type Client struct {
 	schedule   servicePlan
 	planDirty  bool
 	protecting map[Scope]bool
+	withheld   []Withheld
 }
 
 type journal struct {

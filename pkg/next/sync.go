@@ -55,6 +55,12 @@ func (c *Client) decode(v *view, key string, raw []byte) (*change, error) {
 	for i := range ch.Edits {
 		e := &ch.Edits[i]
 		if e.Create != nil || e.Base != nil && (e.Value != nil || len(e.Observed) != 1 || *e.Base != e.Observed[0]) {
+			clearEdits(ch.Edits)
+			return nil, ErrInvalid
+		}
+		// Only replay derives annotations. A sender never supplies any.
+		if e.Value != nil && len(e.Value.Metadata.Annotations)+len(e.Value.Metadata.Tags) != 0 {
+			clearEdits(ch.Edits)
 			return nil, ErrInvalid
 		}
 	}
@@ -96,20 +102,20 @@ func (c *Client) replayGroup(ctx context.Context, v *view, names []string) error
 	xs := make([]*change, 0, len(names))
 	for _, k := range slices.Compact(names) {
 		if !strings.HasPrefix(k, prefix) || len(k) != len(prefix)+68 {
-			v.invalid++
+			v.quarantine(k)
 			continue
 		}
 		x, err := c.fetchChange(ctx, v, k)
 		switch {
 		case errors.Is(err, ErrInvalid), errors.Is(err, ErrLimit):
-			v.invalid++
-		case errors.Is(err, ErrIncomplete):
-			v.pending++
+			v.quarantine(k)
 		case err != nil:
 			for _, old := range xs {
 				old.wipe()
 			}
 			return err
+		case v.hold != nil && v.hold.skip[x.id]:
+			v.withhold(x, true)
 		default:
 			xs = append(xs, x)
 		}
@@ -129,6 +135,7 @@ type Status struct {
 	Applied    int
 	Waiting    int
 	Invalid    int
+	Withheld   []Withheld
 	Rewriting  int
 	Protection Protection
 }
@@ -163,7 +170,7 @@ func (c *Client) Sync(ctx context.Context, s Scope) (*Status, error) {
 
 func (v *view) status() *Status {
 	files, protection := v.files()
-	status := &Status{Anchor: v.anchor, Label: v.snap.Label, Archived: v.snap.Archived, Labels: map[DeviceID]string{}, Scope: v.scope, Files: files, Members: map[DeviceID]Role{}, Applied: len(v.applied), Waiting: v.pending, Invalid: v.invalid, Protection: protection}
+	status := &Status{Anchor: v.anchor, Label: v.snap.Label, Archived: v.snap.Archived, Labels: map[DeviceID]string{}, Scope: v.scope, Files: files, Members: map[DeviceID]Role{}, Applied: len(v.applied), Waiting: v.pending, Invalid: v.invalid, Withheld: v.withheld, Protection: protection}
 	status.Rewriting = status.Protection.Active
 	for id, m := range v.members {
 		status.Members[id] = m.Role

@@ -83,9 +83,6 @@ func (c *Client) Stage(ctx context.Context, s Scope, edits []Edit) (ID, error) {
 	if !v.canWrite(c.id) {
 		return ID{}, ErrDenied
 	}
-	if v.pending+v.invalid > 0 {
-		return ID{}, ErrIncomplete
-	}
 	if err := c.acknowledge(ctx, v); err != nil {
 		return ID{}, err
 	}

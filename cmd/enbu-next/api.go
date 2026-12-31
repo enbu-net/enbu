@@ -130,6 +130,7 @@ type response struct {
 	Name         string               `json:"name,omitempty"`
 	Size         string               `json:"size,omitempty"`
 	Recovery     bool                 `json:"recovery,omitempty"`
+	Withheld     []withheld           `json:"withheld,omitempty"`
 }
 
 func failure(err error) *response {

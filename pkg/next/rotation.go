@@ -149,9 +149,6 @@ func (v *view) confirmAnchor(expected ID) error {
 	if expected == (ID{}) || expected != v.anchor {
 		return ErrConflict
 	}
-	if v.pending != 0 || v.invalid != 0 {
-		return ErrIncomplete
-	}
 	return nil
 }
 

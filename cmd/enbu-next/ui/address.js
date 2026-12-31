@@ -51,6 +51,7 @@ async function change(store) {
   close();
   m.view = null;
   m.issue = "";
+  m.withheld = [];
   welcome();
   panel(
     "保存先を変更しました",

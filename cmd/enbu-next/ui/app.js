@@ -177,10 +177,14 @@ function render() {
 }
 function alerts(v) {
   let msg = "";
-  if (v.invalid + v.waiting) {
-    msg = owner()
-      ? "一部の変更を確認できません。接続を確認してから一覧を更新してください。"
-      : "まだ確認できない変更があります。管理者にご確認ください。";
+  const names = (list) => [...new Set(list.flatMap((x) => x.names || []))].slice(0, 5).join("、");
+  const dropped = m.withheld.filter((x) => x.scope === v.environment.id);
+  if (dropped.length) {
+    msg = `内容を確認できない変更 ${dropped.length} 件を除いて共有内容を確定しました（${names(dropped) || "名前不明"}）。送信した人に「送信状況」の確認を依頼してください。`;
+  } else if (v.waiting) {
+    msg = `元の版を確認できない変更が ${v.waiting} 件あります（${names(v.withheld || []) || "名前不明"}）。一覧には含めていません。送信した人に確認してください。`;
+  } else if (v.invalid) {
+    msg = `保存先に、参加者の変更として確認できないデータが ${v.invalid} 件あります。共有内容には含めていません。${owner() ? "保存先に書き込める人を確認してください。" : "管理者にお知らせください。"}`;
   } else if (
     v.environment.id &&
     v.pending.some((p) => p.review || !p.published) &&
@@ -189,7 +193,7 @@ function alerts(v) {
     msg = "「送信状況」に確認が必要なファイルがあります。";
   }
   return (
-    (msg ? `<p class="alert">${msg}</p>` : "") +
+    (msg ? `<p class="alert">${esc(msg)}</p>` : "") +
     `<p id="syncIssue" role="status" class="alert" ${m.issue ? "" : "hidden"}>${esc(m.issue)}</p>`
   );
 }

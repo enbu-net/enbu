@@ -19,6 +19,8 @@ type Maintenance struct {
 	Retried  int
 	Advanced bool
 	More     bool
+	// Withheld changes were left out of a published checkpoint.
+	Withheld []Withheld
 }
 
 // Only retry the exact signed bytes of an operation explicitly sent by
@@ -80,6 +82,7 @@ func (c *Client) maintain(ctx context.Context, ownerOnly bool) (Maintenance, err
 	if !errors.Is(issues, ErrFork) && ctx.Err() == nil {
 		issues = errors.Join(issues, c.service(ctx, &m))
 	}
+	m.Withheld = c.TakeWithheld()
 	return m, errors.Join(issues, ctx.Err(), c.savePlan())
 }
 

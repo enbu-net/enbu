@@ -93,19 +93,14 @@ func (v *view) rewrites(limit int) []rewriteTarget {
 }
 
 func (c *Client) Cut(ctx context.Context, s Scope) error {
-	return c.update(ctx, s, func(v *view) error {
-		if v.pending != 0 || v.invalid != 0 {
-			return ErrIncomplete
-		}
-		return nil
-	})
+	return c.update(ctx, s, func(*view) error { return nil })
 }
 
-func (c *Client) update(ctx context.Context, s Scope, edit func(*view) error) error {
+func (c *Client) updateHolding(ctx context.Context, s Scope, hold *holding, edit func(*view) error) error {
 	if err := c.admin(ctx); err != nil {
 		return err
 	}
-	v, err := c.readView(ctx, s)
+	v, err := c.readHolding(ctx, s, hold)
 	if err != nil {
 		return err
 	}
@@ -119,6 +114,7 @@ func (c *Client) update(ctx context.Context, s Scope, edit func(*view) error) er
 	if err := c.publishEdit(ctx, v); err != nil {
 		return err
 	}
+	c.noteWithheld(v)
 	return c.acknowledge(ctx, v)
 }
 

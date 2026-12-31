@@ -161,7 +161,7 @@ func (c *Client) rewritePiece(ctx context.Context, w *rewrap, old *stream, sum h
 	if err != nil {
 		return nil, err
 	}
-	next := &rewrap{Scope: w.Scope, Dest: &d, Digest: digest, Access: w.Access, Name: w.Name, Proof: w.Proof}
+	next := &rewrap{Scope: w.Scope, Dest: &d, Digest: digest, Name: w.Name, Proof: w.Proof}
 	if err = c.recordWork(old.ID, next); err != nil {
 		return nil, err
 	}
@@ -225,9 +225,6 @@ func (c *Client) rekey(ctx context.Context, s Scope, count, parts int) error {
 		return ErrLimit
 	}
 	err := c.update(ctx, s, func(v *view) error {
-		if v.pending+v.invalid != 0 {
-			return ErrIncomplete
-		}
 		keys := v.rewrites(min(count, 4096))
 		if len(keys) == 0 {
 			return ErrMissing

@@ -98,12 +98,27 @@ func TestRefuseSubstitutedOrMissingMaterials(t *testing.T) {
 	raw, err := f.repo.Read(blobs[0])
 	ok(t, err)
 	ok(t, f.repo.Remove(blobs[0]))
-	want(t, f.admin.Cut(f.ctx, f.s), next.ErrIncomplete)
 	raw[0] ^= 1
-	ok(t, f.repo.Write(blobs[0], raw))
-	want(t, f.admin.Cut(f.ctx, f.s), next.ErrIncomplete)
-	if f.admin.Info().Number != 0 {
-		t.Fatal("bad material certified")
+	for _, damaged := range []bool{false, true} {
+		if damaged {
+			_, err = f.admin.Share(f.ctx, f.s, write(strings.Repeat("data", 24000), ""))
+			ok(t, err)
+			blobs, err = f.repo.List(f.ctx, "b-")
+			ok(t, err)
+			ok(t, f.repo.Write(blobs[0], raw))
+		}
+		ok(t, f.admin.Cut(f.ctx, f.s))
+		if len(f.status(f.admin).Files) != 0 {
+			t.Fatal("bad material certified")
+		}
+		if list := f.admin.TakeWithheld(); len(list) != 1 || !list[0].Unusable || list[0].Names[0] != secretFile {
+			t.Fatal("exclusion not reported", list)
+		}
+		for _, p := range f.admin.Pending() {
+			if !p.Review {
+				t.Fatal("bad material acknowledged")
+			}
+		}
 	}
 }
 

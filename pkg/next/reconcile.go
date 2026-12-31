@@ -29,8 +29,6 @@ func (c *Client) review(ctx context.Context, s Scope, e Edit) (*view, error) {
 	switch {
 	case !v.canWrite(c.id):
 		err = ErrDenied
-	case v.pending+v.invalid != 0:
-		err = ErrIncomplete
 	default:
 		err = v.validateEdits([]Edit{e})
 	}

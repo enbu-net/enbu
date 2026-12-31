@@ -33,9 +33,6 @@ func (c *Client) InspectFiles(ctx context.Context, s Scope) (*Status, error) {
 		return nil, err
 	}
 	defer v.close()
-	if v.invalid+v.pending != 0 {
-		return nil, ErrIncomplete
-	}
 	return v.status(), nil
 }
 

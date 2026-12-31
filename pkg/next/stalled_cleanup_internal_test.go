@@ -58,7 +58,7 @@ func (c *Client) OutsiderTicketForTest(card *wire.DeviceCard, signer signing.Sig
 	}
 	u := &transfer{Scope: s, Access: ID{9}, Name: "n", Proof: ID{1, salt}, Stream: &stream{}}
 	u.Stream.Salt = commitment(u.Proof)
-	u.Stream.ID = streamID(s, u.Access, id, u.Name, u.Stream.Salt)
+	u.Stream.ID = streamID(s, id, u.Name, u.Stream.Salt)
 	out := &Client{keys: Keys{Signer: signer}, card: card, id: id, pinned: c.pinned, state: journal{Genesis: c.Genesis()}}
 	b, err := out.cancellation(u, count)
 	return cancelKey(b), b, part(prefix(s, u.Stream.ID), 0), err

@@ -91,8 +91,12 @@ func (s *S3) List(ctx context.Context, prefix string) ([]string, error) {
 			return nil, obj.Err
 		}
 		k := strings.TrimPrefix(obj.Key, s.prefix)
-		if !validKey(k) || !strings.HasPrefix(obj.Key, s.prefix+prefix) {
+		if !strings.HasPrefix(obj.Key, s.prefix+prefix) {
 			return nil, next.ErrInvalid
+		}
+		// enbu never creates such a name. One must not hide the others.
+		if !validKey(k) {
+			continue
 		}
 		if len(keys) >= listLimit {
 			return nil, next.ErrLimit

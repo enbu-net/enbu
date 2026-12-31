@@ -62,7 +62,10 @@ func TestEmergencyRemovalCannotCertifyMissingContents(t *testing.T) {
 		t.Fatal(names)
 	}
 	ok(t, f.repo.Remove(names[0]))
-	want(t, f.admin.SetRole(f.ctx, f.s, b.Device(), next.Writer, ""), next.ErrIncomplete)
+	// An outage is not proof that the content is gone.
+	down, err := next.Open(f.ctx, &offline{Memory: f.repo, prefix: "b-"}, f.admin.local, f.admin.keys, next.ID{})
+	ok(t, err)
+	want(t, down.SetRole(f.ctx, f.s, b.Device(), next.Writer, ""), next.ErrIncomplete)
 	want(t, f.admin.EmergencyRemove(f.ctx, f.s, old.Anchor, b.Device(), next.Writer), next.ErrConflict)
 	current := f.status(f.admin)
 	ok(t, f.admin.EmergencyRemove(f.ctx, f.s, current.Anchor, b.Device(), next.Writer))

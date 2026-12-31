@@ -70,7 +70,7 @@ func (v *view) replay(xs []*change) {
 		x := ready[0]
 		ready = ready[1:]
 		if !v.canApply(x) {
-			v.invalid++
+			v.quarantine(x.key)
 			x.wipe()
 			continue
 		}
@@ -88,8 +88,7 @@ func (v *view) replay(xs []*change) {
 	}
 	for _, x := range xs {
 		if x.missing != 0 {
-			v.pending++
-			x.wipe()
+			v.withhold(x, false)
 		}
 	}
 }

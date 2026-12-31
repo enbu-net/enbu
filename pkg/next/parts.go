@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -66,13 +68,30 @@ func (c *Client) verifyNew(ctx context.Context, v *view) error {
 	for _, id := range v.applied {
 		applied[id] = true
 	}
+	bad := map[wire.StatementID]bool{}
 	for k, row := range v.live {
-		if !applied[k.Commit] || row.Value == nil {
+		if !applied[k.Commit] || row.Value == nil || bad[k.Commit] {
 			continue
 		}
-		if err := copyValue(v.scope, row.Value, c.reader(ctx), io.Discard); err != nil {
-			return errors.Join(ErrIncomplete, err)
+		d, _ := descriptor(row.Value)
+		if d != nil {
+			clear(d.Key)
+			if v.hold != nil && v.hold.verified[d.ID] {
+				continue
+			}
 		}
+		err := copyValue(v.scope, row.Value, c.reader(ctx), io.Discard)
+		switch {
+		case err != nil && ctx.Err() == nil && unusable(err):
+			bad[k.Commit] = true
+		case err != nil:
+			return errors.Join(ErrIncomplete, err)
+		case d != nil && v.hold != nil:
+			v.hold.verified[d.ID] = true
+		}
+	}
+	if len(bad) > 0 {
+		return &unusableBodiesError{ids: slices.Collect(maps.Keys(bad))}
 	}
 	return nil
 }

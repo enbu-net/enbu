@@ -59,9 +59,6 @@ func (c *Client) bindUpload(v *view, u *transfer, approved bool) (*transfer, err
 	if v.access != u.Access && !approved {
 		return nil, ErrAudience
 	}
-	if v.pending+v.invalid > 0 {
-		return nil, ErrIncomplete
-	}
 	if token(v.heads(u.Name)) != u.Expected {
 		return nil, ErrConflict
 	}
