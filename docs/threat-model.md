@@ -63,5 +63,13 @@ cannot prevent every race with another local process changing directories.
 each time for loader variables, `ENBU_*` and `GITHUB_TOKEN` from the shared file.
 A program receiving a secret can disclose it. Output masking cannot prevent that program from transforming data.
 
+## The experimental next client
+
+`enbu-next` has different boundaries. One owner device holds all authority, and
+each recovery device can read every environment and take over alone. Anyone
+allowed to create control records in storage can stop the workspace, so storage
+rights must separate writers from administrators, which GHCR cannot do. See
+[format 5](../spec/next/runtime/README.md#what-an-attacker-can-do).
+
 See [device storage](identity.md), [the repository protocol](../spec/artifact.md)
 and [formal model scope](../spec/README.md).

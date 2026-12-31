@@ -177,6 +177,7 @@ tasks:
       - quint test --backend typescript --main next_catchup next/next_catchup.qnt
       - quint test --backend typescript --main next_display_history next/next_display_history.qnt
       - cddl compile-cddl --cddl next/protocol.cddl
+      - cddl compile-cddl --cddl next/runtime/format-5.cddl
   spec/bmc:
     desc: Check the selected Artifact model with Apalache
     vars:

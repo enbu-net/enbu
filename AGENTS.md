@@ -79,6 +79,7 @@ pkg/artifact/repository/ → signed Control and Commit records, epoch keys, stag
 pkg/artifact/nextwire/   → records of the next protocol (spec/next): deterministic CBOR codecs, IDs and single signatures; not used by the product yet
 pkg/artifact/nexttrust/  → pure checks of the next protocol: Root, Grant and Anchor chains, handover, coverage and replay; not used by the product yet
 pkg/artifact/next{repo,pinlocal,issuancelocal,fixtureoci}/, internal/nextcandidate/ and nexttrust/candidate_* → experiments that author, publish to a loopback registry and read back next-protocol records; not used by the product, not a design commitment
+pkg/next/, cmd/enbu-next/ → experimental single-owner file sharing client (format 5, spec/next/runtime): its own storage prefix, CLI and Wails app, no migration from or to workspaces. It does not implement spec/next's Root, Grant and key tree. Not part of a release
 pkg/merge/               → line-based three-way merge
 pkg/policy/              → Rego access policy (OPA): fixed actions, roles declared by the policy, deterministic evaluation, the embedded default policy (default.rego)
 pkg/identity/            → device Identity: hardware P-256 (TPM / Secure Enclave) or a software key in the OS keyring, plus the signing key
@@ -106,6 +107,7 @@ test/                    → scenario tests (build tag: scenario); test/simulati
 ## Key design decisions
 
 - The v1 Artifact format is a breaking change. The project descriptor contains only the storage URL, workspace ID, scope ID and genesis digest. Do not introduce parallel readers or a command group for earlier workspaces.
+- `cmd/enbu-next` is a trial outside the product path, so the product's frontend and error conventions do not apply to it: its UI is plain JavaScript in Japanese (`cmd/enbu-next/ui`), and its errors are its own JSON codes instead of `AppError` and `DisplayError`. It still shares Identity, signing and encryption with the product, and WSL keys stay in Windows. Before it becomes the product it moves to `app/`, `desktop/` and `web/`.
 - A name locates data. Verify signatures, authority, object digests, parent dependencies and accepted device state before using it. S3 uses flat immutable objects. OCI tags only Control and Commit roots and locates dependencies through manifests.
 - The application owns local transactions. One generation check and device lock protect a pin with accepted proofs, an encrypted replica and encrypted working-copy metadata. Paths, file digests and observed versions belong to one checkout. A retry acknowledges only the checkout that staged the edit.
 - Each edit names the Artifact versions it observed. Independent edits may produce a merged read view. Conflicts require a reviewed choice. Preserve interrupted publications in the outbox and offer recovery for work outside an epoch cut.

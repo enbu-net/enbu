@@ -1,9 +1,14 @@
 # Next protocol: Checkpointed Artifact Repository (draft)
 
 Status: architecture decided by the maintainer on 2026-12-12; this document
-is the decision record and the specification draft. Nothing here is
-implemented yet. The current protocol is [../artifact.md](../artifact.md).
+is the decision record and the specification draft. No product implements
+it. The current protocol is [../artifact.md](../artifact.md).
 Compatibility with it is out of scope.
+
+The experimental client in `pkg/next` and `cmd/enbu-next` uses a different,
+simpler format with one owner and a flat member list, specified in
+[runtime/](runtime/README.md). The requirements, guarantees and models in this
+directory do not apply to it.
 
 | File | Content |
 | --- | --- |
