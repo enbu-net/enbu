@@ -136,11 +136,11 @@ func TestCombinedExport(t *testing.T) {
 
 func TestStorageProbe(t *testing.T) {
 	t.Parallel()
-	_, err := awsClient(&operation{User: "only"})
+	_, err := awsClient(&operation{User: "only"}, new(place))
 	if !errors.Is(err, errAWS) {
 		t.Fatal(err)
 	}
-	_, err = awsClient(&operation{User: "user", Token: "secret", SessionToken: "temporary"})
+	_, err = awsClient(&operation{User: "user", Token: "secret", SessionToken: "temporary"}, new(place))
 	must(t, err)
 	remote := store.NewMemory()
 	r := new(response)

@@ -1,4 +1,18 @@
-import { $, actions, call, close, esc, field, model as m, note, panel, text } from "./common.js";
+import {
+  $,
+  actions,
+  call,
+  close,
+  endpointConsent,
+  esc,
+  field,
+  model as m,
+  note,
+  panel,
+  showEndpoint,
+  systemKeys,
+  text,
+} from "./common.js";
 import { welcome } from "./home.js";
 
 function credentials(oci) {
@@ -10,7 +24,8 @@ function credentials(oci) {
         field("token", "シークレットアクセスキー", "", "password") +
         field("sessionToken", "セッショントークン（任意）", "", "password") +
         field("region", "リージョン（任意）") +
-        "</details>";
+        "</details>" +
+        endpointConsent();
 }
 
 function saveAddress(store, newStore) {
@@ -39,6 +54,7 @@ async function change(store) {
       token: text("token"),
       sessionToken: text("sessionToken"),
       region: text("region"),
+      systemCredentials: !store.startsWith("oci://") && systemKeys(),
     });
   } catch (error) {
     if (error.code === "pending")
@@ -86,5 +102,9 @@ export function setupAddress() {
       "照合して切り替える",
       () => change(store),
     );
+    if (!oci) {
+      showEndpoint(store);
+      $("newStore").oninput = () => showEndpoint(store, text("newStore"));
+    }
   };
 }

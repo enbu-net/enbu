@@ -21,7 +21,8 @@ func serviceArguments(args []string, in io.Reader) (*operation, error) {
 	if err != nil {
 		return nil, err
 	}
-	allowed := &operation{Action: actService, Store: o.Store, User: o.User, Token: o.Token, DeleteToken: o.DeleteToken, SessionToken: o.SessionToken, Region: o.Region}
+	o.Store = canonicalStore(o.Store)
+	allowed := &operation{SystemCredentials: o.SystemCredentials, Action: actService, Store: o.Store, User: o.User, Token: o.Token, DeleteToken: o.DeleteToken, SessionToken: o.SessionToken, Region: o.Region}
 	if o.Store == "" || !reflect.DeepEqual(allowed, o) {
 		return nil, next.ErrInvalid
 	}

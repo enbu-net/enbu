@@ -35,6 +35,26 @@ export function button(action, label, ico, style = "plain", value = "", visible 
 }
 export const field = (key, title, hint = "", type = "text", value = "") =>
   `<label>${esc(title)}<input autocomplete="off" id="${key}" type="${type}" value="${esc(value)}" placeholder="${esc(hint)}" spellcheck="false"></label>`;
+// Only for display. The program parses and checks the address again.
+export function endpointOf(store) {
+  try {
+    return new URL(store).searchParams.get("endpoint") || "";
+  } catch {
+    return "";
+  }
+}
+export const endpointConsent = () =>
+  '<div id="endpointConsent" hidden><p class="alert">Amazon 以外の接続先です。管理者に確認した接続先か確かめてください。</p><code id="endpointName"></code>' +
+  '<label class="retain"><input type="checkbox" id="systemKeys">キーを入力せず、この端末の AWS 設定をこの接続先に使う</label></div>';
+export function showEndpoint(...stores) {
+  const names = [...new Set(stores.map(endpointOf).filter(Boolean))];
+  const name = names.join(" / ");
+  // A changed destination needs a new decision.
+  if ($("endpointName").textContent !== name) $("systemKeys").checked = false;
+  $("endpointName").textContent = name;
+  $("endpointConsent").hidden = !name;
+}
+export const systemKeys = () => !$("endpointConsent").hidden && $("systemKeys").checked;
 export const text = (id) => $(id)?.value.trim() || "";
 export const note = (t) => `<p class="note">${esc(t)}</p>`;
 export const row = (act, title, ico, tail = "", id = "") =>

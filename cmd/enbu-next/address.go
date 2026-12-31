@@ -18,6 +18,9 @@ const (
 )
 
 func storeID(url string) string {
+	if p, err := parsePlace(url); err == nil {
+		url = p.identity()
+	}
 	sum := sha256.Sum256([]byte("next-5/" + url))
 	return hex.EncodeToString(sum[:])
 }
@@ -132,7 +135,7 @@ func (s *session) switchStorage(o *operation, r *response) error {
 		return err
 	}
 	target, err := location(o.NewStore)
-	if err != nil || old.Scheme != target.Scheme || s.url == o.NewStore {
+	if err != nil || old.Scheme != target.Scheme || samePlace(s.url, o.NewStore) {
 		return next.ErrInvalid
 	}
 	base, err := os.UserConfigDir()

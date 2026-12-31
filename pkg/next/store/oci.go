@@ -37,6 +37,7 @@ func NewOCI(ref string, credential auth.CredentialFunc, transport http.RoundTrip
 			return nil, next.ErrInvalid
 		}
 		repo.Client = registry
+		repo.TagListPageSize = tagPage
 		*dst = repo
 	}
 	if deleteToken != nil {
@@ -55,6 +56,9 @@ func (r *OCI) repo(k string) *remote.Repository {
 	}
 	return r.control
 }
+
+// tagPage asks for large pages. The registry may answer with smaller ones.
+const tagPage = 1000
 
 const objectType = "application/vnd.enbu.next.v1+cbor"
 const keyAnnotation = "io.enbu.next.name"
@@ -152,12 +156,15 @@ func (r *OCI) List(ctx context.Context, prefix string) ([]string, error) {
 	if !validKey(prefix) || (!strings.HasPrefix(prefix, "e-") && !strings.HasPrefix(prefix, "b-")) {
 		return nil, next.ErrInvalid
 	}
+	// Read every page. The distribution spec orders tags lexically, but a
+	// registry that lists them otherwise would make "last" or an early stop
+	// drop keys without any sign, and a missing change is worse than a request.
 	var keys []string
 
 	err := r.repo(prefix).Tags(ctx, "", func(tags []string) error {
 
 		for _, tag := range tags {
-			if strings.HasPrefix(tag, prefix) {
+			if strings.HasPrefix(tag, prefix) && validKey(tag) {
 				if len(keys) >= listLimit {
 					return next.ErrLimit
 				}

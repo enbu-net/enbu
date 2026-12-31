@@ -14,6 +14,7 @@ import {
   call,
   field,
   text,
+  size,
 } from "./common.js";
 
 import { changeAccess, removeEverywhere, recoveryChange, holdNotice } from "./access.js";
@@ -38,6 +39,7 @@ export function members() {
     })
     .join("");
   return (
+    protection(v) +
     (owner() && !v.environment.archived
       ? row("approve", "参加申請を承認", "mail", "照合コードと申請ファイルが必要です。")
       : "") +
@@ -61,6 +63,24 @@ document.addEventListener("input", (e) => {
   $("noMember").hidden = found;
 });
 
+// Old keys can still open a file until its body has been encrypted again.
+function protection(v) {
+  const p = v.protection;
+  if (!p?.active && !p?.deferred) return "";
+  const lines = [];
+  if (p.active)
+    lines.push(
+      `以前の鍵で保護されたファイルを更新しています。残り ${p.active} 件（${size(p.activeBytes)}）。` +
+        (owner() ? "このスペースを開いている間に進みます。" : "管理者の端末で進みます。"),
+    );
+  if (p.deferred)
+    lines.push(
+      `更新待ちのファイルが ${p.deferred} 件（${size(p.deferredBytes)}）あります。` +
+        (p.due ? `${new Date(p.due * 1000).toLocaleDateString("ja-JP")} 以降に始めます。` : ""),
+    );
+  return `<p id="protection" role="status" class="note">${esc(lines.join(" "))}</p>`;
+}
+
 export function settings() {
   const v = m.view;
   const recovery = owner()
@@ -77,7 +97,7 @@ export function settings() {
     : "";
   const takeover =
     v.environment.role === "recovery" ? row("takeover", "全環境の管理を引き継ぐ", "key") : "";
-  return `<div class="table">${row("switch", "環境を切り替える", "stack", environmentName(v))}
+  return `${protection(v)}<div class="table">${row("switch", "環境を切り替える", "stack", environmentName(v))}
     ${owner() ? row("manageSpace", "環境名の変更・利用停止", "settings") : ""}
     ${row("storage", "保存先の設定", "folder")}
     <details><summary>受信を再開するには</summary>${note("同じ版をもう一度保存してください。大きなファイルは受信済みの部分を再利用します。別の大きなファイルを受信すると途中の記録は入れ替わります。")}${row("clearDownload", "受信途中のデータを消す", "trash")}</details>
@@ -164,7 +184,7 @@ function permissions(index, apply) {
       "共有をやめる",
       async () => {
         try {
-          await apply("role", target, "共有をやめました。");
+          await apply("role", { ...target, remove: true }, "共有をやめました。");
         } catch (error) {
           if (!$("panel").open) throw error;
           if (error.code === "review_required" && error.id) {

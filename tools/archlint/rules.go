@@ -20,7 +20,7 @@ const (
 // pull request, where review sees it. Every edge must also follow the layers
 // (rank).
 var graph = map[string][]string{
-	"cmd/enbu-next":           {"assets", "pkg/identity", "pkg/clock", "pkg/process", "pkg/next", "pkg/next/store", "pkg/storage/s3", nextWirePkg},
+	"cmd/enbu-next":           {"assets", "pkg/identity", "pkg/clock", "pkg/process", "pkg/next", "pkg/next/store", "pkg/storage/s3", "pkg/winbridge", nextWirePkg},
 	"pkg/next":                {artifactPkg, nextWirePkg, "pkg/clock", "pkg/signing", "pkg/age", "pkg/secretmem", "pkg/merge"},
 	"pkg/next/store":          {"pkg/next", "pkg/fsutil", "pkg/storage/oci", storagePkg},
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},

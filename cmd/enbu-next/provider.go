@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/enbu-net/enbu/pkg/next"
 	"github.com/enbu-net/enbu/pkg/storage/s3"
@@ -13,15 +15,32 @@ import (
 var errAWS = errors.New("AWS credentials incomplete")
 var errConnection = errors.New("storage read or listing unavailable")
 
-func awsClient(o *operation) (*minio.Client, error) {
+// errEndpoint stops before this computer's own AWS profile, environment or
+// IAM credentials reach a server that the address (often an invite) chose.
+var errEndpoint = errors.New("confirm sending system credentials to a custom endpoint")
+
+func awsClient(o *operation, p *place) (*minio.Client, error) {
+	region := cmp.Or(o.Region, p.Region)
 	if o.User == "" && o.Token == "" && o.SessionToken == "" {
-		return s3.NewClient("", o.Region, false)
+		if p.Endpoint != "" && !o.SystemCredentials {
+			return nil, errEndpoint
+		}
+		return s3.NewClient(p.Endpoint, region, p.PathStyle)
 	}
 	if o.User == "" || o.Token == "" {
 		return nil, errAWS
 	}
-	return minio.New("s3.amazonaws.com", &minio.Options{
-		Secure: true, Region: o.Region, Creds: credentials.NewStaticV4(o.User, o.Token, o.SessionToken),
+	host, secure := amazonHost, true
+	if p.Endpoint != "" {
+		scheme, rest, _ := strings.Cut(p.Endpoint, "://")
+		host, secure = rest, scheme == schemeHTTPS
+	}
+	lookup := minio.BucketLookupAuto
+	if p.PathStyle {
+		lookup = minio.BucketLookupPath
+	}
+	return minio.New(host, &minio.Options{
+		Secure: secure, Region: region, BucketLookup: lookup, Creds: credentials.NewStaticV4(o.User, o.Token, o.SessionToken),
 	})
 }
 
@@ -32,6 +51,7 @@ func checkStorage(ctx context.Context, o *operation, r *response) error {
 	}
 	return probe(ctx, remote, r)
 }
+
 func probe(ctx context.Context, remote next.Remote, r *response) error {
 	if _, err := remote.Get(ctx, "r-00000000000000000000"); err != nil {
 		if errors.Is(err, next.ErrAbsent) {

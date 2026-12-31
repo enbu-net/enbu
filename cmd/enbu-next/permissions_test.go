@@ -29,7 +29,7 @@ func TestRoleRequiresCurrentReview(t *testing.T) {
 	s := &session{ctx: ctx, c: owner}
 	t.Cleanup(s.close)
 	d := Desktop{session: s}
-	op := operation{Action: actRole, Scope: hexValue(scope[:]), From: string(next.Reader), Device: hexValue(id[:]), Confirm: true}
+	op := operation{Action: actRole, Scope: hexValue(scope[:]), From: string(next.Reader), Device: hexValue(id[:]), Remove: true, Confirm: true}
 	execute := func() *response {
 		t.Helper()
 		raw, err := json.Marshal(&op)
@@ -48,7 +48,7 @@ func TestRoleRequiresCurrentReview(t *testing.T) {
 	current, err := owner.Sync(ctx, scope)
 	must(t, err)
 	for _, role := range []string{"", string(next.Writer)} {
-		op.Role = role
+		op.Role, op.Remove = role, role == ""
 		for _, a := range []next.ID{first.Anchor, {}} {
 			op.Anchor = hexValue(a[:])
 			if execute().Code != "conflict" {
@@ -91,7 +91,7 @@ func TestNativeStopSharingStartsProtection(t *testing.T) {
 	if !before.OK {
 		t.Fatal(before.Code)
 	}
-	op := operation{Action: actRole, Scope: before.View.Environment.ID, Anchor: before.View.Anchor, From: string(next.Reader), Confirm: true}
+	op := operation{Action: actRole, Scope: before.View.Environment.ID, Anchor: before.View.Anchor, From: string(next.Reader), Remove: true, Confirm: true}
 	for _, m := range before.View.Members {
 		if m.Role == next.Reader {
 			op.Device = m.ID

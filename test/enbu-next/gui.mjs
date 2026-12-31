@@ -122,7 +122,11 @@ try {
   const openSpace = page.getByRole("button", { name: /^共有スペースを開く/ });
   assert.equal(await page.locator(".paths button").count(), 3);
   await openSpace.click();
+  await page.locator("#store").fill("s3://example/team?endpoint=https://minio.example");
+  await page.getByText("https://minio.example", { exact: true }).waitFor();
+  await page.locator("#systemKeys").check();
   await page.locator("#store").fill("s3://example/team");
+  assert.equal(await page.locator("#endpointConsent").isVisible(), false);
   await click("開く");
   await page.getByText("議事録.txt", { exact: true }).waitFor();
   await snapshot("files");

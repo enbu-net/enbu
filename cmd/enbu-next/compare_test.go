@@ -76,12 +76,12 @@ func TestNativeHeldChanges(t *testing.T) {
 	t.Cleanup(s.close)
 	id := writer.c.Device()
 	v := s.call(&operation{Action: actStatus}).View
-	op := &operation{Action: actRole, From: string(next.Writer), Device: hexValue(id[:]), Anchor: v.Anchor, Confirm: true}
+	op := &operation{Action: actRole, From: string(next.Writer), Device: hexValue(id[:]), Anchor: v.Anchor, Remove: true, Confirm: true}
 	r := s.call(op)
 	if r.Code != "review_required" || r.ID == "" || r.Count != 1 {
 		t.Fatalf("undisclosed held changes %s", r.Code)
 	}
-	op.ID, op.Action, op.Confirm = r.ID, actEmergency, false
+	op.ID, op.Action, op.Remove, op.Confirm = r.ID, actEmergency, false, false
 	if s.call(op).Code != "confirmation_required" {
 		t.Fatal("unconfirmed removal")
 	}

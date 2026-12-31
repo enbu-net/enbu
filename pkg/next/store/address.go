@@ -118,25 +118,27 @@ func (s *S3) walk(ctx context.Context, visit visitObject) error {
 
 func (r *OCI) walk(ctx context.Context, visit visitObject) error {
 	for _, repo := range []*remote.Repository{r.inbox, r.control} {
-		var prev string
+		// Compare in one order even if the registry does not sort its tags.
+		var all []string
 		err := repo.Tags(ctx, "", func(tags []string) error {
-			for _, tag := range tags {
-				if tag <= prev || !validKey(tag) || r.repo(tag) != repo {
-					return next.ErrInvalid
-				}
-				d, err := repo.Resolve(ctx, tag)
-				if err != nil {
-					return err
-				}
-				if err = visit(tag, d.Digest.String()); err != nil {
-					return err
-				}
-				prev = tag
-			}
+			all = append(all, tags...)
 			return nil
 		})
 		if err != nil {
 			return err
+		}
+		slices.Sort(all)
+		for _, tag := range slices.Compact(all) {
+			if !validKey(tag) || r.repo(tag) != repo {
+				return next.ErrInvalid
+			}
+			d, err := repo.Resolve(ctx, tag)
+			if err != nil {
+				return err
+			}
+			if err = visit(tag, d.Digest.String()); err != nil {
+				return err
+			}
 		}
 	}
 	return ctx.Err()

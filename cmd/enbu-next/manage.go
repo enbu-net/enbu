@@ -16,6 +16,11 @@ func (s *session) join(o *operation, r *response) error {
 		return err
 	}
 	r.Name = inv.Store
+	p, err := location(inv.Store)
+	if err != nil {
+		return err
+	}
+	r.Endpoint = p.Endpoint
 	r.Recovery = inv.Scope == (next.Scope{})
 	if o.Action == actInspect {
 		return nil

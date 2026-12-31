@@ -314,11 +314,11 @@ func TestOffboardConfirmation(t *testing.T) {
 		}
 	}
 	o.Confirm, o.StorageRevoked = true, true
-	o.Action = actRole
+	o.Action, o.Remove = actRole, true
 	if s.call(&o).Code != "invalid" {
 		t.Fatal("option silently ignored")
 	}
-	o.Action = actOffboard
+	o.Action, o.Remove = actOffboard, false
 	o.Anchor = ""
 	if s.call(&o).OK {
 		t.Fatal("missing reviewed snapshot")

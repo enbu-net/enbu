@@ -6,11 +6,9 @@ import (
 	"errors"
 
 	"context"
-	"net/url"
 	"os"
 	"strings"
 
-	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/next"
 	"github.com/enbu-net/enbu/pkg/next/store"
@@ -52,20 +50,6 @@ func parseInvite(token string) (invite, error) {
 	return i, err
 }
 
-func location(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Host == "" || u.Port() != "" || u.String() != raw || len(raw) > 512 {
-		return nil, next.ErrInvalid
-	}
-	if !u.IsAbs() || u.ForceQuery || strings.HasSuffix(raw, "#") || strings.HasSuffix(u.Path, "/") || strings.Contains(u.Path, "//") || strings.ToLower(u.Host) != u.Host || u.Host != u.Hostname() || strings.Contains("/"+u.Path+"/", "/./") || len(strings.Trim(u.Path, "/")) == 0 || strings.Contains(u.Path, "..") || u.EscapedPath() != u.Path {
-		return nil, next.ErrInvalid
-	}
-	if u.Scheme == "s3" || u.Scheme == "oci" && u.Host == "ghcr.io" {
-		return u, nil
-	}
-	return nil, next.ErrInvalid
-}
-
 type session struct {
 	ctx      context.Context
 	c        *next.Client
@@ -89,8 +73,8 @@ func backend(o *operation) (next.Remote, error) {
 	if err != nil {
 		return nil, err
 	}
-	if u.Scheme == "s3" {
-		client, err := awsClient(o)
+	if u.Scheme == schemeS3 {
+		client, err := awsClient(o, u)
 		if err != nil {
 			return nil, err
 		}
@@ -109,6 +93,23 @@ func backend(o *operation) (next.Remote, error) {
 	})
 }
 
+// initialize can be repeated by the device that has just created this
+// workspace, when the creation succeeded but showing it did not.
+func initialize(ctx context.Context, r next.Remote, j next.Journal, k next.Keys) (*next.Client, error) {
+	c, err := next.Init(ctx, r, j, k)
+	if !errors.Is(err, next.ErrConflict) {
+		return c, err
+	}
+	c, openErr := next.Open(ctx, r, j, k, next.ID{})
+	if openErr != nil {
+		return nil, errors.Join(err, openErr)
+	}
+	if info := c.Info(); info.Owner != c.Device() || info.Number != 0 {
+		return nil, err
+	}
+	return c, nil
+}
+
 func (s *session) connect(o *operation, pin next.Pin) error {
 	if s.c != nil {
 		return next.ErrConflict
@@ -125,12 +126,12 @@ func (s *session) connect(o *operation, pin next.Pin) error {
 	if err != nil {
 		return err
 	}
-	m := identity.New(clock.New(), dir, "")
+	m, name := keysFor(dir)
 	var d *identity.Device
 	if o.Action == actInit || o.Action == actJoin {
-		d, _, _, err = m.Create(s.ctx, program)
+		d, _, _, err = m.Create(s.ctx, name)
 	} else {
-		d, err = m.Load(s.ctx, program)
+		d, err = m.Load(s.ctx, name)
 	}
 	if err != nil {
 		_ = j.Close()
@@ -140,7 +141,7 @@ func (s *session) connect(o *operation, pin next.Pin) error {
 	k := next.Keys{Identity: d.Identity, Signer: d.Signer, Recipient: d.Identity.Recipient().String()}
 	switch o.Action {
 	case actInit:
-		s.c, err = next.Init(s.ctx, r, j, k)
+		s.c, err = initialize(s.ctx, r, j, k)
 	case actJoin:
 		s.c, err = next.OpenAt(s.ctx, r, j, k, pin)
 	default:

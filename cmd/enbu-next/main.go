@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/enbu-net/enbu/pkg/next"
+	"github.com/enbu-net/enbu/pkg/next/store"
 )
 
 const cancelled = "cancelled"
@@ -21,7 +21,29 @@ const cancelled = "cancelled"
 var errCancel = errors.New(cancelled)
 var errReported = errors.New("reported as JSON")
 
+func explainConnection(err error) string {
+	switch {
+	case errors.Is(err, errCreated):
+		return "共有スペースは作成済みです。内容の表示だけができませんでした。接続情報を確認し、もう一度「作成する」を押すか「共有スペースを開く」から開いてください。"
+	case errors.Is(err, store.ErrInUse):
+		return "このスペースは、この端末の別の enbu（画面または自動処理）が使用中です。そちらを閉じてから、もう一度開いてください。"
+	case errors.Is(err, errEndpoint):
+		return "Amazon 以外の接続先です。接続先を確認して専用のキーを入力するか、この端末の AWS 設定を使うことを許可してください。"
+	case errors.Is(err, errRole):
+		return "変更後の権限を指定してください。共有をやめる場合は解除を明示してください。"
+	case errors.Is(err, errAWS):
+		return "AWS のアクセスキー ID とシークレットを両方入力してください。"
+	case errors.Is(err, errConnection):
+		return "保存先を読み取れません。アドレスと認証情報を確認し、管理者に読み取りと一覧取得の権限を依頼してください。"
+	default:
+		return ""
+	}
+}
+
 func explain(err error) string {
+	if message := explainConnection(err); message != "" {
+		return message
+	}
 	if errors.Is(err, errConfirm) {
 		return "確認が必要です。操作内容を見直してください。"
 	}
@@ -32,10 +54,6 @@ func explain(err error) string {
 		return "GitHub のユーザー名と必要な権限のトークンを指定してください。"
 	}
 	switch {
-	case errors.Is(err, errAWS):
-		return "AWS のアクセスキー ID とシークレットを両方入力してください。"
-	case errors.Is(err, errConnection):
-		return "保存先を読み取れません。アドレスと認証情報を確認し、管理者に読み取りと一覧取得の権限を依頼してください。"
 	case errors.Is(err, next.ErrCleanupPending):
 		return "取り消したファイルを整理中です。しばらく待ってから復旧端末の追加をやり直してください。"
 	case errors.Is(err, next.ErrUncertain):
@@ -108,12 +126,15 @@ const usage = `enbu-next — encrypted file sharing
   remove-device --device ID (--preview | --review ID --confirm)
   approve --path REQUEST --role reader|writer --code CODE --label NAME --confirm
   approve --json    (batch entries use path, code, label, role)
-  role --device ID --from ROLE [--role ROLE] --confirm
+  role --device ID --from ROLE (--role ROLE | --remove) --confirm
   offboard --device ID --from ROLE --anchor HASH --storage-revoked --confirm
   start-rekey --anchor HASH --confirm
   designate, disable-recovery, takeover, emergency-remove
   cut, rekey, prune, retry, restore, forget, cancel-upload, close
 
+URL is s3://bucket/prefix or oci://ghcr.io/owner/package. For another S3 service add
+?endpoint=https://HOST[&path_style=true][&region=NAME], and give its keys in JSON or pass
+--system-credentials to send this computer's AWS settings there.
 Use --scope ID on writes to select an environment. Multi-environment workspaces
 require an explicit scope for scoped operations. Mutations needing review require
 --confirm. Use JSON stdin for credentials. Only suggest and compare with --preview include file contents in JSON.
@@ -125,6 +146,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		return err
 	}
 	s := &session{ctx: ctx}
+	defer closeKeys()
 	defer s.close()
 	if args[0] == actService {
 		return s.runService(args, in, out)
@@ -170,6 +192,8 @@ func arguments(args []string, in io.Reader) (*operation, error) {
 	} {
 		f.StringVar(v, k, "", "")
 	}
+	f.BoolVar(&o.Remove, "remove", false, "")
+	f.BoolVar(&o.SystemCredentials, "system-credentials", false, "")
 	f.BoolVar(&o.Folder, "folder", false, "")
 	f.BoolVar(&o.Archived, "archived", false, "")
 	f.BoolVar(&o.Preview, "preview", false, "")
@@ -197,21 +221,4 @@ func parseOperation(raw []byte) (*operation, error) {
 		return nil, next.ErrInvalid
 	}
 	return &o, nil
-}
-
-func (s *session) lines(in io.Reader, out io.Writer) error {
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 4096), requestLimit)
-	enc := json.NewEncoder(out)
-	for scanner.Scan() {
-		o, err := parseOperation(scanner.Bytes())
-		r := failure(err)
-		if err == nil {
-			r = s.call(o)
-		}
-		if err := enc.Encode(r); err != nil {
-			return err
-		}
-	}
-	return scanner.Err()
 }

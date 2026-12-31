@@ -85,11 +85,11 @@ func TestRPCDowngradeReview(t *testing.T) {
 		t.Fatal("missing review", p.Code)
 	}
 	op.Review = p.ID
-	op.Role = ""
+	op.Role, op.Remove = "", true
 	if d.session.call(&op).Code != "invalid" {
 		t.Fatal("reused downgrade review for removal")
 	}
-	op.Role = string(next.Reader)
+	op.Role, op.Remove = string(next.Reader), false
 	if r := d.session.call(&op); !r.OK {
 		t.Fatal(r.Code)
 	}

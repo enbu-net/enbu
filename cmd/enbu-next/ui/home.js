@@ -13,6 +13,9 @@ import {
   esc,
   close,
   notify,
+  endpointConsent,
+  showEndpoint,
+  systemKeys,
 } from "./common.js";
 
 function illustration() {
@@ -43,7 +46,7 @@ function auth() {
   <details><summary>古いデータの自動削除を許可する場合</summary>${field("deleteToken", "削除用トークン", "", "password")}</details>
   ${note("GHCR は試験対応です。管理者の同時操作は避けてください。")}</section>
  <details id="aws" hidden><summary>AWS の認証情報を入力する</summary>${note("この端末に AWS の設定がある場合は空欄で使えます。入力した鍵は保存しません。")}
- ${field("accessID", "アクセスキー ID")}${field("accessSecret", "シークレットアクセスキー", "", "password")}${field("sessionToken", "一時認証用のセッショントークン", "", "password")}${field("region", "リージョン（任意）", "ap-northeast-1")}</details>`;
+ ${field("accessID", "アクセスキー ID")}${field("accessSecret", "シークレットアクセスキー", "", "password")}${field("sessionToken", "一時認証用のセッショントークン", "", "password")}${field("region", "リージョン（任意）", "ap-northeast-1")}</details>${endpointConsent()}`;
 }
 function credentials() {
   return $("auth")?.hidden
@@ -52,12 +55,14 @@ function credentials() {
         token: text("accessSecret"),
         sessionToken: text("sessionToken"),
         region: text("region"),
+        systemCredentials: systemKeys(),
       }
     : { user: text("user"), token: text("token"), deleteToken: text("deleteToken") };
 }
 function method(store) {
   $("auth").hidden = !store.startsWith("oci://");
   $("aws").hidden = !store.startsWith("s3://");
+  showEndpoint(store);
 }
 function check(getStore) {
   actions.probe = async () => {
@@ -97,6 +102,7 @@ function storage(create, show) {
   const body =
     field("store", "保存先", "s3://bucket/team", "text", create ? "" : remember()) +
     `<p class="hint">Amazon S3 または oci://ghcr.io/owner/team</p>` +
+    `<details><summary>Amazon 以外の S3 互換サービスを使う</summary>${note("保存先の後ろに接続先を付けます。例　s3://bucket/team?endpoint=https://minio.example&path_style=true")}</details>` +
     auth() +
     (create ? "" : check(() => text("store"))) +
     optIn() +

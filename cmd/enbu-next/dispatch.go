@@ -1,12 +1,17 @@
 package main
 
-import "github.com/enbu-net/enbu/pkg/next"
+import (
+	"errors"
+
+	"github.com/enbu-net/enbu/pkg/next"
+)
 
 func (s *session) call(o *operation) *response {
 	o.normalize()
 	if err := o.check(); err != nil {
 		return failure(err)
 	}
+	o.Store, o.NewStore = canonicalStore(o.Store), canonicalStore(o.NewStore)
 	r := &response{OK: true}
 	if err := s.dispatch(o, r); err != nil {
 		failed := failure(err)
@@ -40,9 +45,33 @@ func (s *session) dispatch(o *operation, r *response) error {
 		if err := s.connect(o, next.Pin{}); err != nil {
 			return err
 		}
-	} else if o.Action == actInit || o.Store != "" && o.Store != s.url {
+		return s.first(o, r)
+	}
+	if o.Action == actInit || o.Store != "" && !samePlace(o.Store, s.url) {
 		return next.ErrConflict
 	}
+	return s.perform(o, r)
+}
+
+// first runs the operation that opened this session. When the opening view
+// cannot be read, keep nothing: the next attempt may bring other credentials
+// or another address. A failure of an established session never closes it.
+func (s *session) first(o *operation, r *response) error {
+	err := s.perform(o, r)
+	if err == nil {
+		return nil
+	}
+	switch o.Action {
+	case actInit:
+		err = errors.Join(errCreated, err)
+		s.close()
+	case actOpen, actStatus, actEnvs, actOverview:
+		s.close()
+	}
+	return err
+}
+
+func (s *session) perform(o *operation, r *response) error {
 	switch o.Action {
 	case actOpen, actInit, actStatus:
 		return s.status(o, r)

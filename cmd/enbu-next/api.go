@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/enbu-net/enbu/pkg/next"
+	"github.com/enbu-net/enbu/pkg/next/store"
 )
 
 const (
@@ -58,6 +59,8 @@ var (
 	errAuth    = errors.New("provider credentials required")
 	errConfirm = errors.New("explicit confirmation required")
 	errScope   = errors.New("select an environment")
+	errRole    = errors.New("name the new role or ask for removal")
+	errCreated = errors.New("the workspace exists but could not be shown")
 )
 
 type operation struct {
@@ -67,8 +70,11 @@ type operation struct {
 	Selections   []selection `json:"selections"`
 	SessionToken string      `json:"sessionToken"`
 	Region       string      `json:"region"`
-	Folder       bool        `json:"folder"`
-	group        *fileGroup
+	// SystemCredentials allows this computer's AWS settings for a custom endpoint.
+	SystemCredentials bool `json:"systemCredentials"`
+	Remove            bool `json:"remove"`
+	Folder            bool `json:"folder"`
+	group             *fileGroup
 
 	Batch []approval `json:"batch,omitempty"`
 
@@ -114,6 +120,7 @@ type response struct {
 	Blocked   int         `json:"blocked,omitempty"`
 	Skipped   int         `json:"skipped,omitempty"`
 
+	Endpoint     string               `json:"endpoint,omitempty"`
 	LocalName    string               `json:"localName,omitempty"`
 	Affected     []next.AffectedScope `json:"affected,omitempty"`
 	Inputs       []string             `json:"inputs,omitempty"`
@@ -159,6 +166,7 @@ func failure(err error) *response {
 		err  error
 		code string
 	}{
+		{errCreated, "created"}, {store.ErrInUse, "in_use"}, {errEndpoint, "endpoint_confirmation"}, {errRole, "select_role"},
 		{next.ErrCleanupPending, "cleanup_pending"}, {next.ErrUncertain, "uncertain"}, {next.ErrPaused, "paused"}, {next.ErrDraftUnavailable, "draft_unavailable"},
 		{next.ErrFull, "full"}, {errAuth, "credentials"}, {errAWS, "credentials"}, {errConnection, "connection"}, {errScope, "select_scope"}, {errConfirm, "confirmation_required"},
 		{errDevice, "device"}, {next.ErrFork, "fork"}, {next.ErrInvalid, "invalid"}, {next.ErrDenied, "denied"}, {next.ErrIncomplete, "incomplete"},
@@ -179,6 +187,13 @@ func (o *operation) check() error {
 	}
 	if o.Action != actOffboard && o.StorageRevoked || o.Action == actOffboard && o.Role != "" {
 		return next.ErrInvalid
+	}
+	// A forgotten role must never read as a removal.
+	if o.Remove && o.Action != actRole {
+		return next.ErrInvalid
+	}
+	if o.Action == actRole && o.Remove == (o.Role != "") {
+		return errRole
 	}
 	switch o.Action {
 	case actRemoveAll:

@@ -90,6 +90,7 @@ func desktop() error {
 	host.mu.Lock()
 	defer host.mu.Unlock()
 	host.session.close()
+	closeKeys()
 	return err
 }
 

@@ -93,6 +93,9 @@ func (m *Memory) Size() (int, int64) {
 	return len(m.data), total
 }
 
+// ErrInUse reports that another process holds this device directory.
+var ErrInUse = errors.New("device journal in use by another process")
+
 type Disk struct {
 	lock *fsutil.Lock
 	root *os.Root
@@ -105,6 +108,9 @@ func OpenDisk(dir string) (*Disk, error) {
 		return nil, err
 	}
 	lock, err := fsutil.LockFile(filepath.Join(dir, "device.lock"), false)
+	if fsutil.LockBusy(err) {
+		return nil, errors.Join(ErrInUse, err)
+	}
 	if err != nil {
 		return nil, err
 	}
