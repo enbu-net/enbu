@@ -3,17 +3,29 @@ name: macOS
 # Not a pull request check. In December 2026 almost half of the macOS jobs
 # waited 5, 10 or 15 minutes for GitHub to find them a runner, and it cancels
 # those still waiting after 15, so that one job decided how long a pull request
-# took. It runs on main every night instead, so what breaks only on macOS shows
+# took. It runs on main at night instead, so what breaks only on macOS shows
 # up the next morning. To test a branch on macOS before its merge, run this
 # workflow on it.
 on:
   schedule:
     # Off the hour, between the other nightly runs.
+    # GitHub found no runner on two of the first three nights (December 2026), so
+    # the later runs try again; they skip a commit that already passed.
     - cron: '22 14 * * *' # 23:22 Asia/Tokyo
+    - cron: '52 16 * * *' # 01:52 Asia/Tokyo
+    - cron: '22 19 * * *' # 04:22 Asia/Tokyo
   workflow_dispatch:
+
+# GitHub starts scheduled runs hours late, so two can come together; the later
+# one waits to see whether the earlier one passed. Of two that wait, GitHub
+# keeps the newer, which is try enough. A run by hand never waits or gives way.
+concurrency:
+  group: macos-${{ github.event_name == 'schedule' && 'nightly' || github.run_id }}
 
 permissions:
   contents: read
+  # Look up whether this commit passed already.
+  actions: read
   # The composite actions pull their bundles from GHCR.
   packages: read
 
@@ -25,8 +37,28 @@ env:
   ENBU_TEST_SHUFFLE: ""
 
 jobs:
+  untested:
+    name: Find an earlier pass
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.passed.outputs.count == '0' }}
+    steps:
+      # Test when the lookup fails: another macOS run costs less than none.
+      - id: passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=0
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yaml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq .total_count) || count=0
+          fi
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
   native:
     name: macOS (arm64)
+    needs: [untested]
+    if: needs.untested.outputs.run == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     env:

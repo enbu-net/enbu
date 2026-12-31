@@ -22,7 +22,7 @@ importers:
         version: 5.40.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@icons-pack/react-simple-icons':
         specifier: ^13.13.0
-        version: 13.15.1(react@19.3.1)
+        version: 13.16.0(react@19.3.1)
       '@park-ui/panda-preset':
         specifier: ^0.43.1
         version: 0.43.1(@internationalized/date@3.12.4)(@pandacss/dev@2.5.0(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.2)(postcss@8.5.32))
@@ -43,8 +43,8 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@antithesishq/bombadil':
-        specifier: 0.8.1
-        version: 0.8.1
+        specifier: 0.9.0
+        version: 0.9.0
       '@inlang/paraglide-js':
         specifier: 3.2.2
         version: 3.2.2(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(typescript@7.0.2)
@@ -105,8 +105,8 @@ importers:
 
 packages:
 
-  '@antithesishq/bombadil@0.8.1':
-    resolution: {integrity: sha512-Te7Xa2VfQiZI93yY7trWh76xOzUQZRjOGRGxY38c2lHax0Z0blaf+PQO/0yAEUApv9rGSG0SJKv7rtRxsUVXQg==}
+  '@antithesishq/bombadil@0.9.0':
+    resolution: {integrity: sha512-y1AYo/0XdtvEsvRjrffNGDgFPc3+yr0RiAON7aoPkGLUa75bIZqkSYbMCGkvTUOZQlX2t1wXA5nLnFpaQl9X9w==}
     hasBin: true
 
   '@ark-ui/anatomy@3.5.0':
@@ -305,8 +305,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@icons-pack/react-simple-icons@13.15.1':
-    resolution: {integrity: sha512-S35E7vJlJzMeoqjwwI7ZmQUJ2W+2KspnB6bc49KdoDGwp5mCgAy9L3sscfWMewQSMgBdPU8KWWwpSGq5DJyAFw==}
+  '@icons-pack/react-simple-icons@13.16.0':
+    resolution: {integrity: sha512-LOs+OW7CawzA+P6btA2XUQI4vWfAZ17t1b8GoPJjRXCHZN0cVuWJSvMdWjQZzgdgDl/PYJ0NTeGxUwnAmoLpuw==}
     peerDependencies:
       react: ^16.13 || ^17 || ^18 || ^19
 
@@ -3091,7 +3091,7 @@ packages:
 
 snapshots:
 
-  '@antithesishq/bombadil@0.8.1': {}
+  '@antithesishq/bombadil@0.9.0': {}
 
   '@ark-ui/anatomy@3.5.0(@internationalized/date@3.12.4)':
     dependencies:
@@ -3425,7 +3425,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@icons-pack/react-simple-icons@13.15.1(react@19.3.1)':
+  '@icons-pack/react-simple-icons@13.16.0(react@19.3.1)':
     dependencies:
       react: 19.3.1
 
