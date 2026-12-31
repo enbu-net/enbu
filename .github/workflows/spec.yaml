@@ -1,17 +1,12 @@
 name: Protocol model
 
 on:
-  # The next runtime lane also checks the Go implementation and its
-  # storage and merge behavior against named regression scenarios.
+  # The Go implementation of the next runtime is checked against its named
+  # regression scenarios by the Next client audit in ci.yaml.
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
       - spec/**
-      - pkg/next/**
-      - cmd/enbu-next/**
-      - test/enbu-next/**
-      - pkg/merge/**
-      - pkg/artifact/nextwire/**
       - scripts/spec_*.py
       - .github/workflows/spec.yaml
       - .github/actions/spec-tools/**
@@ -42,8 +37,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: next runtime
+          - name: next runtime, simulation
             check: runtime
+          - name: next runtime, bounded
+            check: runtime-bounded
           - name: proofs and examples
             check: proofs
           - name: next protocol, 1/3
@@ -80,13 +77,14 @@ jobs:
 
       - name: Check the executable runtime models
         if: matrix.check == 'runtime'
-        run: |
-          task next/review
-          task next/model
-          task next/bmc
+        run: task next/model
+      - name: Check the runtime models up to a bounded depth
+        if: matrix.check == 'runtime-bounded'
+        run: task next/bmc
       - name: Check long-term capacity
         if: matrix.check == 'runtime' && github.event_name != 'pull_request'
         run: |
+          task next/properties
           task next/decade
           task next/backlog
           task next/scale

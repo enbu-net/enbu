@@ -1,7 +1,7 @@
-"""Explore the next-protocol models (spec/next), or one shard of the runs.
+"""Explore the next-protocol models (spec/next, or --dir), or one shard of the runs.
 
 Usage: spec_next.py --steps N --samples N --probe-samples N --backend NAME
-                    [--shard I --shards N]
+                    [--dir spec/next] [--shard I --shards N]
                     --models "M ..." --probes "M:INVARIANT ..." --mutants "FILE:MODULE ..."
 
 Every model must keep `safety`. A probe names a situation the exploration must
@@ -68,6 +68,7 @@ def main() -> int:
         parser.add_argument(f"--{name}", type=int, required=True)
     for name in ("backend", "models", "probes", "mutants"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--dir", default="spec/next")
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
     args = parser.parse_args()
@@ -82,7 +83,7 @@ def main() -> int:
             [
                 "quint",
                 "run",
-                f"spec/next/{check.file}.qnt",
+                f"{args.dir}/{check.file}.qnt",
                 "--main",
                 check.main,
                 f"--backend={args.backend}",

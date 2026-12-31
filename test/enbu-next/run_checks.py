@@ -86,8 +86,31 @@ def named(suite, names, options, extra=(), samples=0):
     print(f"PASS {suite} ({len(names)})", flush=True)
 
 
+def property_names(source=Path("pkg/next")):
+    """Every Rapid property of pkg/next, so a new one joins the run by itself."""
+    found = set()
+    for path in source.glob("*_test.go"):
+        text = path.read_text(encoding="utf-8")
+        if "pgregory.net/rapid" in text:
+            found.update(re.findall(r"^func Test(Property\w+)\(", text, re.MULTILINE))
+    return sorted(found)
+
+
+def properties(checks, seed):
+    named(
+        f"PBT seed {seed}",
+        property_names(),
+        ["-tags=fixture"],
+        [f"-rapid.checks={checks}", f"-rapid.seed={seed}"],
+        samples=checks,
+    )
+
+
 if __name__ == "__main__":
     suite = sys.argv[1]
+    if suite == "properties":
+        properties(int(sys.argv[2]), int(sys.argv[3]))
+        sys.exit()
     timeout = "60m" if suite == "backlog" else "20m"
     marker = Path(".tmp/next") / (suite + ".json")
     marker.parent.mkdir(exist_ok=True, parents=True)

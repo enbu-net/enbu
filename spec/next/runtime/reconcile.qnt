@@ -1,12 +1,22 @@
 // 1 and 2 descend directly from one base, 3 is a concurrent third
 // writer, 4 is the reviewed result. The base's two lines are (0,0).
 // A different nonzero value on the same line blocks the suggestion.
-module reconcile {
+//
+// MUTANT selects a broken variant that `safety` must catch:
+//   1 another reviewer can accept the same proposal
+//   2 it can be accepted for another file set
+//   3 it can be accepted after the audience changed
+//   4 it can be accepted after a third version arrived, replacing that too
+module reconcile_core {
+  const MUTANT: int
+
   type State = {
     heads: Set[int], seen: Set[int], epoch: int, checked: int,
-    left: int, right: int, common: bool, writer: bool, stale: bool,
+    left: int, right: int, common: bool, writer: bool,
     resolved: bool, first: int, second: int,
-    reviewer: int, target: int, checkedBy: int, checkedTarget: int
+    reviewer: int, target: int, checkedBy: int, checkedTarget: int,
+    // Who accepted, for which file set and audience.
+    byWhom: int, forTarget: int, at: int
   }
   var s: State
 
@@ -15,9 +25,9 @@ module reconcile {
     nondet y = Set(0,1,2).oneOf()
     nondet sameBase = Set(true,false).oneOf()
     s' = {heads: Set(), seen: Set(), epoch: 0, checked: -1,
-      left: x, right: y, common: sameBase, writer: true, stale: false,
+      left: x, right: y, common: sameBase, writer: true,
       resolved: false, first: 0, second: 0,
-      reviewer: 0, target: 0, checkedBy: -1, checkedTarget: -1}
+      reviewer: 0, target: 0, checkedBy: -1, checkedTarget: -1, byWhom: -1, forTarget: -1, at: -1}
   }
 
   action arrive(i: int): bool = all {
@@ -38,13 +48,12 @@ module reconcile {
   action differentReviewer = s' = s.with("reviewer",1 - s.reviewer)
   action differentTarget = s' = s.with("target",1 - s.target)
   action accept = all {
-    s.checkedBy == s.reviewer, s.checkedTarget == s.target,
-    s.checked == s.epoch, s.writer, s.heads == Set(1,2),
-    s' = s.with("heads",s.heads.exclude(Set(1,2)).union(Set(4)))
-      .with("resolved",true).with("stale",or {
-        s.checked != s.epoch, not(s.writer),
-        s.checkedBy != s.reviewer, s.checkedTarget != s.target
-      })
+    s.checked >= 0, not(s.resolved),
+    s.checkedBy == s.reviewer or MUTANT == 1, s.checkedTarget == s.target or MUTANT == 2,
+    s.checked == s.epoch and s.writer or MUTANT == 3,
+    s.heads == Set(1,2) or MUTANT == 4 and s.heads == Set(1,2,3),
+    s' = s.with("heads",if (MUTANT == 4) Set(4) else s.heads.exclude(Set(1,2)).union(Set(4)))
+      .with("resolved",true).with("byWhom",s.reviewer).with("forTarget",s.target).with("at",s.epoch)
   }
   action rotate = s' = s.with("epoch",s.epoch+1).with("writer",not(s.writer))
   action step = {
@@ -52,17 +61,26 @@ module reconcile {
     any {arrive(i), inspect, accept, rotate, differentReviewer, differentTarget, s'=s}
   }
   val safety = and {
-    not(s.stale),
     s.heads.contains(3) == s.seen.contains(3),
     if (s.resolved) and {
+      s.byWhom == s.checkedBy, s.forTarget == s.checkedTarget, s.at == s.checked,
       s.common, s.heads.contains(4), s.second == 1,
       s.left == 0 or s.first == s.left, s.right == 0 or s.first == s.right,
       s.heads.intersect(Set(1,2)) == Set()
     } else s.heads == s.seen
   }
+
+  // ---- Reachability probes (must be violated) ----
+  val noAcceptance = not(s.resolved)
+  val noThirdBesideResult = not(s.heads == Set(3,4))
+}
+
+module reconcile {
+  import reconcile_core(MUTANT = 0).*
+
   action start = s' = {heads:Set(1,2),seen:Set(1,2),epoch:1,checked:-1,
-    left:2,right:0,common:true,writer:true,stale:false,resolved:false,first:0,second:0,
-    reviewer:0,target:0,checkedBy:-1,checkedTarget:-1}
+    left:2,right:0,common:true,writer:true,resolved:false,first:0,second:0,
+    reviewer:0,target:0,checkedBy:-1,checkedTarget:-1,byWhom:-1,forTarget:-1,at:-1}
   run otherReviewerTest = start.then(inspect).then(differentReviewer).then(accept).fail()
   run otherTargetTest = start.then(inspect).then(differentTarget).then(accept).fail()
   run inspectedAgainTest = start.then(inspect).then(differentTarget).then(differentReviewer)
@@ -74,3 +92,7 @@ module reconcile {
   run overlapTest = start.then(s' = s.with("right",1)).then(inspect).fail()
   run unknownBaseTest = start.then(s' = s.with("common",false)).then(inspect).fail()
 }
+module reconcile_anyReviewer { import reconcile_core(MUTANT = 1).* }
+module reconcile_anyTarget { import reconcile_core(MUTANT = 2).* }
+module reconcile_anyAudience { import reconcile_core(MUTANT = 3).* }
+module reconcile_dropThird { import reconcile_core(MUTANT = 4).* }

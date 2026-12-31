@@ -1,10 +1,10 @@
-// Abstraction of the Go single-authority runtime. Two readers, two blobs,
-// two scopes, and a local edit. The stage step stores a scope anchor.
-// A prepared recovery is invisible until its single signed publication.
+// Abstraction of the Go single-authority runtime. Two readers, two blobs
+// and two scopes. A prepared recovery is invisible until its single signed
+// publication, which is one step here: delivery.qnt separates listing,
+// sending and publication, and landing.qnt a control which lands late.
 module engine {
   type State = {
     epoch: int, readers: Set[int], writer: bool,
-    draft: int, deliveredLate: bool, review: bool,
     target: int, x: int, y: int, cursor: int,
     scopes: Set[int], prepared: Set[int], owner: int, sealed: Set[int],
     current: int, retired: Set[int], gone: Set[int]
@@ -13,7 +13,6 @@ module engine {
 
   action init = s' = {
     epoch: 0, readers: Set(1,2), writer: true,
-    draft: -1, deliveredLate: false, review: false,
     target: 0, x: 0, y: 0, cursor: 2,
     scopes: Set(1), prepared: Set(), owner: 0, sealed: Set(1),
     current: 0, retired: Set(), gone: Set()
@@ -26,16 +25,6 @@ module engine {
      .with("retired", a.retired.union(Set(a.current)))
      .with("epoch", a.epoch + 1).with("prepared", Set())
 
-  action stage = all {
-    s.draft < 0, s.writer,
-    s' = s.with("draft", s.epoch).with("review", false)
-  }
-  action send = all {
-    s.draft >= 0,
-    if (s.writer and s.draft == s.epoch)
-      s' = s.with("draft", -1).with("deliveredLate", s.epoch != s.draft)
-    else s' = s.with("review", true)
-  }
   action downgrade = all {
     s.writer, s' = publish(s).with("writer", false)
   }
@@ -74,13 +63,12 @@ module engine {
     nondet r = Set(1,2).oneOf()
     nondet k = Set(0,1,2,3,4,5,6,7,8,9,10,11,12).oneOf()
     any {
-      stage, send, downgrade, grant, remove(r), rewrite, createScope,
+      downgrade, grant, remove(r), rewrite, createScope,
       prepare(r), recover, prune(k), s' = publish(s), s' = s
     }
   }
   val safety = and {
-    not(s.deliveredLate), not(s.writer) or s.readers.contains(1),
-    not(s.review) or s.draft >= 0 and s.draft < s.epoch,
+    not(s.writer) or s.readers.contains(1),
     s.sealed == s.scopes,
     s.cursor < 1 or s.x == s.target,
     s.cursor < 2 or s.y == s.target,
@@ -91,9 +79,6 @@ module engine {
     init.then(remove(1)).then(rewrite).then(remove(2))
       .expect(safety and s.cursor == 0).then(rewrite).then(rewrite)
       .expect(safety and s.x == 2 and s.y == 2)
-  run staleRegrantTest =
-    init.then(stage).then(downgrade).then(grant).then(send)
-      .expect(safety and s.review)
   run missedScopeTest =
     init.then(prepare(1)).then(createScope).then(prepare(1)).then(recover).fail()
   run recoverAndPruneTest =

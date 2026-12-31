@@ -48,6 +48,7 @@ def test_pull_requests_select_from_their_diff(monkeypatch, tmp_path):
         "windows_gui=false",
         "identity=false",
         "web=false",
+        "next=false",
         "renovate=false",
     ]
 
@@ -64,6 +65,7 @@ def test_main_runs_everything(monkeypatch, tmp_path, event):
         "windows_gui=true",
         "identity=true",
         "web=true",
+        "next=true",
         "renovate=true",
     ]
 
@@ -83,6 +85,7 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
         "windows_gui=true",
         "identity=true",
         "web=true",
+        "next=true",
         "renovate=true",
     ]
 
@@ -98,7 +101,11 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
         ("packaging/darwin/Info.plist", {"windows_gui"}),
         ("web/src/main.tsx", {"windows_gui", "web"}),
         ("pkg/identity/tpm.go", {"identity"}),
-        ("pkg/storage/oci/oci.go", {"identity"}),
+        ("pkg/storage/oci/oci.go", {"identity", "next"}),
+        ("pkg/next/cut.go", {"next"}),
+        ("cmd/enbu-next/ui/app.js", {"next"}),
+        ("pkg/artifact/nextwire/id.go", {"next"}),
+        ("pkg/artifact/cbor.go", {"next"}),
         ("test/identitye2e/e2e_test.go", {"identity"}),
         ("test/nativegui/loopbackoci/main.go", {"windows_gui"}),
         ("test/nativegui/loopbackoci/main_test.go", {"windows_gui"}),

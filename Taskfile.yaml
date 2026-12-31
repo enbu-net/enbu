@@ -61,6 +61,15 @@ tasks:
       - task: next/scale
       - python3 test/enbu-next/history.py --full
 
+  next/properties:
+    desc: Run every property test of next with CHECKS trials for each of SEEDS (six properties, so 6 x 2750 x 4 = 66,000 trials by default)
+    vars:
+      CHECKS: '{{.CHECKS | default "2750"}}'
+      SEEDS: '{{.SEEDS | default "861723 1 7 20261231"}}'
+    cmds:
+      - for: {var: SEEDS}
+        cmd: python3 test/enbu-next/run_checks.py properties {{.CHECKS}} {{.ITEM}}
+
   next/decade:
     desc: Replay the event model and exercise one million encrypted metadata entries
     cmds:
@@ -77,15 +86,34 @@ tasks:
       - python3 test/enbu-next/run_checks.py scale
 
   next/model:
-    desc: Check the examples and simulate the runtime models
-    dir: spec/next/runtime
+    desc: Check the examples of the runtime models, simulate them, and require every probe and broken variant to be found
+    vars:
+      MODELS: engine delivery landing transfer reconcile rotation offline
+      STEPS: '{{.STEPS | default "40"}}'
+      SAMPLES: '{{.SAMPLES | default "10000"}}'
+      # A probe or broken variant stops at the first trace that reaches it.
+      PROBE_SAMPLES: '{{.PROBE_SAMPLES | default "1000000"}}'
+      PROBES: >-
+        delivery:noReturn delivery:noExpiredEvidence delivery:noAudienceReview delivery:noCutOverJunk
+        landing:noLateLanding landing:noOwnConflict landing:noCollected landing:noWasteErased
+        transfer:noResumedSend transfer:noRevokedRetry transfer:noForeignName
+        reconcile:noAcceptance reconcile:noThirdBesideResult
+      # Broken variants (file:module, one rule dropped each); safety must
+      # find every one of them.
+      MUTANTS: >-
+        delivery:delivery_reviewOnly delivery:delivery_drop delivery:delivery_noReceipt
+        delivery:delivery_anyAudience delivery:delivery_observeAll delivery:delivery_blocked
+        landing:landing_forget landing:landing_fork landing:landing_discardEarly landing:landing_formerOwner
+        transfer:transfer_anySource transfer:transfer_anyAudience transfer:transfer_overwrite
+        reconcile:reconcile_anyReviewer reconcile:reconcile_anyTarget reconcile:reconcile_anyAudience reconcile:reconcile_dropThird
     cmds:
-      - for: [engine, transfer, reconcile, rotation, offline]
-        cmd: quint typecheck {{.ITEM}}.qnt
-      - for: [engine, transfer, reconcile, rotation, offline]
-        cmd: quint test --backend typescript {{.ITEM}}.qnt
-      - for: [engine, transfer, reconcile, rotation, offline]
-        cmd: quint run --backend rust --max-samples=10000 --max-steps=30 --invariant=safety {{.ITEM}}.qnt
+      - for: {var: MODELS}
+        cmd: quint typecheck spec/next/runtime/{{.ITEM}}.qnt
+      - for: {var: MODELS}
+        cmd: quint test --backend typescript --main {{.ITEM}} spec/next/runtime/{{.ITEM}}.qnt
+      - >-
+        python3 scripts/spec_next.py --dir spec/next/runtime --steps {{.STEPS}} --samples {{.SAMPLES}} --probe-samples {{.PROBE_SAMPLES}} --backend rust
+        --models '{{.MODELS}}' --probes '{{.PROBES}}' --mutants '{{.MUTANTS}}'
 
   next/bmc:
     desc: Check the next runtime models with Apalache
@@ -100,13 +128,21 @@ tasks:
         vars: {MODULE: rotation, LENGTH: 10, PORT: 8877}
       - task: next/check-model
         vars: {MODULE: offline, LENGTH: 10, PORT: 8879}
+      # A late control takes seven steps to reach deletion, and a send which
+      # crosses a checkpoint six to come back.
+      - task: next/check-model
+        vars: {MODULE: landing, LENGTH: 7, PORT: 8881}
+      - task: next/check-model
+        vars: {MODULE: delivery, LENGTH: 6, PORT: 8883}
 
   next/check-model:
     internal: true
     dir: .tmp/next
     cmds:
-      - quint compile --target tlaplus --server-endpoint localhost:{{.PORT}} --main {{.MODULE}} ../../spec/next/runtime/{{.MODULE}}.qnt > {{.MODULE}}.tla
-      - apalache-mc check --init=init --next=step --inv=safety --length={{.LENGTH}} {{.MODULE}}.tla
+      # quint names the entry points of a model q_init, q_step and q_inv, also
+      # when it is an instance of a parameterized core.
+      - quint compile --target tlaplus --invariant=safety --server-endpoint localhost:{{.PORT}} --main {{.MODULE}} ../../spec/next/runtime/{{.MODULE}}.qnt > {{.MODULE}}.tla
+      - apalache-mc check --init=q_init --next=q_step --inv=q_inv --length={{.LENGTH}} {{.MODULE}}.tla
 
   all/test:
     desc: Run all tests
@@ -374,7 +410,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/... ./pkg/wininstall/...
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/... ./pkg/wininstall/... ./pkg/next/... ./cmd/enbu-next ./pkg/merge
 
   identity/test/e2e:
     desc: Run Identity CLI E2E with local OCI and persistent vTPM (real OS keyring required)

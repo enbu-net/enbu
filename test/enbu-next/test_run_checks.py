@@ -4,7 +4,7 @@ import unittest
 
 from history import UNAVAILABLE, entries
 from review import CASES
-from run_checks import CORE, MODULE, verify
+from run_checks import CORE, MODULE, property_names, verify
 
 
 def event(action, name="TestGuard", output="", package=CORE):
@@ -18,6 +18,11 @@ def event(action, name="TestGuard", output="", package=CORE):
 
 class Checks(unittest.TestCase):
     required = ((CORE, "TestGuard"),)
+
+    def test_property_run_covers_every_listed_property(self):
+        listed = {s for p, _, s in CASES if p == CORE and s.startswith("Property")}
+        self.assertTrue(listed)
+        self.assertEqual(listed, set(property_names()))
 
     def test_missing_or_wrong_package(self):
         for records in (
