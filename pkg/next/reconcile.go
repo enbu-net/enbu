@@ -50,10 +50,15 @@ func (v *view) parent(e Edit) (*wire.ArtifactValue, error) {
 	return p.value(v.scope, id)
 }
 
+// Some editors start UTF-8 files with one byte order mark. It isn't part of
+// the first line. Anywhere else, the invisible character blocks a preview.
+var byteOrderMark = []byte("\ufeff")
+
 func previewText(b []byte) bool {
 	if !utf8.Valid(b) || len(b) > previewBytes {
 		return false
 	}
+	b = bytes.TrimPrefix(b, byteOrderMark)
 	return bytes.IndexFunc(b, func(r rune) bool {
 		return (unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t') || unicode.Is(unicode.Cf, r)
 	}) < 0 && !bytes.Contains(bytes.ReplaceAll(b, []byte("\r\n"), nil), []byte("\r"))
@@ -63,11 +68,21 @@ func combine(base, a, b []byte) ([]byte, error) {
 	if !previewText(base) || !previewText(a) || !previewText(b) {
 		return nil, ErrConflict
 	}
-	text, ok := merge.SafeText(string(base), string(a), string(b))
-	if !ok || len(text) > previewBytes {
+	mark := bytes.HasPrefix(base, byteOrderMark)
+	if bytes.HasPrefix(a, byteOrderMark) != mark || bytes.HasPrefix(b, byteOrderMark) != mark {
 		return nil, ErrConflict
 	}
-	return []byte(text), nil
+	prefix := ""
+	if mark {
+		prefix = string(byteOrderMark)
+		n := len(byteOrderMark)
+		base, a, b = base[n:], a[n:], b[n:]
+	}
+	text, ok := merge.SafeText(string(base), string(a), string(b))
+	if !ok || len(prefix)+len(text) > previewBytes {
+		return nil, ErrConflict
+	}
+	return []byte(prefix + text), nil
 }
 
 // Suggest uses verified sibling ancestry, never a caller-supplied ancestor.

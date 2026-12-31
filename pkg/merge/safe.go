@@ -8,6 +8,9 @@ import (
 // SafeText offers a line merge only when its alignment is unambiguous.
 // When all three line counts agree, an in-place edit is another possible
 // interpretation. The positional and diff3 results must agree in that case.
+// Text only compares the lines between the ends all three share, but the
+// alignment must be unique over the whole file: an inserted line equal to a
+// shared one next to it can otherwise be taken for the shared line.
 func SafeText(base, a, b string) (string, bool) {
 	out, ok := Text(base, a, b)
 	if !ok || a == b || base == a || base == b {
@@ -23,10 +26,51 @@ func SafeText(base, a, b string) (string, bool) {
 			return "", false
 		}
 	}
-	if ambiguous(old, left) || ambiguous(old, right) {
+	whole := lines(base)
+	if !unambiguous(whole, lines(a)) || !unambiguous(whole, lines(b)) {
 		return "", false
 	}
 	return out, true
+}
+
+// unambiguous reports that a and b have exactly one longest alignment. A
+// region with more lines than Text compares is not searched, and is refused.
+func unambiguous(a, b []string) bool {
+	left, right := alignmentRegion(a, b)
+	return len(left) <= maxTextLines && len(right) <= maxTextLines && !ambiguous(left, right)
+}
+
+// alignmentRegion drops shared ends only up to a line that occurs once in each
+// file. Every longest alignment pairs such a line with itself: without it, the
+// lines before it add at most their own number and the lines after it at most
+// their own alignment, one less than the best. What lies outside it is equal
+// and aligns in one way, so dropping it never changes the answer of ambiguous.
+// Repeated lines next to the edit stay in the region.
+func alignmentRegion(a, b []string) ([]string, []string) {
+	inA, inB := lineCounts(a), lineCounts(b)
+	once := func(line string) bool { return inA[line] == 1 && inB[line] == 1 }
+	start := 0
+	for i := 0; i < min(len(a), len(b)) && a[i] == b[i]; i++ {
+		if once(a[i]) {
+			start = i + 1
+		}
+	}
+	a, b = a[start:], b[start:]
+	end := 0
+	for i := 1; i <= min(len(a), len(b)) && a[len(a)-i] == b[len(b)-i]; i++ {
+		if once(a[len(a)-i]) {
+			end = i
+		}
+	}
+	return a[:len(a)-end], b[:len(b)-end]
+}
+
+func lineCounts(rows []string) map[string]int {
+	counts := make(map[string]int, len(rows))
+	for _, line := range rows {
+		counts[line]++
+	}
+	return counts
 }
 
 type alignment struct {
