@@ -14,7 +14,7 @@ import {
   question,
   close,
 } from "./common.js";
-import { audience, reuse, vacancy } from "./review.js";
+import { audience, reuse, reusing } from "./review.js";
 
 function selected(box) {
   return [...document.querySelectorAll("#" + box + " input:checked")].map((x) => x.value);
@@ -196,12 +196,16 @@ export function extras(apply, refresh) {
         ) +
         note(reuse),
       "名前を変更",
-      () =>
-        apply(
-          "rename",
-          { name: f.name, expected: f.expected, copyAs: text("newFile"), copyExpected: vacancy(text("newFile")) },
-          "名前を変更しました。",
-        ),
+      () => {
+        const copyAs = text("newFile");
+        return reusing(copyAs, (copyExpected) =>
+          apply(
+            "rename",
+            { name: f.name, expected: f.expected, copyAs, copyExpected },
+            "名前を変更しました。",
+          ),
+        );
+      },
     );
   };
   actions.clearDownload = () =>

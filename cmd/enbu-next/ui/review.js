@@ -13,6 +13,7 @@ import {
   text,
   actions,
   call,
+  question,
 } from "./common.js";
 
 let apply, author;
@@ -124,10 +125,10 @@ function keep(index, copy) {
   const [i, j] = index.split("/"),
     f = m.view.files[i],
     v = f.versions[j];
-  const select = (copyAs) =>
+  const select = (copyAs, copyExpected = "") =>
     apply(
       "select-version",
-      { ...observed(f), version: v.id, copyAs, copyExpected: vacancy(copyAs) },
+      { ...observed(f), version: v.id, copyAs, copyExpected },
       copy ? "別名で共有しました。元の変更も残っています。" : "選んだ内容を残しました。",
     );
   if (copy) {
@@ -144,7 +145,7 @@ function keep(index, copy) {
           $("error").textContent = "新しい名前を入力してください。";
           return;
         }
-        return select(name);
+        return reusing(name, (token) => select(name, token));
       },
     );
     return;
@@ -160,11 +161,23 @@ function keep(index, copy) {
   );
 }
 
-// The token of a listed, deleted name. Only a deletion on this screen has
-// been seen, so any other deleted name is refused by the server.
-export function vacancy(name) {
-  const f = m.view.files.find((x) => x.name === name.normalize("NFC"));
-  return f && f.versions.every((v) => v.deleted) ? f.expected : "";
+// Search every page, not only the rows on screen, for a destination name.
+// Sharing under a deleted name ends its undo, so ask first and send the
+// exact deletion the person was shown.
+export async function reusing(typed, send) {
+  const view = m.view,
+    name = typed.normalize("NFC");
+  const f = view.catalog
+    ? (await call("browse", { catalog: view.catalog, name, exact: true })).rows?.[0]
+    : view.files.find((x) => x.name === name);
+  if (!f || f.versions.some((v) => !v.deleted)) return send("");
+  question(
+    "削除済みの名前を使いますか",
+    `「${f.name}」は削除済みです。この名前を使うと、削除したファイルは「元に戻す」で復元できなくなります。`,
+    "この名前を使う",
+    () => send(f.expected),
+    true,
+  );
 }
 
 // Share a picked file under a deleted name, whatever its local name is.
@@ -205,7 +218,9 @@ export function reviewLocal(target, result, card, existing) {
           $("error").textContent = "違う名前を入力してください。";
           return;
         }
-        return apply("upload", { ...target, copyAs: name, copyExpected: vacancy(name) }, "別名で共有しました。");
+        return reusing(name, (copyExpected) =>
+          apply("upload", { ...target, copyAs: name, copyExpected }, "別名で共有しました。"),
+        );
       },
     );
   actions.copyLocal = copy;

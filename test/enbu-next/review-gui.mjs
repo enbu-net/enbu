@@ -200,6 +200,21 @@ try {
   await page.locator("#newFile").fill("資料/説明.txt");
   await click("名前を変更");
   await page.getByText("資料/説明.txt", { exact: true }).waitFor();
+  // Moving back and forth reuses names left behind by a rename. Each one
+  // needs its own confirmation before the deletion can no longer be undone.
+  const live = (name) => page.locator("#rows .filename").filter({ hasText: name });
+  for (const [from, to] of [
+    ["資料/説明.txt", "配布用/資料/手順.txt"],
+    ["配布用/資料/手順.txt", "資料/説明.txt"],
+  ]) {
+    await live(from).click();
+    await click("名前を変更");
+    await page.locator("#newFile").fill(to);
+    await click("名前を変更");
+    await page.locator("#panel").getByText("削除済みの名前を使いますか").waitFor();
+    await click("この名前を使う");
+    await page.locator("#panel").waitFor({ state: "hidden" });
+  }
   await click("設定");
   await click("環境名の変更・利用停止");
   await page.locator("#envLabel").fill("チーム資料");
