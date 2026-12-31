@@ -35,7 +35,7 @@ func (c *Client) Cancel(ctx context.Context, expected Progress) error {
 	}
 	st := c.state
 	u := st.Upload
-	if streamID(u.Scope, u.Access, c.id, u.Name, u.Stream.Salt) != u.Stream.ID {
+	if streamID(u.Scope, c.id, u.Name, u.Stream.Salt) != u.Stream.ID {
 		return ErrInvalid
 	}
 	d := discard{Scope: u.Scope, Stream: u.Stream.ID, Count: partCount(u.Stream.Size) + 1}

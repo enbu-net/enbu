@@ -27,6 +27,7 @@ import { extras, combined } from "./extras.js";
 import { audience, details, reviewLocal, setupReview } from "./review.js";
 import { welcome, setupHome } from "./home.js";
 import { members, settings, transfers, setupMore, environmentName } from "./more.js";
+import { draft } from "./transfers.js";
 
 const pages = {
   files: ["共有ファイル", "folder"],
@@ -90,6 +91,10 @@ async function apply(action, opts, msg) {
     const p = m.view.pending.find(
       (entry) => entry.confirmed && entry.scope === m.view.environment.id,
     );
+    if (p?.review && error.code === "late") {
+      await draft(m.view.pending.indexOf(p), apply);
+      return;
+    }
     if (!p || error.code !== "cancelled") throw error;
     panel(
       "送信を一時停止しました",

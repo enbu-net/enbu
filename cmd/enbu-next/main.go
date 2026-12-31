@@ -54,6 +54,8 @@ func explain(err error) string {
 		return "この操作の権限がありません。管理者に共有範囲と端末を確認してください。"
 	case errors.Is(err, next.ErrConflict):
 		return "別の変更がありました。一覧を更新してから、もう一度選んでください。"
+	case errors.Is(err, next.ErrAudience):
+		return "共有相手が変わったため、送信を止めました。送信済みの部分は残っています。共有相手を確認し、同じ元のファイルを選んで再開してください。"
 	case errors.Is(err, next.ErrLate):
 		return "共有状態が変わりました。自動では反映していません。申請の作り直し、または送信待ちの確認が必要です。"
 	case errors.Is(err, next.ErrPending):

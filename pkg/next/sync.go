@@ -71,7 +71,7 @@ func (c *Client) fetchChange(ctx context.Context, v *view, key string) (*change,
 		return nil, err
 	}
 	for i := range x.edits {
-		if err := checkStream(v.scope, v.access, x.author, v.snap.Rotation.Generation, x.edits[i].Value); err != nil {
+		if err := checkStream(v.scope, x.author, v.snap.Rotation.Generation, x.edits[i].Value); err != nil {
 			x.wipe()
 			return nil, err
 		}

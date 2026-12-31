@@ -26,7 +26,6 @@ type cancellation struct {
 	_       struct{} `cbor:",toarray"`
 	Genesis ID
 	Scope   Scope
-	Access  ID
 	Author  *wire.DeviceCard
 	Name    string
 	Proof   ID
@@ -48,7 +47,7 @@ func (c *Client) cancellation(u *transfer, count uint64) ([]byte, error) {
 	if commitment(u.Proof) != u.Stream.Salt {
 		return nil, ErrInvalid
 	}
-	t := &cancellation{Genesis: c.Genesis(), Scope: u.Scope, Access: u.Access, Author: c.card,
+	t := &cancellation{Genesis: c.Genesis(), Scope: u.Scope, Author: c.card,
 		Name: u.Name, Proof: u.Proof, Stream: u.Stream.ID, Count: count}
 	return c.sealCancellation(t)
 }
@@ -89,12 +88,12 @@ func (c *Client) openCancellation(data []byte) (*cancellation, error) {
 	var t cancellation
 	if artifact.DecodeBounded(s.Body, &t, cancelLimit) != nil || t.Genesis != c.Genesis() ||
 		t.Count == 0 || t.Count > partCount(^uint64(0))+1 || !validFile(t.Name) ||
-		t.Proof == (ID{}) || t.Access == (ID{}) || c.pinned.Scopes[t.Scope] == (ID{}) {
+		t.Proof == (ID{}) || c.pinned.Scopes[t.Scope] == (ID{}) {
 		return nil, ErrInvalid
 	}
 	id, err := cardID(t.Author)
 	if err != nil || signing.Verify(t.Author.Key, cancelDomain, s.Body, s.Sig) != nil ||
-		t.Stream != streamID(t.Scope, t.Access, id, t.Name, commitment(t.Proof)) {
+		t.Stream != streamID(t.Scope, id, t.Name, commitment(t.Proof)) {
 		return nil, ErrDenied
 	}
 	return &t, nil
@@ -116,12 +115,6 @@ func (c *Client) checkCancellation(ctx context.Context, t *cancellation) error {
 		return err
 	}
 	defer v.close()
-	if t.Access == v.access {
-		id, err := cardID(t.Author)
-		if err != nil || !v.writer(id) {
-			return ErrDenied
-		}
-	}
 	if v.invalid+v.pending > 0 {
 		return ErrIncomplete
 	}

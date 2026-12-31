@@ -23,6 +23,8 @@ function title(p) {
 }
 function state(p) {
   if (p.unreadable) return "送信記録を確認できません";
+  if (p.confirmed && p.review)
+    return size(p.confirmed) + " まで送信済み。共有先を確認して再開してください。";
   if (p.review) return "送信先が変わった可能性があります。内容を確認してください。";
   if (p.confirmed) return size(p.confirmed) + " まで送信済み";
   if (p.paused) return "送信を保留中";
@@ -47,14 +49,22 @@ export function transfers() {
 function resumeHere(p, env) {
   if (env.archived)
     return note("利用停止中の環境には送信できません。管理者に再開を依頼してください。");
-  if (!canEdit())
-    return note("この環境では送信できません。編集の権限を管理者に確認してください。");
+  if (!canEdit()) return note("この環境では送信できません。編集の権限を管理者に確認してください。");
+  const check = p.review
+    ? note("共有先の状態が変わりました。再開するときに、開ける端末をもう一度確認してください。")
+    : "";
   if (p.moveFrom)
-    return note(
-      `「${p.moveFrom}」の詳細から「名前を変更」を選び、新しい名前に「${p.name}」を指定して再開できます。`,
+    return (
+      check +
+      note(
+        `「${p.moveFrom}」の詳細から「名前を変更」を選び、新しい名前に「${p.name}」を指定して再開できます。`,
+      )
     );
-  return note(
-    "「ファイルを共有」から元のファイルをもう一度選んでください。送信済みの部分を確認して再開します。",
+  return (
+    check +
+    note(
+      "「ファイルを共有」から元のファイルをもう一度選んでください。送信済みの部分を確認して再開します。",
+    )
   );
 }
 

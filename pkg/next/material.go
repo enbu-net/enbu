@@ -41,10 +41,13 @@ func partCount(size uint64) uint64 {
 	return 1 + (size-1)/ChunkSize
 }
 
-func streamID(scope Scope, a ID, author DeviceID, name string, salt [16]byte) ID {
+// The namespace is independent of the audience. A stream key stays in the
+// private journal until its signed descriptor is published, so parts sent
+// under an earlier roster disclose nothing to that roster. The signed
+// generation, not the address, tells which removals a stream postdates.
+func streamID(scope Scope, author DeviceID, name string, salt [16]byte) ID {
 	h := sha256.New()
 	h.Write(associated(scope, "stream"))
-	h.Write(a[:])
 	h.Write(author[:])
 	h.Write(salt[:])
 	h.Write([]byte(name))
@@ -55,7 +58,7 @@ func (c *Client) fresh(v *view, name string) *stream {
 	x := &stream{Key: make([]byte, 32), Generation: v.snap.Rotation.Generation}
 	rand.Read(x.Key)
 	rand.Read(x.Salt[:])
-	x.ID = streamID(v.scope, v.access, c.id, name, x.Salt)
+	x.ID = streamID(v.scope, c.id, name, x.Salt)
 	return x
 }
 
@@ -107,7 +110,7 @@ func descriptor(v *wire.ArtifactValue) (*stream, error) {
 	return &x, nil
 }
 
-func checkStream(s Scope, a ID, id DeviceID, generation uint64, value *wire.ArtifactValue) error {
+func checkStream(s Scope, id DeviceID, generation uint64, value *wire.ArtifactValue) error {
 	d, err := descriptor(value)
 	if errors.Is(err, errInline) {
 		return nil
@@ -116,7 +119,7 @@ func checkStream(s Scope, a ID, id DeviceID, generation uint64, value *wire.Arti
 		return err
 	}
 	defer clear(d.Key)
-	if d.Generation != generation || d.ID != streamID(s, a, id, value.Metadata.Name, d.Salt) {
+	if d.Generation != generation || d.ID != streamID(s, id, value.Metadata.Name, d.Salt) {
 		return ErrInvalid
 	}
 	return nil

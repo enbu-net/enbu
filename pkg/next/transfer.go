@@ -3,7 +3,6 @@ package next
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"io"
@@ -99,35 +98,6 @@ func (c *Client) upload(ctx context.Context, s Scope, e Edit, src io.Reader, mov
 		}
 	}
 	return c.finalizeUpload(ctx, v, u)
-}
-
-func (c *Client) resume(v *view, e Edit, move *moveSource) (*transfer, error) {
-	if prev := c.state.Upload; prev != nil {
-		if !prev.Move.equal(move) || prev.Scope != v.scope || prev.Name != e.Name || prev.Expected != e.Expected {
-			return nil, ErrPending
-		}
-		if prev.Access != v.access || (prev.Anchor != v.anchor && e.Anchor != v.anchor) {
-			return nil, ErrLate
-		}
-		if prev.Anchor != v.anchor {
-			return c.bindUpload(v, prev)
-		}
-		return prev, nil
-	}
-	d := c.fresh(v, e.Name)
-	d.Sum = hash(nil)
-	u := &transfer{Move: move, Scope: v.scope, Anchor: v.anchor, Access: v.access, Name: e.Name, Expected: e.Expected, Stream: d}
-	// Only the private journal stores the opening. The descriptor and
-	// all published changes carry just its commitment in Salt.
-	rand.Read(u.Proof[:])
-	d.Salt = commitment(u.Proof)
-	d.ID = streamID(v.scope, v.access, c.id, e.Name, d.Salt)
-	st := c.state
-	st.Upload = u
-	if err := c.save(&st); err != nil {
-		return nil, err
-	}
-	return u, nil
 }
 
 func (c *Client) checkpointUpload(u *transfer, size uint64, sum ID) error {
