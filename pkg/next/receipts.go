@@ -9,10 +9,22 @@ import (
 	wire "github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
-const receiptPrefix = "p-"
+const (
+	receiptPrefix = "p-"
+	// Empty checkpoints certify nothing. They leave only their closed
+	// anchor behind and never age receipts or undo history.
+	closedAnchors = 256
+	// An editor can stay offline for this many nonempty checkpoints and
+	// still learn whether each of its edits was included. Longer proofs
+	// live in their own objects to keep the frequently read root small.
+	receiptWindow = 128
+	refusedEdits  = 256
+	inlineProofs  = 16
+)
 
 type receipt struct {
 	_      struct{} `cbor:",toarray"`
+	Anchor ID
 	Inline []byte
 	Key    []byte
 	Pages  []proofPage
@@ -34,9 +46,13 @@ func coverage(group []wire.StatementID) ([]byte, error) {
 // collection limit. Preserve exact membership proofs in sorted pages.
 // Independent keys let a receipt expire without reissuing every page.
 func (c *Client) cover(ctx context.Context, v *view) error {
+	if len(v.applied) == 0 {
+		v.closeEmpty()
+		return nil
+	}
 	slices.SortFunc(v.applied, func(a, b wire.StatementID) int { return bytes.Compare(a[:], b[:]) })
-	r := &receipt{}
-	if len(v.applied) <= 1024 {
+	r := &receipt{Anchor: v.anchor}
+	if len(v.applied) <= inlineProofs {
 		raw, err := coverage(v.applied)
 		if err != nil {
 			return err
@@ -48,7 +64,7 @@ func (c *Client) cover(ctx context.Context, v *view) error {
 		}
 	}
 	v.snap.Receipts = append(v.snap.Receipts, r)
-	if len(v.snap.Receipts) > window {
+	if len(v.snap.Receipts) > receiptWindow {
 		old := v.snap.Receipts[0]
 		for _, p := range old.Pages {
 			v.retired = append(v.retired, objectKey(receiptPrefix, p.ID))
@@ -57,6 +73,37 @@ func (c *Client) cover(ctx context.Context, v *view) error {
 		v.snap.Receipts = v.snap.Receipts[1:]
 	}
 	return nil
+}
+
+// refuse tells an author that its content was unusable. Signing the same
+// missing or damaged body again could never succeed.
+func (v *view) refuse() {
+	for _, w := range v.withheld {
+		if w.Unusable {
+			v.snap.Refused = append(v.snap.Refused, w.ID)
+		}
+	}
+	if n := len(v.snap.Refused); n > refusedEdits {
+		v.snap.Refused = v.snap.Refused[n-refusedEdits:]
+	}
+}
+
+func (v *view) closeEmpty() {
+	if v.anchor == (ID{}) {
+		return
+	}
+	v.snap.Closed = append(v.snap.Closed, v.anchor)
+	if n := len(v.snap.Closed); n > closedAnchors {
+		v.snap.Closed = v.snap.Closed[n-closedAnchors:]
+	}
+}
+
+// evidence reports whether the retained evidence is complete for an inbox.
+// Together with an unmatched receipt it proves that an edit was left out.
+// Without that evidence, an unmatched edit may have been accepted long ago.
+func (v *view) evidence(a ID) bool {
+	return slices.Contains(v.snap.Closed, a) ||
+		slices.ContainsFunc(v.snap.Receipts, func(r *receipt) bool { return r.Anchor == a })
 }
 
 func (c *Client) proof(ctx context.Context, s Scope, r *receipt, p proofPage) ([]byte, error) {
@@ -90,16 +137,16 @@ func (p proofPage) relevant(wanted map[ID]bool) bool {
 }
 
 func (c *Client) acknowledge(ctx context.Context, v *view) error {
-	wanted := map[ID]bool{}
+	wanted, anchors := map[ID]bool{}, map[ID]bool{}
 	for _, q := range c.state.Outbox {
 		if q.Scope == v.scope && q.Anchor != v.anchor {
-			wanted[q.ID] = false
+			wanted[q.ID], anchors[q.Anchor] = false, true
 		}
 	}
 	if len(wanted) == 0 {
 		return nil
 	}
-	if err := c.matchProofs(ctx, v, wanted); err != nil {
+	if err := c.matchProofs(ctx, v, wanted, anchors); err != nil {
 		return err
 	}
 	st := c.state
@@ -150,8 +197,12 @@ func (c *Client) writeProofs(ctx context.Context, v *view, r *receipt) error {
 	return nil
 }
 
-func (c *Client) matchProofs(ctx context.Context, v *view, wanted map[ID]bool) error {
+func (c *Client) matchProofs(ctx context.Context, v *view, wanted, anchors map[ID]bool) error {
 	for _, r := range slices.Backward(v.snap.Receipts) {
+		// Every edit names the only inbox which can accept it.
+		if !anchors[r.Anchor] {
+			continue
+		}
 		if len(r.Pages) == 0 {
 			if err := markCovered(r.Inline, wanted); err != nil {
 				return err

@@ -58,6 +58,7 @@ snapshot = [
   pages: { * tstr => [+ digest] } / null, ; route prefix => leaf objects
   receipts: [* receipt] / null,     ; oldest first
   closed: [* digest] / null,        ; anchors closed with nothing in their inbox
+  refused: [* digest] / null,       ; edits left out because their body is missing or damaged
   rotation: rotation,
   history: { * id => prior } / null, ; artifact => the version undo restores
 ]

@@ -12,6 +12,7 @@ const (
 	AutoDeletes  = 512
 	AutoParts    = 256
 	IdleTicks    = 8
+	OpenTicks    = 40
 )
 
 type Maintenance struct {
@@ -119,9 +120,14 @@ func (c *Client) cleanUp(ctx context.Context, m *Maintenance) error {
 }
 
 func (c *Client) service(ctx context.Context, m *Maintenance) error {
-	if !same(c.card, c.pinned.Owner) {
-		return c.checkReceipts(ctx, m)
+	err := c.checkReceipts(ctx, m)
+	if !same(c.card, c.pinned.Owner) || errors.Is(err, ErrFork) || ctx.Err() != nil {
+		return err
 	}
+	return errors.Join(err, c.serviceNext(ctx, m))
+}
+
+func (c *Client) serviceNext(ctx context.Context, m *Maintenance) error {
 	s, ok := c.nextService()
 	if !ok {
 		m.More = true
@@ -129,8 +135,9 @@ func (c *Client) service(ctx context.Context, m *Maintenance) error {
 	}
 	n0 := c.pinned.Number
 	err := c.serviceScope(ctx, s)
-	m.Advanced = n0 != c.pinned.Number
-	m.More = m.More || m.Advanced || len(c.state.Rewrite) > 0
+	advanced := n0 != c.pinned.Number
+	m.Advanced = m.Advanced || advanced
+	m.More = m.More || advanced || len(c.state.Rewrite) > 0
 	return err
 }
 
@@ -202,14 +209,8 @@ func (c *Client) checkReceipts(ctx context.Context, m *Maintenance) error {
 	before := len(c.state.Outbox)
 	var issues []error
 	for _, scope := range ordered(scopes) {
-		v, err := c.readRoot(ctx, scope)
-		if errors.Is(err, ErrDenied) {
-			continue
-		}
-		if err == nil {
-			err = c.acknowledge(ctx, v)
-			v.close()
-		}
+		moved, err := c.settleScope(ctx, scope)
+		m.Advanced = m.Advanced || moved
 		if err != nil {
 			issues = append(issues, err)
 			if errors.Is(err, ErrFork) || ctx.Err() != nil {
@@ -217,6 +218,6 @@ func (c *Client) checkReceipts(ctx context.Context, m *Maintenance) error {
 			}
 		}
 	}
-	m.Advanced = before != len(c.state.Outbox)
+	m.Advanced = m.Advanced || before != len(c.state.Outbox)
 	return errors.Join(issues...)
 }

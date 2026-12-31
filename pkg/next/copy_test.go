@@ -194,9 +194,7 @@ func TestBatchUndo(t *testing.T) {
 			t.Fatal("lost after restart")
 		}
 	}
-	for range 8 {
-		ok(t, f.admin.Cut(f.ctx, f.s))
-	}
+	f.age(8)
 	for _, x := range f.status(f.admin).Files {
 		if x.Restorable {
 			t.Fatal("retained beyond advertised limit")

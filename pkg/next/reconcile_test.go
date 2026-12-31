@@ -149,9 +149,7 @@ func TestRecycleAndAudienceBoundary(t *testing.T) {
 		t.Fatal("new audience received deleted content")
 	}
 	f = recycle(t)
-	for range 8 {
-		ok(t, f.admin.Cut(f.ctx, f.s))
-	}
+	f.age(8)
 	f.prune(3)
 	parts, err := f.repo.List(f.ctx, "b-")
 	ok(t, err)

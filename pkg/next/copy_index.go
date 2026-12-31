@@ -123,6 +123,7 @@ func (c *Client) CopyTarget(s Scope, path string) (string, error) {
 }
 
 func (w *capture) remember(c *Client, s Scope, name, path string, id ID, diverged bool) error {
+	id = c.moved(id)
 	refs, err := c.copyIndex()
 	if err != nil {
 		return err

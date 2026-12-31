@@ -148,8 +148,11 @@ func TestReplacedRewriteWaitsForAttempt(t *testing.T) {
 			f.r.key, f.r.body = first.key, first.body
 			f.r.land(t)
 			f.intact(f.guardian) // Before the edit is seen again, storage must hold the body.
+			// The late checkpoint left the edit out, so its author sends it again.
 			f.maintain(f.admin)
-			f.intact(f.guardian)
+			if string(f.read(f.admin, "big")) != "new" {
+				t.Fatal("crossing edit lost")
+			}
 			continue
 		}
 		ok(t, f.admin.Cut(f.ctx, f.s))

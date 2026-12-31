@@ -8,6 +8,9 @@ import (
 	wire "github.com/enbu-net/enbu/pkg/artifact/nextwire"
 )
 
+// A busy environment must not postpone its checkpoint forever.
+const relistAttempts = 3
+
 func (v *view) trimTombstones() {
 	applying := map[wire.StatementID]bool{}
 	for _, id := range v.applied {
@@ -100,22 +103,48 @@ func (c *Client) updateHolding(ctx context.Context, s Scope, hold *holding, edit
 	if err := c.admin(ctx); err != nil {
 		return err
 	}
-	v, err := c.readHolding(ctx, s, hold)
+	v, err := c.settledView(ctx, s, hold, edit)
 	if err != nil {
 		return err
 	}
 	defer v.close()
-	if err := c.trimWork(v); err != nil {
-		return err
-	}
-	if err := edit(v); err != nil {
-		return err
-	}
 	if err := c.publishEdit(ctx, v); err != nil {
 		return err
 	}
 	c.noteWithheld(v)
 	return c.acknowledge(ctx, v)
+}
+
+// Reading new bodies or rewriting old ones can take hours. Include edits
+// which arrived meanwhile, and never download a verified stream twice.
+// Every edit callback works on a fresh view, so it is safe to repeat. An
+// edit in the remaining short window is resubmitted by its own author.
+func (c *Client) settledView(ctx context.Context, s Scope, hold *holding, edit func(*view) error) (*view, error) {
+	for attempt := 0; ; attempt++ {
+		v, err := c.readHolding(ctx, s, hold)
+		if err != nil {
+			return nil, err
+		}
+		if err = c.trimWork(v); err == nil {
+			err = edit(v)
+		}
+		if err == nil {
+			err = c.verifyNew(ctx, v)
+		}
+		grown := false
+		if err == nil && attempt < relistAttempts {
+			var names []string
+			names, err = c.inboxNames(ctx, v.anchor)
+			grown = len(names) > v.entries
+		}
+		if err == nil && !grown {
+			return v, nil
+		}
+		v.close()
+		if err != nil {
+			return nil, err
+		}
+	}
 }
 
 // Single-scope membership changes use the same prepublication journal
@@ -163,8 +192,11 @@ func (c *Client) checkpointVerified(ctx context.Context, h *control, v *view) er
 	if v.closeAdmissions || v.rightsOnly {
 		rand.Read(h.Admission[:])
 	}
-	v.expire(false)
+	if len(v.applied) > 0 {
+		v.expire(false)
+	}
 	v.trimTombstones()
+	v.refuse()
 	if err := c.cover(ctx, v); err != nil {
 		return err
 	}

@@ -213,7 +213,7 @@ func (c *Client) commitUpload(ctx context.Context, v *view, u *transfer) (ID, er
 		}
 		ch.Edits = append(ch.Edits, wire.Edit{Artifact: fileID(u.Scope, m.Name), Observed: v.heads(m.Name)})
 	}
-	q := &queued{Scope: u.Scope, Anchor: u.Anchor}
+	q := &queued{Scope: u.Scope, Anchor: u.Anchor, Access: v.access}
 	if err := c.sealChange(v, q, &ch); err != nil {
 		return ID{}, err
 	}
@@ -225,7 +225,8 @@ func (c *Client) commitUpload(ctx context.Context, v *view, u *transfer) (ID, er
 	}
 	clear(u.Proof[:])
 	clear(u.Stream.Key)
-	return q.ID, c.Send(ctx, q.ID)
+	err = c.Send(ctx, q.ID)
+	return c.moved(q.ID), err
 }
 
 // Download never buffers a file. The destination is provisional until

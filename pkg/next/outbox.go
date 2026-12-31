@@ -14,6 +14,7 @@ type queued struct {
 	_         struct{} `cbor:",toarray"`
 	Scope     Scope
 	Anchor    ID
+	Access    ID
 	ID        ID
 	Parts     []*extent
 	Raw       []byte
@@ -21,6 +22,9 @@ type queued struct {
 	Sent      bool
 	Attempted bool
 	Route     string
+	// Confirmed edits keep their permission to be sent again after an
+	// environment closed without them, even while a retry is offline.
+	Confirmed bool
 }
 
 // Edit names the token the caller actually saw. Empty means creation.
@@ -89,7 +93,7 @@ func (c *Client) Stage(ctx context.Context, s Scope, edits []Edit) (ID, error) {
 	if err := v.validateEdits(edits); err != nil {
 		return ID{}, err
 	}
-	q := &queued{Scope: s, Anchor: v.anchor}
+	q := &queued{Scope: s, Anchor: v.anchor, Access: v.access}
 	if err := c.prepare(ctx, v, q, edits); err != nil {
 		return ID{}, errors.Join(err, c.clean(q))
 	}
@@ -188,7 +192,7 @@ func (c *Client) markSent(i int, q *queued) error {
 		return nil
 	}
 	sent := *q
-	sent.Sent = true
+	sent.Sent, sent.Confirmed = true, true
 	st := c.state
 	st.Outbox = slices.Clone(st.Outbox)
 	st.Outbox[i] = &sent
@@ -201,7 +205,8 @@ func (c *Client) Share(ctx context.Context, s Scope, edits []Edit) (ID, error) {
 	if err != nil {
 		return ID{}, err
 	}
-	return id, c.Send(ctx, id)
+	err = c.Send(ctx, id)
+	return c.moved(id), err
 }
 
 type Pending struct {

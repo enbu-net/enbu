@@ -252,9 +252,7 @@ func TestDraftBodyAfterReceiptExpiry(t *testing.T) {
 	original := f.status(f.admin).Files[0]
 	_, err = f.admin.Upload(f.ctx, f.s, next.Edit{Name: secretFile, Expected: original.Token}, strings.NewReader("second"))
 	ok(t, err)
-	for range 8 {
-		ok(t, f.admin.Cut(f.ctx, f.s))
-	}
+	f.age(129)
 	f.prune(128)
 	f.restart(b)
 	_, err = b.Maintain(f.ctx)

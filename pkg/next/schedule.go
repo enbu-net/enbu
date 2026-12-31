@@ -23,6 +23,7 @@ type idleState struct {
 	Anchor ID
 	Count  int
 	Ticks  int
+	Age    int
 }
 
 func (c *Client) loadPlan() {
@@ -81,7 +82,10 @@ func (c *Client) quiet(v *view, n int) bool {
 		}
 		return false
 	}
-	x := idleState{Anchor: v.anchor, Count: n, Ticks: 1}
+	x := idleState{Anchor: v.anchor, Count: n, Ticks: 1, Age: 1}
+	if last.Anchor == v.anchor {
+		x.Age = min(OpenTicks, last.Age+1)
+	}
 	if last.Anchor == v.anchor && last.Count == n {
 		x.Ticks = min(IdleTicks, last.Ticks+1)
 	}
@@ -92,5 +96,6 @@ func (c *Client) quiet(v *view, n int) bool {
 		c.schedule.Idle[v.scope] = x
 		c.planDirty = true
 	}
-	return x.Ticks == IdleTicks
+	// A slow but steady stream of edits must not keep an inbox open.
+	return x.Ticks == IdleTicks || x.Age == OpenTicks
 }

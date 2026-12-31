@@ -56,6 +56,8 @@ type snapshot struct {
 	Depth    int
 	Pages    map[string][]ID
 	Receipts []*receipt
+	Closed   []ID
+	Refused  []ID
 	Rotation rotation
 	History  map[wire.ArtifactID]*prior
 }
@@ -84,6 +86,7 @@ type view struct {
 	done            []ID
 	withheld        []Withheld
 	hold            *holding
+	entries         int
 }
 
 func emptyView(s Scope) *view {
@@ -138,11 +141,11 @@ func (v *view) unpack(enc []byte) error {
 		return err
 	}
 	defer clear(raw)
-	if artifact.DecodeBounded(raw, &v.snap, maxFrame) != nil || !validName(v.snap.Label) || v.snap.Scope != v.scope || len(v.snap.Receipts) > window {
+	if artifact.DecodeBounded(raw, &v.snap, maxFrame) != nil || !validName(v.snap.Label) || v.snap.Scope != v.scope || len(v.snap.Receipts) > receiptWindow || len(v.snap.Closed) > closedAnchors || len(v.snap.Refused) > refusedEdits {
 		return ErrInvalid
 	}
 	for _, r := range v.snap.Receipts {
-		if r == nil || len(r.Pages) > 0 && len(r.Key) != 32 {
+		if r == nil || r.Anchor == (ID{}) || len(r.Pages) > 0 && len(r.Key) != 32 {
 			return ErrInvalid
 		}
 	}

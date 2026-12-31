@@ -183,8 +183,9 @@ func (c *Client) inboxNames(ctx context.Context, a ID) ([]string, error) {
 	names, err := c.remote.List(ctx, p)
 	if errors.Is(err, ErrLimit) {
 		names = nil
-		for _, prefix := range "0123456789abcdefm" {
-			keys, e := c.collect(ctx, p+string(prefix))
+		prefixes := append(strings.Split("0123456789abcdef", ""), batchRoute+"-")
+		for _, prefix := range prefixes {
+			keys, e := c.collect(ctx, p+prefix)
 			if e != nil {
 				return nil, e
 			}

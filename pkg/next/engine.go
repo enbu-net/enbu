@@ -34,7 +34,6 @@ var (
 	ErrUncertain        = errors.New("publication outcome not yet verified")
 	ErrDraftUnavailable = errors.New("draft body no longer available")
 	ErrPaused           = errors.New("this file is paused until explicitly sent")
-	ErrCleanupPending   = errors.New("finish pending cleanup before adding a recovery device")
 	ErrFull             = errors.New("storage capacity exhausted")
 	ErrAbsent           = errors.New("object absent")
 	ErrFork             = errors.New("conflicting control record or rollback")
@@ -91,6 +90,8 @@ type Client struct {
 	planDirty  bool
 	protecting map[Scope]bool
 	withheld   []Withheld
+	replaced   map[ID]ID
+	searched   map[ID]bool
 }
 
 type journal struct {

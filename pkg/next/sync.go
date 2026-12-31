@@ -99,8 +99,10 @@ func (c *Client) readView(ctx context.Context, s Scope) (*view, error) {
 
 func (c *Client) replayGroup(ctx context.Context, v *view, names []string) error {
 	prefix := inbox(v.anchor)
+	names = slices.Compact(names)
+	v.entries += len(names)
 	xs := make([]*change, 0, len(names))
-	for _, k := range slices.Compact(names) {
+	for _, k := range names {
 		if !strings.HasPrefix(k, prefix) || len(k) != len(prefix)+68 {
 			v.quarantine(k)
 			continue
@@ -165,7 +167,21 @@ func (c *Client) Sync(ctx context.Context, s Scope) (*Status, error) {
 	if err := c.acknowledge(ctx, v); err != nil {
 		return nil, err
 	}
-	return v.status(), nil
+	n, err := c.resubmit(ctx, v)
+	if err != nil && (n == 0 || errors.Is(err, ErrFork) || ctx.Err() != nil) {
+		return nil, err
+	}
+	if n == 0 {
+		return v.status(), nil
+	}
+	// A failed delivery stays queued for an automatic retry. Report the
+	// state which is actually visible now.
+	fresh, err := c.readView(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	defer fresh.close()
+	return fresh.status(), nil
 }
 
 func (v *view) status() *Status {

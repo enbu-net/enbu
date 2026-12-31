@@ -31,7 +31,8 @@ func (c *Client) clean(q *queued) error {
 	return nil
 }
 func (c *Client) sendParts(ctx context.Context, q *queued) error {
-	if len(q.Parts) == 0 {
+	// A confirmed edit already published every part.
+	if len(q.Parts) == 0 || q.Confirmed {
 		return nil
 	}
 	draft, err := wire.DecodeChangesPayload(q.Draft, budget())

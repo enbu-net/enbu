@@ -138,9 +138,7 @@ func TestReuseAfterUndoExpiry(t *testing.T) {
 	e.Recycle = true
 	_, err = f.admin.Share(f.ctx, f.s, []next.Edit{e})
 	ok(t, err)
-	for range 10 {
-		ok(t, f.admin.Cut(f.ctx, f.s))
-	}
+	f.age(10)
 	f.prune(16)
 	f.restart(f.admin)
 	st := f.status(f.admin)

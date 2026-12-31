@@ -167,7 +167,7 @@ func failure(err error) *response {
 		code string
 	}{
 		{errCreated, "created"}, {store.ErrInUse, "in_use"}, {errEndpoint, "endpoint_confirmation"}, {errRole, "select_role"},
-		{next.ErrCleanupPending, "cleanup_pending"}, {next.ErrUncertain, "uncertain"}, {next.ErrPaused, "paused"}, {next.ErrDraftUnavailable, "draft_unavailable"},
+		{next.ErrUncertain, "uncertain"}, {next.ErrPaused, "paused"}, {next.ErrDraftUnavailable, "draft_unavailable"},
 		{next.ErrFull, "full"}, {errAuth, "credentials"}, {errAWS, "credentials"}, {errConnection, "connection"}, {errScope, "select_scope"}, {errConfirm, "confirmation_required"},
 		{errDevice, "device"}, {next.ErrFork, "fork"}, {next.ErrInvalid, "invalid"}, {next.ErrDenied, "denied"}, {next.ErrIncomplete, "incomplete"},
 		{next.ErrConflict, "conflict"}, {next.ErrMissing, "missing"}, {next.ErrPending, "pending"}, {next.ErrLate, "late"}, {next.ErrLimit, "budget"},

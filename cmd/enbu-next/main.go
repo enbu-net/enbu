@@ -54,8 +54,6 @@ func explain(err error) string {
 		return "GitHub のユーザー名と必要な権限のトークンを指定してください。"
 	}
 	switch {
-	case errors.Is(err, next.ErrCleanupPending):
-		return "取り消したファイルを整理中です。しばらく待ってから復旧端末の追加をやり直してください。"
 	case errors.Is(err, next.ErrUncertain):
 		return "反映されたか確認できません。再送せず、接続を確認して一覧を更新してください。"
 	case errors.Is(err, next.ErrPaused):
