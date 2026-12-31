@@ -54,9 +54,7 @@ type groupSender struct {
 }
 
 func (s *session) sendGroup(o *operation, r *response, st *next.Status) error {
-	if o.group.observed == nil {
-		o.group.observe(st)
-	}
+	// The CLI scans the files again, so it has no reviewed deletions.
 	b := &groupSender{s: s, group: o.group, current: deletedNames(st), scope: st.Scope, anchor: st.Anchor,
 		waiting: st.Applied, owner: st.Members[s.c.Device()] == next.Owner}
 	for _, item := range o.group.items {

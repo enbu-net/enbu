@@ -18,9 +18,10 @@ func (v *view) deletedOnly(heads []wire.VersionID) bool {
 }
 
 // Vacant returns the observation token for sharing a file under an unused or
-// deleted name. A deleted name needs a reviewed anchor. Publication checks
-// the anchor and token again, so a version that arrives later is kept.
-func (c *Client) Vacant(ctx context.Context, s Scope, a ID, name string) (string, error) {
+// deleted name. Reuse ends the chance to undo a deletion, so it needs the
+// anchor and the exact deletions the person reviewed. Publication checks
+// both again, so a version that arrives later is kept.
+func (c *Client) Vacant(ctx context.Context, s Scope, a ID, name, reviewed string) (string, error) {
 	if err := CheckFileName(name); err != nil {
 		return "", err
 	}
@@ -35,9 +36,6 @@ func (c *Client) Vacant(ctx context.Context, s Scope, a ID, name string) (string
 	if a != (ID{}) && a != v.anchor {
 		return "", ErrLate
 	}
-	if v.pending+v.invalid != 0 {
-		return "", ErrIncomplete
-	}
 	heads := v.heads(name)
 	if len(heads) == 0 {
 		return "", nil
@@ -45,12 +43,20 @@ func (c *Client) Vacant(ctx context.Context, s Scope, a ID, name string) (string
 	if a == (ID{}) || !v.deletedOnly(heads) {
 		return "", ErrConflict
 	}
-	return token(heads), nil
+	current := token(heads)
+	switch reviewed {
+	case current:
+		return current, nil
+	case "":
+		return "", ErrDeletedName
+	default:
+		return "", ErrConflict
+	}
 }
 
 // vacantEdit addresses a new file at an unused or deleted name.
-func (c *Client) vacantEdit(ctx context.Context, s Scope, a ID, name string) (Edit, error) {
-	expected, err := c.Vacant(ctx, s, a, name)
+func (c *Client) vacantEdit(ctx context.Context, s Scope, a ID, name, reviewed string) (Edit, error) {
+	expected, err := c.Vacant(ctx, s, a, name, reviewed)
 	return Edit{Anchor: a, Name: name, Expected: expected, Resolve: expected != ""}, err
 }
 
@@ -63,7 +69,8 @@ func (c *Client) recreating(ctx context.Context, s Scope, e Edit) error {
 	if e.Expected == "" {
 		return nil // Upload checks the absence of every version.
 	}
-	current, err := c.Vacant(ctx, s, e.Anchor, e.Name)
+	// The reviewed deletions must still be the current state.
+	current, err := c.Vacant(ctx, s, e.Anchor, e.Name, e.Expected)
 	if err == nil && current != e.Expected {
 		return ErrConflict
 	}

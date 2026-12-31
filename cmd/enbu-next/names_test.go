@@ -134,7 +134,60 @@ func TestCopyAsDeletedName(t *testing.T) {
 	if r := s.call(&operation{Action: actDelete, Name: "x", Expected: v.Files[0].Expected, Confirm: true}); !r.OK {
 		t.Fatal(r)
 	}
+	if r := s.call(op); r.Code != "deleted_name" {
+		t.Fatalf("reused an unreviewed deletion: %+v", r)
+	}
+	seen := s.call(&operation{Action: actStatus}).View.Files[0].Expected
+	if r := s.call(&operation{Action: actUpload, Path: path, Name: "x", Expected: seen, Resolve: true, Anchor: v.Anchor, Confirm: true}); !r.OK {
+		t.Fatal(r)
+	}
+	latest := s.call(&operation{Action: actStatus}).View.Files[0].Expected
+	if r := s.call(&operation{Action: actDelete, Name: "x", Expected: latest, Confirm: true}); !r.OK {
+		t.Fatal(r)
+	}
+	op.CopyExpected = seen // Another version was shared and deleted meanwhile.
+	if r := s.call(op); r.Code != "conflict" {
+		t.Fatalf("reused a later deletion: %+v", r)
+	}
+	op.CopyExpected = s.call(&operation{Action: actStatus}).View.Files[0].Expected
 	if r := s.call(op); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestCLIFolderKeepsDeletionsUndoable(t *testing.T) {
+	t.Parallel()
+	s := testSession(t)
+	dir := filepath.Join(t.TempDir(), "f")
+	writeFiles(t, dir, "gone", "new")
+	scope := s.c.Info().Scopes[0]
+	_, err := s.c.Share(s.ctx, scope, []next.Edit{{Name: "f/gone", Data: []byte("old")}})
+	must(t, err)
+	st, err := s.c.Sync(s.ctx, scope)
+	must(t, err)
+	_, err = s.c.Share(s.ctx, scope, []next.Edit{{Name: "f/gone", Delete: true, Recycle: true, Expected: st.Files[0].Token}})
+	must(t, err)
+	r := s.call(&operation{Action: actBulk, Folder: true, Files: []string{dir}, Scope: hexValue(scope[:]), Anchor: hexValue(st.Anchor[:]), Confirm: true})
+	if !r.OK || r.Count != 1 || r.Skipped != 1 {
+		t.Fatalf("%+v", r)
+	}
+	st, err = s.c.Sync(s.ctx, scope)
+	must(t, err)
+	for _, f := range st.Files {
+		if f.Name == "f/gone" && !f.Restorable {
+			t.Fatal("undo ended without review")
+		}
+	}
+}
+
+func TestRecreatedCountCoversEveryPage(t *testing.T) {
+	t.Parallel()
+	g := &fileGroup{observed: map[string]string{"z": "token"}}
+	for range pageRows {
+		g.items = append(g.items, pickedItem{name: "a"})
+	}
+	g.items = append(g.items, pickedItem{name: "z"})
+	if r := g.page(0); r.Recreates != 1 || len(r.Recreated) != 0 {
 		t.Fatalf("%+v", r)
 	}
 }

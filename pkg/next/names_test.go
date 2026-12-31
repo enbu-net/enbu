@@ -96,13 +96,21 @@ func TestDeletedNameFromTrackedCopy(t *testing.T) {
 func TestRenameToDeletedName(t *testing.T) {
 	t.Parallel()
 	f, st, source, _ := deletedName(t)
-	_, err := f.admin.Rename(f.ctx, f.s, next.Edit{Anchor: st.Anchor, Name: "a", Expected: source}, "b")
+	deleted := st.Files[tokenOf(t, st, "b")].Token
+	e := next.Edit{Anchor: st.Anchor, Name: "a", Expected: source}
+	_, err := f.admin.Rename(f.ctx, f.s, e, "b")
+	want(t, err, next.ErrDeletedName) // Undo of "b" must not end unseen.
+	e.Reuse = source
+	_, err = f.admin.Rename(f.ctx, f.s, e, "b")
+	want(t, err, next.ErrConflict)
+	e.Reuse = deleted
+	_, err = f.admin.Rename(f.ctx, f.s, e, "b")
 	ok(t, err)
 	if string(f.read(f.admin, "b")) != "A" {
 		t.Fatal("wrong content")
 	}
 	st = f.status(f.admin)
-	_, err = f.admin.Rename(f.ctx, f.s, next.Edit{Anchor: st.Anchor, Name: "b", Expected: st.Files[tokenOf(t, st, "b")].Token}, "a")
+	_, err = f.admin.Rename(f.ctx, f.s, next.Edit{Anchor: st.Anchor, Name: "b", Expected: st.Files[tokenOf(t, st, "b")].Token, Reuse: st.Files[tokenOf(t, st, "a")].Token}, "a")
 	ok(t, err) // Renaming back uses the name left behind by the first move.
 	if string(f.read(f.admin, "a")) != "A" {
 		t.Fatal("wrong content after moving back")
@@ -127,7 +135,8 @@ func TestCopyVersionToDeletedName(t *testing.T) {
 	st = f.status(f.admin)
 	_, err = f.admin.Share(f.ctx, f.s, []next.Edit{{Name: "c", Delete: true, Expected: st.Files[tokenOf(t, st, "c")].Token}})
 	ok(t, err)
-	_, err = f.admin.Select(f.ctx, f.s, next.Edit{Anchor: st.Anchor, Name: "a", Expected: st.Files[i].Token}, first, "c")
+	st = f.status(f.admin)
+	_, err = f.admin.Select(f.ctx, f.s, next.Edit{Anchor: st.Anchor, Name: "a", Expected: st.Files[i].Token, Reuse: st.Files[tokenOf(t, st, "c")].Token}, first, "c")
 	ok(t, err)
 	if string(f.read(f.admin, "c")) != "1" {
 		t.Fatal("wrong copy")

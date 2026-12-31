@@ -89,6 +89,7 @@ type operation struct {
 	ShowInputs     bool   `json:"showInputs"`
 	Preview        bool   `json:"preview"`
 	CopyAs         string `json:"copyAs"`
+	CopyExpected   string `json:"copyExpected"`
 	Action         string `json:"action"`
 	Store          string `json:"store"`
 	Scope          string `json:"scope"`
@@ -116,6 +117,7 @@ type response struct {
 	Names []string `json:"names,omitempty"`
 	// Recreated names on this page were deleted and will be shared again.
 	Recreated []string    `json:"recreated,omitempty"`
+	Recreates int         `json:"recreates,omitempty"` // On every page.
 	Rejected  []rejection `json:"rejected,omitempty"`
 	Blocked   int         `json:"blocked,omitempty"`
 	Skipped   int         `json:"skipped,omitempty"`
@@ -170,7 +172,7 @@ func failure(err error) *response {
 		{next.ErrUncertain, "uncertain"}, {next.ErrPaused, "paused"}, {next.ErrDraftUnavailable, "draft_unavailable"},
 		{next.ErrFull, "full"}, {errAuth, "credentials"}, {errAWS, "credentials"}, {errConnection, "connection"}, {errScope, "select_scope"}, {errConfirm, "confirmation_required"},
 		{errDevice, "device"}, {next.ErrFork, "fork"}, {next.ErrInvalid, "invalid"}, {next.ErrDenied, "denied"}, {next.ErrIncomplete, "incomplete"},
-		{next.ErrConflict, "conflict"}, {next.ErrMissing, "missing"}, {next.ErrPending, "pending"}, {next.ErrLate, "late"}, {next.ErrLimit, "budget"},
+		{next.ErrDeletedName, "deleted_name"}, {next.ErrConflict, "conflict"}, {next.ErrMissing, "missing"}, {next.ErrPending, "pending"}, {next.ErrLate, "late"}, {next.ErrLimit, "budget"},
 		{os.ErrExist, "exists"}, {os.ErrNotExist, "not_found"}, {errCancel, cancelled}, {context.Canceled, cancelled},
 	} {
 		if errors.Is(err, x.err) {
@@ -206,7 +208,7 @@ func (o *operation) check() error {
 			return errConfirm
 		}
 	case actUpload:
-		if (o.Expected != "" || o.Resolve || o.CopyAs != "" || o.Review != "") && !o.Confirm {
+		if (o.Expected != "" || o.Resolve || o.CopyAs != "" || o.CopyExpected != "" || o.Review != "") && !o.Confirm {
 			return errConfirm
 		}
 	case actBulk:

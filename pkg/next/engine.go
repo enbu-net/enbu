@@ -39,6 +39,7 @@ var (
 	ErrFork             = errors.New("conflicting control record or rollback")
 	ErrInvalid          = errors.New("invalid next record")
 	ErrDenied           = errors.New("operation not authorized for this device")
+	ErrDeletedName      = errors.New("destination name was deleted and needs review before reuse")
 	ErrConflict         = errors.New("observed versions changed or resolution required")
 	ErrLate             = errors.New("edit needs review under the new scope snapshot")
 	ErrPending          = errors.New("an interrupted operation needs retry")

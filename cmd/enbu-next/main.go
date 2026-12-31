@@ -68,6 +68,8 @@ func explain(err error) string {
 		return "確認待ちの変更があります。共有をやめる前に、保留する内容を確認してください。"
 	case errors.Is(err, next.ErrDenied):
 		return "この操作の権限がありません。管理者に共有範囲と端末を確認してください。"
+	case errors.Is(err, next.ErrDeletedName):
+		return "この名前のファイルは削除済みです。一覧の「削除済み」から開いて「新しく共有する」を選ぶか、別の名前を指定してください。"
 	case errors.Is(err, next.ErrConflict):
 		return "別の変更がありました。一覧を更新してから、もう一度選んでください。"
 	case errors.Is(err, next.ErrAudience):
@@ -108,19 +110,19 @@ const usage = `enbu-next — encrypted file sharing
   init --confirm, open, join --invite CODE --path REQUEST, invite
   status, environments, create --label NAME
   compare --path FILE --anchor HASH --expected TOKEN [--name NAME] [--preview [--show-inputs]]
-  upload --path FILE [--name NAME] [--expected TOKEN --confirm] [--review ID | --copy-as NAME | --resolve]
+  upload --path FILE [--name NAME] [--expected TOKEN --confirm] [--review ID | --copy-as NAME [--copy-expected TOKEN] | --resolve]
   download --name NAME --path DEST [--version ID]
   delete --name NAME --expected TOKEN --confirm [--resolve]
   suggest --name NAME --anchor HASH --expected TOKEN [--preview [--show-inputs]]
   merge --name NAME --anchor HASH --expected TOKEN --id PREVIEW_HASH --confirm
-  select-version --name NAME --anchor HASH --expected TOKEN --version ID [--copy-as NAME] --confirm
+  select-version --name NAME --anchor HASH --expected TOKEN --version ID [--copy-as NAME [--copy-expected TOKEN]] --confirm
   undo --name NAME --anchor HASH --expected TOKEN --confirm
   maintain --confirm
   overview --json, upload-files --json, save-files --json
   switch-storage --store OLD --new-store NEW --confirm
   check-storage, discard-download --confirm
   configure-environment --anchor HASH --label NAME [--archived] --confirm
-  rename --anchor HASH --name OLD --expected TOKEN --copy-as NEW --confirm
+  rename --anchor HASH --name OLD --expected TOKEN --copy-as NEW [--copy-expected TOKEN] --confirm
   remove-device --device ID (--preview | --review ID --confirm)
   approve --path REQUEST --role reader|writer --code CODE --label NAME --confirm
   approve --json    (batch entries use path, code, label, role)
@@ -186,7 +188,7 @@ func arguments(args []string, in io.Reader) (*operation, error) {
 		"new-store": &o.NewStore, "store": &o.Store, "scope": &o.Scope, "name": &o.Name, "path": &o.Path,
 		"device": &o.Device, "role": &o.Role, "from": &o.From, "label": &o.Label,
 		"version": &o.Version, "expected": &o.Expected, "invite": &o.Invite,
-		"review": &o.Review, "copy-as": &o.CopyAs, "code": &o.Code, "id": &o.ID, "anchor": &o.Anchor,
+		"review": &o.Review, "copy-as": &o.CopyAs, "copy-expected": &o.CopyExpected, "code": &o.Code, "id": &o.ID, "anchor": &o.Anchor,
 	} {
 		f.StringVar(v, k, "", "")
 	}

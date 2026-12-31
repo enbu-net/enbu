@@ -49,7 +49,7 @@ func (c *Client) Rename(ctx context.Context, s Scope, e Edit, to string) (ID, er
 		return ID{}, ErrConflict
 	}
 	x := v.live[heads[0]].Value
-	dst, err := c.vacantEdit(ctx, s, e.Anchor, to)
+	dst, err := c.vacantEdit(ctx, s, e.Anchor, to, e.Reuse)
 	if err != nil {
 		return ID{}, err
 	}

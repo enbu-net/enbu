@@ -164,6 +164,7 @@ GUI の「共有をやめる」に対応するコマンドは `role --device ID 
 | `endpoint_confirmation` | Amazon 以外の接続先に端末の AWS 設定を送る許可が必要です。接続先を確認して `--system-credentials` を付けます |
 | `in_use` | 同じ端末の GUI か `service` が使用中です。先に閉じます |
 | `select_role` | `role` に `--role` か `--remove` のどちらかを指定します |
+| `deleted_name` | 別名や改名の行き先は削除済みです。`status` の `expected` を `--copy-expected` に渡すと、その削除を確認したものとして使います。「元に戻す」はできなくなります |
 | `late` | 共有相手が変わっています。`status` で確認し、新しい `view.anchor` を `--anchor` に渡します |
 
 確定時に除いた変更は、応答の `withheld` に `scope`、`author`、`names`、`unusable` で返します。`unusable` は本文が欠けたか壊れていることを示します。
@@ -173,7 +174,7 @@ GUI の「共有をやめる」に対応するコマンドは `role --device ID 
 - `configure-environment --scope ID --anchor HASH --label NAME --confirm` で名前を変更し、稼働状態にします。利用を止める場合や停止したまま名前を変える場合は `--archived` も付けてください。
 - `rename --scope ID --anchor HASH --name OLD --expected TOKEN --copy-as NEW --confirm` は確認した1つの版を未使用の名前に変更します。
 - `overview --json` は `scopes` に対象環境 ID の配列を渡します。`name` は検索語、`offset` は開始位置です。`rows` の各ファイルに `scope`、`label` が付きます。1回に100件まで返します。
-- `upload-files --json` は `scope`、`anchor`、`files` に環境 ID、確認時点、原本パスの配列を指定します。フォルダーは `folder` を真にしてパスを1件渡します。`preview` を真にすると候補を確認できます。CLI での本送信時には改めてローカルを走査するため、変更されない原本を使い、`confirm` を真にしてください。GUI は選択時の対象を保持し、確認後に増えたファイルを送りません。1件ずつ公開し、失敗時は完了数 `count`、除外数 `skipped`、処理中の `name` を確認してください。使えない名前の項目は、名前と理由を `rejected` に最大100件、総数を `blocked` に返し、残りを送ります。
+- `upload-files --json` は `scope`、`anchor`、`files` に環境 ID、確認時点、原本パスの配列を指定します。フォルダーは `folder` を真にしてパスを1件渡します。`preview` を真にすると候補を確認できます。CLI での本送信時には改めてローカルを走査するため、変更されない原本を使い、`confirm` を真にしてください。GUI は選択時の対象を保持し、確認後に増えたファイルを送りません。1件ずつ公開し、失敗時は完了数 `count`、除外数 `skipped`、処理中の `name` を確認してください。使えない名前の項目は、名前と理由を `rejected` に最大100件、総数を `blocked` に返し、残りを送ります。CLI の本送信では、削除済みの名前を飛ばして `skipped` に数えます。使う場合は `upload --name NAME --expected TOKEN --resolve --anchor HASH --confirm` で1件ずつ共有してください。
 - `save-files --json` の `selections` に `scope`、`name`、`version` の組の配列を、`path` に親フォルダーを、`confirm` に真を指定します。指定先に新しいフォルダーを作り、検証できたファイルだけを保存します。`discard-download --confirm` は受信再開用の端末内データを消します。
 - `remove-device --device ID --preview` で `affected` の環境と端末の権限を確認してから、同じ操作に `--preview` の代わりに `--review ID --confirm` を指定します。`--review` の値はプレビュー応答の `id` です。
 - `remove-device`、編集可から閲覧のみへの `role`、`disable-recovery`、`takeover` が `review_required` を返した場合は、`affected` と `count` を確認してください。対象全員の確認待ちの変更を保留することに同意した場合だけ、同じコマンドに最新の応答の `id` を `--review ID --confirm` として渡します。対象が変わっていたら再確認が必要です。

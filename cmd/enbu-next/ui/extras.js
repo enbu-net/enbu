@@ -14,7 +14,7 @@ import {
   question,
   close,
 } from "./common.js";
-import { audience, reuse } from "./review.js";
+import { audience, reuse, vacancy } from "./review.js";
 
 function selected(box) {
   return [...document.querySelectorAll("#" + box + " input:checked")].map((x) => x.value);
@@ -116,9 +116,9 @@ async function preview(folder, refresh, id = "", offset = 0) {
     ) +
       (folder ? note(`ドットで始まる項目とリンクは除外しました（${r.skipped || 0} 件）。`) : "") +
       blocked(r) +
-      (r.recreated
+      (r.recreates
         ? note(
-            "「削除済み」の名前は新しく共有します。削除したファイルは「元に戻す」で復元できなくなります。",
+            `「削除済み」の名前（全ページで ${r.recreates} 件）は新しく共有します。削除したファイルは「元に戻す」で復元できなくなります。`,
           )
         : "") +
       audience(m.view, false) +
@@ -199,7 +199,7 @@ export function extras(apply, refresh) {
       () =>
         apply(
           "rename",
-          { name: f.name, expected: f.expected, copyAs: text("newFile") },
+          { name: f.name, expected: f.expected, copyAs: text("newFile"), copyExpected: vacancy(text("newFile")) },
           "名前を変更しました。",
         ),
     );

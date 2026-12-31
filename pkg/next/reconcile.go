@@ -207,7 +207,7 @@ func (c *Client) Select(ctx context.Context, s Scope, e Edit, version ID, copyAs
 	}
 	e.Resolve = true
 	if copyAs != "" {
-		if e, err = c.vacantEdit(ctx, s, e.Anchor, copyAs); err != nil {
+		if e, err = c.vacantEdit(ctx, s, e.Anchor, copyAs, e.Reuse); err != nil {
 			return ID{}, err
 		}
 	}

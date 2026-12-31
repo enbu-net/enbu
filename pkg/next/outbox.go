@@ -39,6 +39,9 @@ type Edit struct {
 	Recycle  bool
 	Expected string
 	Resolve  bool
+	// Reuse is the reviewed token of a deleted destination name, for a
+	// rename or a copy. Without it, only an unused name is accepted.
+	Reuse string
 }
 
 func (v *view) validateEdits(edits []Edit) error {

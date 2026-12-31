@@ -127,7 +127,7 @@ function keep(index, copy) {
   const select = (copyAs) =>
     apply(
       "select-version",
-      { ...observed(f), version: v.id, copyAs },
+      { ...observed(f), version: v.id, copyAs, copyExpected: vacancy(copyAs) },
       copy ? "別名で共有しました。元の変更も残っています。" : "選んだ内容を残しました。",
     );
   if (copy) {
@@ -160,6 +160,13 @@ function keep(index, copy) {
   );
 }
 
+// The token of a listed, deleted name. Only a deletion on this screen has
+// been seen, so any other deleted name is refused by the server.
+export function vacancy(name) {
+  const f = m.view.files.find((x) => x.name === name.normalize("NFC"));
+  return f && f.versions.every((v) => v.deleted) ? f.expected : "";
+}
+
 // Share a picked file under a deleted name, whatever its local name is.
 async function recreate(id) {
   const f = m.view.files[id];
@@ -167,7 +174,7 @@ async function recreate(id) {
   const target =
     src.name === f.name
       ? { id: src.id, name: src.name, expected: f.expected, resolve: true }
-      : { id: src.id, name: src.name, copyAs: f.name };
+      : { id: src.id, name: src.name, copyAs: f.name, copyExpected: f.expected };
   panel(
     "この名前で新しく共有しますか",
     note(`手元の「${src.localName || src.name}」（${sizeLabel(src.size)}）を「${f.name}」として共有します。`) +
@@ -198,7 +205,7 @@ export function reviewLocal(target, result, card, existing) {
           $("error").textContent = "違う名前を入力してください。";
           return;
         }
-        return apply("upload", { ...target, copyAs: name }, "別名で共有しました。");
+        return apply("upload", { ...target, copyAs: name, copyExpected: vacancy(name) }, "別名で共有しました。");
       },
     );
   actions.copyLocal = copy;

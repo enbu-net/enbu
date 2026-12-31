@@ -86,7 +86,7 @@ func (g *fileGroup) page(offset int) *response {
 		return failure(next.ErrInvalid)
 	}
 	end := offset + min(pageRows, len(g.items)-offset)
-	r := &response{OK: true, ID: g.token, Count: len(g.items), More: end < len(g.items), Skipped: g.skipped}
+	r := &response{OK: true, ID: g.token, Count: len(g.items), More: end < len(g.items), Skipped: g.skipped, Recreates: len(g.observed)}
 	r.reject(g)
 	for _, x := range g.items[offset:end] {
 		r.Names = append(r.Names, x.name)

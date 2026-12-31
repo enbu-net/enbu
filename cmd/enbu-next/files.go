@@ -150,7 +150,7 @@ func (s *session) upload(o *operation, r *response, scope next.Scope) (next.ID, 
 		if o.Resolve || o.CopyAs == o.Name {
 			return next.ID{}, next.ErrInvalid
 		}
-		if e.Expected, err = s.c.Vacant(s.ctx, scope, e.Anchor, o.CopyAs); err != nil {
+		if e.Expected, err = s.c.Vacant(s.ctx, scope, e.Anchor, o.CopyAs, o.CopyExpected); err != nil {
 			return next.ID{}, err
 		}
 		e.Name, e.Resolve = o.CopyAs, e.Expected != ""
@@ -202,7 +202,7 @@ func (s *session) draft(o *operation) error {
 }
 
 func (o *operation) edit() (next.Edit, error) {
-	e := next.Edit{Name: o.Name, Expected: o.Expected, Resolve: o.Resolve}
+	e := next.Edit{Name: o.Name, Expected: o.Expected, Resolve: o.Resolve, Reuse: o.CopyExpected}
 	if o.Anchor != "" {
 		if err := parseHex(o.Anchor, e.Anchor[:]); err != nil || e.Anchor == (next.ID{}) {
 			return e, next.ErrInvalid
