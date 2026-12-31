@@ -281,7 +281,7 @@ func (ch *authorityChange) execute(ctx context.Context, c *Client, review ID) er
 		}
 	}
 	if ch.kind == addGuardian {
-		if err := c.forwardCancellations(ctx, ch.head); err != nil {
+		if err := c.prepareForwarding(ctx, ch.head); err != nil {
 			return err
 		}
 	}
@@ -289,10 +289,9 @@ func (ch *authorityChange) execute(ctx context.Context, c *Client, review ID) er
 		return err
 	}
 	if ch.kind == addGuardian {
-		// A ticket can arrive between the initial scan and the control PUT.
 		// A failed follow-up sweep must not report the published change as
 		// rejected. Any remaining cleanup continues on ordinary ticks.
-		_ = c.drainCancellations(ctx)
+		_, _, _ = c.sweepDelegated(ctx, AutoDeletes)
 	}
 	return nil
 }

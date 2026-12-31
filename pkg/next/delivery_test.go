@@ -325,9 +325,14 @@ func TestInvalidTicketCannotBlockRecovery(t *testing.T) {
 	req, err := g.Request(f.ctx, next.Scope{})
 	ok(t, err)
 	ok(t, f.admin.DesignateRecovery(f.ctx, req, g.Device()))
+	// The genuine ticket was readdressed, so its cleanup can wait for any
+	// later tick, even one by the new recovery device.
+	ok(t, g.TakeOver(f.ctx, f.admin.Device()))
+	for range 2 {
+		_, _ = g.Maintain(f.ctx)
+	}
 	checkObjects(t, f, ticketPrefix, 12)
 	checkObjects(t, f, "b-", 0)
-	ok(t, g.TakeOver(f.ctx, f.admin.Device()))
 }
 
 func TestConcurrentControlsFromSameDeviceStayBlocked(t *testing.T) {

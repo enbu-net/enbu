@@ -118,36 +118,54 @@ func (c *Client) deleteEntries(ctx context.Context, cur *cursor, p *page, keep m
 		return c.batchEntries(ctx, bulk, cur, p, keep, limit)
 	}
 	n := 0
-	for cur.Offset < len(p.Names) {
+	for {
+		if err := c.skipRetained(cur, p, keep); err != nil {
+			return n, err
+		}
+		if cur.Offset == len(p.Names) {
+			return n, nil
+		}
 		if n == limit {
 			return n, ErrPending
 		}
-		name, err := c.advanceEntry(cur, p, keep)
+		name, err := advanceEntry(cur, p)
 		if err != nil {
 			return n, err
 		}
 		if err := c.remote.Delete(ctx, name); err != nil && !errors.Is(err, ErrAbsent) {
 			return n, err
 		}
-
 		n++
 	}
-	return n, nil
 }
 
-func (c *Client) advanceEntry(cur *cursor, p *page, keep map[string]bool) (string, error) {
-	k := p.Names[cur.Offset]
-	if keep[rangeBase(k)] || strings.HasPrefix(k, inbox(c.pinned.Scopes[p.Scope])) {
-		return "", ErrDenied
-	}
-	if strings.HasPrefix(k, snapshotPrefix) {
-		for _, id := range c.pinned.Scopes {
-			if k == objectKey(snapshotPrefix, id) {
-				return "", ErrDenied
+// An edit can refer again to a stream which an earlier plan retired but no
+// sweep has reached. Leave such an entry to the plan of the checkpoint that
+// eventually drops it. An open inbox or a current root in a signed plan is
+// a contradiction and still stops the sweep.
+func (c *Client) skipRetained(cur *cursor, p *page, keep map[string]bool) error {
+	for ; cur.Offset < len(p.Names); cur.Offset++ {
+		k := p.Names[cur.Offset]
+		if strings.HasPrefix(k, inbox(c.pinned.Scopes[p.Scope])) {
+			return ErrDenied
+		}
+		if strings.HasPrefix(k, snapshotPrefix) {
+			for _, id := range c.pinned.Scopes {
+				if k == objectKey(snapshotPrefix, id) {
+					return ErrDenied
+				}
 			}
 		}
+		if !keep[rangeBase(k)] {
+			return nil
+		}
+		cur.Chunk = 0
 	}
-	name, last, err := target(p.Scope, k, cur.Chunk)
+	return nil
+}
+
+func advanceEntry(cur *cursor, p *page) (string, error) {
+	name, last, err := target(p.Scope, p.Names[cur.Offset], cur.Chunk)
 	if err != nil {
 		return "", err
 	}
@@ -163,25 +181,33 @@ func (c *Client) advanceEntry(cur *cursor, p *page, keep map[string]bool) (strin
 // passes the same validation as the single-delete transport.
 func (c *Client) batchEntries(ctx context.Context, bulk retirementBatch, cur *cursor, p *page, keep map[string]bool, limit int) (int, error) {
 	n := 0
-	for cur.Offset < len(p.Names) && n < limit {
+	for n < limit {
 		size := min(limit-n, 512)
 		keys := make([]string, 0, size)
 		next := *cur
-		for len(keys) < size && next.Offset < len(p.Names) {
-			name, err := c.advanceEntry(&next, p, keep)
+		for len(keys) < size {
+			if err := c.skipRetained(&next, p, keep); err != nil {
+				return n, err
+			}
+			if next.Offset == len(p.Names) {
+				break
+			}
+			name, err := advanceEntry(&next, p)
 			if err != nil {
 				return n, err
 			}
 			keys = append(keys, name)
 		}
-		if err := bulk.DeleteRetired(ctx, keys); err != nil {
-			return n, err
+		if len(keys) > 0 {
+			if err := bulk.DeleteRetired(ctx, keys); err != nil {
+				return n, err
+			}
 		}
 		*cur = next
 		n += len(keys)
+		if cur.Offset == len(p.Names) {
+			return n, nil
+		}
 	}
-	if cur.Offset < len(p.Names) {
-		return n, ErrPending
-	}
-	return n, nil
+	return n, ErrPending
 }

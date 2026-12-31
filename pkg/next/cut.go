@@ -3,7 +3,6 @@ package next
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"slices"
 
 	wire "github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -132,7 +131,7 @@ func (c *Client) publishEdit(ctx context.Context, v *view) (err error) {
 		if e != nil {
 			return e
 		}
-		defer func() { err = errors.Join(err, c.endStage(ctx, st)) }()
+		defer c.endStage(ctx, st)
 	}
 	h := c.nextHead()
 	if err = c.checkpoint(ctx, h, v); err != nil {

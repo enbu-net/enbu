@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -213,6 +214,9 @@ func TestLostBatchCancellationHandover(t *testing.T) {
 	name, data, err := b.CaptureCancellation(p.ID, next.AutoDeletes+3)
 	ok(t, err)
 	ok(t, f.repo.Create(f.ctx, name, data))
+	// The claimed extent is honest: its last confirmed part exists.
+	base := checkObjects(t, f, "b-", 2)[0][:len("b-")+32+1+64]
+	ok(t, f.repo.Create(f.ctx, fmt.Sprintf("%s-%016x", base, next.AutoDeletes+1), []byte("part")))
 	r := &partialBatch{Memory: f.repo}
 	f.reconnect(f.admin, r)
 	_, _, err = f.admin.SweepDelegated(f.ctx, next.AutoDeletes)

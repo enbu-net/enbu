@@ -4,50 +4,98 @@ import (
 	"context"
 	"errors"
 	"slices"
+
+	envelope "github.com/enbu-net/enbu/pkg/age"
 )
 
-// Before extending the set of recovery devices, drain the bounded
-// current batch under the existing authority. Do not wrap a ticket for
-// an unconfirmed recipient. A larger queue continues on ordinary ticks.
-func (c *Client) forwardCancellations(ctx context.Context, h *control) error {
+const forwardBatch = 32
+
+// Older tickets cannot be opened by a recovery device added later, and an
+// unconfirmed device must not receive them early. Record the obligation
+// before publication, then readdress them under the new authority. Neither
+// the queue nor a failure here can veto adding a recovery device.
+func (c *Client) prepareForwarding(ctx context.Context, h *control) error {
 	if !same(c.card, c.pinned.Owner) || len(h.Guardians) <= len(c.pinned.Guardians) {
 		return ErrDenied
 	}
-	return c.drainCancellations(ctx)
-}
-
-func (c *Client) drainCancellations(ctx context.Context) error {
-	if !same(c.card, c.pinned.Owner) {
-		return ErrDenied
-	}
 	names, err := c.cancellationNames(ctx, cancelPrefix)
-	if err != nil || len(names) == 0 {
-		return err
+	if err != nil {
+		// The pass also finds tickets that were not visible yet.
+		names = nil
+		if errors.Is(err, ErrFork) || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
 	}
 	slices.Sort(names)
-	cur := c.cancellationProgress(names)
-	left := AutoDeletes
-	for _, name := range names {
-		if left <= 0 {
-			return ErrCleanupPending
-		}
-		t, err := c.readCancellation(ctx, name)
-		// A stale, malformed or unrelated ticket never grants a delete.
-		// It must not give a writer veto power over adding recovery either.
-		if errors.Is(err, ErrInvalid) || errors.Is(err, ErrDenied) || errors.Is(err, ErrConflict) || errors.Is(err, ErrAbsent) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		cur.Name = name
-		n, more, err := c.eraseCancellation(ctx, t, left, cur)
-		if err != nil || more {
-			return errors.Join(ErrCleanupPending, err, c.writeLocal(cancelProgress, cancelProgressDomain, cur))
-		}
-		left -= n
+	cur := &cancellationCursor{Left: map[string]uint64{}}
+	if err == nil {
+		cur = c.cancellationProgress(names)
 	}
-	return nil
+	cur.Forwarding, cur.Readdressed = true, ""
+	return c.writeLocal(cancelProgress, cancelProgressDomain, cur)
+}
+
+// The author's signature covers the content, not the envelope. The owner
+// can therefore seal the same signed ticket again for today's recipients.
+func (c *Client) forwardTickets(ctx context.Context, names []string, cur *cancellationCursor) ([]string, error) {
+	start, found := slices.BinarySearch(names, cur.Readdressed)
+	if found {
+		start++
+	}
+	names = slices.Clone(names)
+	end := min(len(names), start+forwardBatch)
+	for i := start; i < end; i++ {
+		old := names[i]
+		name, err := c.forwardTicket(ctx, old)
+		if err != nil {
+			return nil, err
+		}
+		if left, ok := cur.Left[old]; ok && name != old {
+			delete(cur.Left, old)
+			cur.Left[name] = left
+		}
+		cur.Readdressed, names[i] = old, name
+	}
+	cur.Forwarding = end < len(names)
+	slices.Sort(names)
+	return slices.Compact(names), c.writeLocal(cancelProgress, cancelProgressDomain, cur)
+}
+
+func (c *Client) forwardTicket(ctx context.Context, name string) (string, error) {
+	enc, err := c.remote.Get(ctx, name)
+	if errors.Is(err, ErrAbsent) || errors.Is(err, ErrInvalid) || errors.Is(err, ErrLimit) {
+		return name, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if name != cancelKey(enc) {
+		return name, nil
+	}
+	if _, err = c.openCancellation(enc); err != nil {
+		// Untrusted, or for somebody else. Its sender readdresses it.
+		return name, nil
+	}
+	raw, err := envelope.Decrypt(enc, c.keys.Identity)
+	if err != nil {
+		return "", err
+	}
+	defer clear(raw)
+	enc, err = envelope.EncryptForPublicKeys(raw, c.cancelAudience())
+	if err != nil {
+		return "", err
+	}
+	if len(enc) > cancelLimit {
+		return name, nil
+	}
+	next := cancelKey(enc)
+	if err = put(ctx, c.remote, next, enc); err != nil {
+		return "", err
+	}
+	// Without the delete, both envelopes name the same stream and the
+	// second one to be swept finds nothing left.
+	_ = c.remote.Delete(ctx, name)
+	return next, nil
 }
 
 // An unconfirmed genesis cannot be retried from a passive open. Explicit

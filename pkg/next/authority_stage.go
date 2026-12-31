@@ -49,7 +49,7 @@ func (st *authorityStage) Create(ctx context.Context, key string, b []byte) erro
 	}
 	if strings.HasPrefix(key, "r-") {
 		// Disarm deletion durably before any possibly accepted control PUT.
-		if err := st.client.releaseStage(st.pending.Page); err != nil {
+		if err := st.client.releaseStage(&st.pending); err != nil {
 			return err
 		}
 		st.publishing = true
@@ -64,21 +64,6 @@ func (st *authorityStage) Create(ctx context.Context, key string, b []byte) erro
 	return st.Remote.Create(ctx, key, b)
 }
 
-func (c *Client) cleanupPrepared(ctx context.Context) error {
-	var pending unpublished
-	err := c.readLocal(preparedName, preparedDomain, &pending)
-	if errors.Is(err, ErrAbsent) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if pending.Genesis != c.Genesis() {
-		return ErrConflict
-	}
-	return c.discardPrepared(ctx, &pending)
-}
-
 func (c *Client) deleteStaged(ctx context.Context, p *unpublished) error {
 	for _, k := range p.Names {
 		if !metadataName(k) {
@@ -91,20 +76,21 @@ func (c *Client) deleteStaged(ctx context.Context, p *unpublished) error {
 	return nil
 }
 
-func (c *Client) endStage(ctx context.Context, st *authorityStage) error {
+// Cleanup is never part of the result. The local record stays until a
+// later tick succeeds, and the caller sees why the change itself failed.
+func (c *Client) endStage(ctx context.Context, st *authorityStage) {
 	c.remote = st.Remote
 	// An ambiguous publication is never grounds to delete metadata.
 	if st.publishing || len(st.pending.Names) == 0 {
-		return nil
+		return
 	}
-
 	cleanup, cancel := clock.WithTimeout(context.WithoutCancel(ctx), c.clock, 5*time.Second)
 	defer cancel()
-	return c.cleanupPrepared(cleanup)
+	_ = c.cleanupStage(cleanup)
 }
 
 func (c *Client) beginStage(ctx context.Context) (*authorityStage, error) {
-	if err := c.cleanupPrepared(ctx); err != nil {
+	if err := c.clearStage(ctx); err != nil {
 		return nil, err
 	}
 	st := &authorityStage{Remote: c.remote, client: c, pending: unpublished{Genesis: c.Genesis()}}
@@ -113,12 +99,12 @@ func (c *Client) beginStage(ctx context.Context) (*authorityStage, error) {
 	return st, nil
 }
 
-func (ch *authorityChange) publish(ctx context.Context, c *Client, hold bool) (err error) {
+func (ch *authorityChange) publish(ctx context.Context, c *Client, hold bool) error {
 	st, err := c.beginStage(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, c.endStage(ctx, st)) }()
+	defer c.endStage(ctx, st)
 	var protect []Scope
 	for i := range ch.entries {
 		e := &ch.entries[i]

@@ -230,7 +230,7 @@ func (c *Client) CreateEnvironment(ctx context.Context, label string) (scope Sco
 	if err != nil {
 		return Scope{}, err
 	}
-	defer func() { err = errors.Join(err, c.endStage(ctx, st)) }()
+	defer c.endStage(ctx, st)
 	h := c.nextHead()
 	scope, err = c.newScope(ctx, h, label)
 	if err != nil {

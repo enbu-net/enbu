@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"filippo.io/age"
-
 	envelope "github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	wire "github.com/enbu-net/enbu/pkg/artifact/nextwire"
@@ -138,18 +136,6 @@ func (c *Client) checkCancellation(ctx context.Context, t *cancellation) error {
 	return nil
 }
 
-const (
-	activeCancellations  = 256
-	cancelProgress       = "cancel-progress"
-	cancelProgressDomain = "enbu.next.cancel-progress.1"
-)
-
-type cancellationCursor struct {
-	_    struct{} `cbor:",toarray"`
-	Name string
-	Left map[string]uint64
-}
-
 func (c *Client) readCancellation(ctx context.Context, name string) (*cancellation, error) {
 	if len(name) != len(cancelPrefix)+64 || !strings.HasPrefix(name, cancelPrefix) {
 		return nil, ErrInvalid
@@ -190,100 +176,4 @@ func (c *Client) cancellationNames(ctx context.Context, p string) ([]string, err
 		return nil, ErrIncomplete
 	}
 	return all, nil
-}
-
-// Service at most one transfer per tick. A malformed or stale inbox item
-// never authorizes any deletion, including deletion of the item itself.
-// A bounded, signed cursor skips failed tickets on the next tick.
-func (c *Client) sweepDelegated(ctx context.Context, limit int) (int, bool, error) {
-	if limit <= 0 {
-		return 0, true, nil
-	}
-	if !same(c.card, c.pinned.Owner) {
-		return 0, false, ErrDenied
-	}
-	names, err := c.cancellationNames(ctx, cancelPrefix)
-	if err != nil || len(names) == 0 {
-		return 0, false, err
-	}
-	slices.Sort(names)
-	cur := c.cancellationProgress(names)
-	start, found := slices.BinarySearch(names, cur.Name)
-	if found {
-		start++
-	}
-	var issues error
-	for i := range min(len(names), 8) {
-		name := names[(start+i)%len(names)]
-		t, e := c.readCancellation(ctx, name)
-		if e != nil {
-			if errors.Is(e, ErrFork) || ctx.Err() != nil {
-				return 0, true, e
-			}
-			// An old ticket may have been delivered during a change of
-			// recovery devices. Leave it untouched. The sender resubmits
-			// to the new audience. Do not fail every subsequent tick.
-			if _, other := errors.AsType[*age.NoIdentityMatchError](e); !other {
-				issues = errors.Join(issues, e)
-			}
-			cur.Name = name
-			continue
-		}
-		cur.Name = name
-		n, more, e := c.eraseCancellation(ctx, t, limit, cur)
-		if e == nil && !more && len(names) == 1 {
-			return n, false, issues
-		}
-		return n, true, errors.Join(issues, e, c.writeLocal(cancelProgress, cancelProgressDomain, cur))
-	}
-	return 0, len(names) > 8, errors.Join(issues, c.writeLocal(cancelProgress, cancelProgressDomain, cur))
-}
-
-// Keep a bounded working set of large streams. The receipt itself stays
-// remote until every part is confirmed. Losing the local cursor repeats
-// idempotent work. It never grants authority to delete a different part.
-func (c *Client) cancellationProgress(names []string) *cancellationCursor {
-	var cur cancellationCursor
-	if c.readLocal(cancelProgress, cancelProgressDomain, &cur) != nil || cur.Left == nil {
-		return &cancellationCursor{Left: map[string]uint64{}}
-	}
-	for k := range cur.Left {
-		if _, ok := slices.BinarySearch(names, k); !ok {
-			delete(cur.Left, k)
-		}
-	}
-	return &cur
-}
-
-func (c *Client) eraseCancellation(ctx context.Context, t *cancellation, limit int, cur *cancellationCursor) (int, bool, error) {
-	if limit <= 0 {
-		return 0, true, ErrLimit
-	}
-	name := cur.Name
-	d := discard{Scope: t.Scope, Stream: t.Stream, Count: t.Count}
-	if left, ok := cur.Left[name]; ok && left <= t.Count {
-		d.Count = left
-	} else if t.Count >= uint64(limit) || t.Count > AutoDeletes {
-		if len(cur.Left) >= activeCancellations {
-			return 0, true, nil
-		}
-		if err := c.checkExtent(ctx, &d); err != nil {
-			return 0, true, err
-		}
-	}
-	n, err := c.eraseParts(ctx, &d, limit, t.Count > AutoDeletes)
-	if err != nil || d.Count > 0 || n == limit {
-		if d.Count < t.Count && (len(cur.Left) < activeCancellations || cur.Left[name] != 0) {
-			cur.Left[name] = d.Count
-		}
-		return n, true, err
-	}
-	if err = c.remote.Delete(ctx, name); err != nil && !errors.Is(err, ErrAbsent) {
-		if len(cur.Left) < activeCancellations {
-			cur.Left[name] = 0
-		}
-		return n, true, err
-	}
-	delete(cur.Left, name)
-	return n + 1, false, nil
 }
