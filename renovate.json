@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "github>aquaproj/aqua-renovate-config#2.14.0",
+    "github>aquaproj/aqua-renovate-config#2.16.0",
     "config:best-practices",
     ":label(renovate)",
     ":timezone(Asia/Tokyo)"
