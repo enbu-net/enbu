@@ -37,13 +37,16 @@ SHARED = re.compile(
 #            Identity E2E every time, and Core runs app/ and desktop/ on
 #            Windows on every pull request)
 #   web: the GUI properties exploration of the browser preview
+#   next: the next client, the packages it is built from and its scenarios
 #   renovate: the Renovate configuration
 WINDOWS_GUI = r"(desktop|web|packaging|tools/wails3|pkg/(selfupdate|wininstall)|test/nativegui)/.*"
 IDENTITY = r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process|fsutil|clock|config)/.*|test/identitye2e/.*"
+NEXT = r"(cmd/enbu-next|test/enbu-next|pkg/(next|merge|artifact/nextwire|signing|age|secretmem|storage|fsutil|clock))/.*|pkg/artifact/[^/]+"
 AREAS = {
     "windows_gui": re.compile(WINDOWS_GUI),
     "identity": re.compile(IDENTITY),
     "web": re.compile(r"web/.*"),
+    "next": re.compile(NEXT),
     "renovate": re.compile(r"renovate\.json"),
 }
 

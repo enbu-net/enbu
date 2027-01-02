@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' wails: wails-localhost:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>enbu</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="app"></main>
+    <dialog id="panel" aria-labelledby="title"></dialog>
+    <dialog id="busy" aria-label="処理中">
+      <div class="working"><span class="spinner"></span><span id="activity">確認中…</span></div>
+      <button id="abort" class="plain">中断する</button>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

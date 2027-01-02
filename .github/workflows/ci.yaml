@@ -55,6 +55,7 @@ jobs:
       windows_gui: ${{ steps.select.outputs.windows_gui }}
       identity: ${{ steps.select.outputs.identity }}
       web: ${{ steps.select.outputs.web }}
+      next: ${{ steps.select.outputs.next }}
       renovate: ${{ steps.select.outputs.renovate }}
     steps:
       # The merge commit of the pull request and its first parent, the base tip.
@@ -488,6 +489,31 @@ jobs:
       - uses: $/.github/actions/save-go
         if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
+  # The regression ledger of the next client: every named Go scenario must run
+  # and pass, the desktop UI is driven against the Go bridge, and each entry of
+  # test/enbu-next/history.txt must have both kinds of evidence.
+  next:
+    name: Next client audit
+    needs: [changes]
+    if: needs.changes.outputs.next == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - parallel:
+          - uses: $/.github/actions/setup-go
+            with:
+              skip-vet: "true"
+          - uses: $/.github/actions/setup-tools
+      - uses: $/.github/actions/setup-frontend
+      - name: Check the regression ledger against Go and desktop results
+        run: task next/audit
+
+      - uses: $/.github/actions/save-go
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+
   # Bombadil explores the browser preview at random and checks the properties
   # in web/bombadil/spec.ts: a minute on a pull request, longer every night.
   # Each run picks its own random path, so a violation may surface on a pull
@@ -591,7 +617,8 @@ jobs:
         if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
   # The Linux app, its packages and the Windows app (no cgo, cross-built as
-  # the release does); macos.yaml builds the macOS app.
+  # the release does), and the next client's app for both; macos.yaml builds
+  # the macOS apps.
   desktop:
     name: Desktop build
     needs: [changes]
@@ -631,6 +658,17 @@ jobs:
           GOARCH=amd64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-amd64.exe" .
           GOARCH=arm64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-arm64.exe" .
 
+      - name: Build the next desktop client
+        run: task next/desktop
+
+      - name: Cross-build the next desktop client for Windows
+        env:
+          CGO_ENABLED: '0'
+          GOOS: windows
+        run: |
+          GOARCH=amd64 go build -tags production,nextgui -o "$RUNNER_TEMP/enbu-next-amd64.exe" ./cmd/enbu-next
+          GOARCH=arm64 go build -tags production,nextgui -o "$RUNNER_TEMP/enbu-next-arm64.exe" ./cmd/enbu-next
+
       - uses: $/.github/actions/save-go
         if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
 
@@ -644,7 +682,7 @@ jobs:
   status-check:
     name: Check
     if: always() && github.event.action != 'closed'
-    needs: [changes, core-native, native, integration, lint, web, gui-properties, test, simulation-race, desktop, renovate-config]
+    needs: [changes, core-native, native, integration, lint, web, next, gui-properties, test, simulation-race, desktop, renovate-config]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

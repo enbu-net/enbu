@@ -1,5 +1,7 @@
 # 💃 enbu
 
+[Guide to the next desktop app and JSON CLI](cmd/enbu-next/README.md) (Japanese). The experimental client uses a separate storage location.
+
 [日本語](README.ja.md)
 
 Share encrypted files through an OCI registry or S3. Every device has a

@@ -14,6 +14,136 @@ tasks:
     cmds:
       - task --list-all --sort alphanumeric
 
+  next/build:
+    desc: Build the standalone next protocol client
+    cmds:
+      - go build -trimpath -o .tmp/bin/enbu-next{{exeExt}} ./cmd/enbu-next
+
+  next/desktop:
+    desc: Build the next Wails desktop client
+    cmds:
+      - go build -tags=production,nextgui -trimpath -o .tmp/bin/enbu-next-desktop{{exeExt}} ./cmd/enbu-next
+
+  next/gui-test:
+    desc: Test the next desktop UI with Chromium and the Go desktop bridge
+    deps: [next/build, gui/install]
+    cmds:
+      - task: gui/a11y/browser
+      - go test -c -tags=nextuitest -o .tmp/next/gui-test{{exeExt}} ./cmd/enbu-next
+      - node test/enbu-next/gui.mjs
+
+  next/test:
+    desc: Check next, its storage adapters and the interactive client
+    cmds:
+      - go test -count=1 -race -tags=fixture ./pkg/next/... ./cmd/enbu-next ./pkg/merge
+
+  next/review:
+    desc: Require every named regression scenario, including fault schedules
+    cmds:
+      - python3 -m unittest discover -s test/enbu-next
+      - python3 test/enbu-next/review.py
+
+  next/audit:
+    desc: Check the regression ledger against current Go and desktop test results
+    cmds:
+      - task: next/review
+      - task: next/gui-test
+      - python3 test/enbu-next/history.py
+
+  next/audit-full:
+    desc: Also check the runtime models and capacity scenarios
+    cmds:
+      - task: next/audit
+      - task: next/model
+      - task: next/bmc
+      - task: next/decade
+      - task: next/backlog
+      - task: next/scale
+      - python3 test/enbu-next/history.py --full
+
+  next/properties:
+    desc: Run every property test of next with CHECKS trials for each of SEEDS (six properties, so 6 x 2750 x 4 = 66,000 trials by default)
+    vars:
+      CHECKS: '{{.CHECKS | default "2750"}}'
+      SEEDS: '{{.SEEDS | default "861723 1 7 20261231"}}'
+    cmds:
+      - for: {var: SEEDS}
+        cmd: python3 test/enbu-next/run_checks.py properties {{.CHECKS}} {{.ITEM}}
+
+  next/decade:
+    desc: Replay the event model and exercise one million encrypted metadata entries
+    cmds:
+      - python3 test/enbu-next/run_checks.py decade
+
+  next/backlog:
+    desc: Sign and verify the backlog after a six-month owner outage
+    cmds:
+      - python3 test/enbu-next/run_checks.py backlog
+
+  next/scale:
+    desc: Test 1000 members, 3653 daily cuts and a 5 GiB transfer (needs 6 GiB of scratch space)
+    cmds:
+      - python3 test/enbu-next/run_checks.py scale
+
+  next/model:
+    desc: Check the examples of the runtime models, simulate them, and require every probe and broken variant to be found
+    vars:
+      MODELS: engine delivery landing transfer reconcile rotation offline
+      STEPS: '{{.STEPS | default "40"}}'
+      SAMPLES: '{{.SAMPLES | default "10000"}}'
+      # A probe or broken variant stops at the first trace that reaches it.
+      PROBE_SAMPLES: '{{.PROBE_SAMPLES | default "1000000"}}'
+      PROBES: >-
+        delivery:noReturn delivery:noExpiredEvidence delivery:noAudienceReview delivery:noCutOverJunk
+        landing:noLateLanding landing:noOwnConflict landing:noCollected landing:noWasteErased
+        transfer:noResumedSend transfer:noRevokedRetry transfer:noForeignName
+        reconcile:noAcceptance reconcile:noThirdBesideResult
+      # Broken variants (file:module, one rule dropped each); safety must
+      # find every one of them.
+      MUTANTS: >-
+        delivery:delivery_reviewOnly delivery:delivery_drop delivery:delivery_noReceipt
+        delivery:delivery_anyAudience delivery:delivery_observeAll delivery:delivery_blocked
+        landing:landing_forget landing:landing_fork landing:landing_discardEarly landing:landing_formerOwner
+        transfer:transfer_anySource transfer:transfer_anyAudience transfer:transfer_overwrite
+        reconcile:reconcile_anyReviewer reconcile:reconcile_anyTarget reconcile:reconcile_anyAudience reconcile:reconcile_dropThird
+    cmds:
+      - for: {var: MODELS}
+        cmd: quint typecheck spec/next/runtime/{{.ITEM}}.qnt
+      - for: {var: MODELS}
+        cmd: quint test --backend typescript --main {{.ITEM}} spec/next/runtime/{{.ITEM}}.qnt
+      - >-
+        python3 scripts/spec_next.py --dir spec/next/runtime --steps {{.STEPS}} --samples {{.SAMPLES}} --probe-samples {{.PROBE_SAMPLES}} --backend rust
+        --models '{{.MODELS}}' --probes '{{.PROBES}}' --mutants '{{.MUTANTS}}'
+
+  next/bmc:
+    desc: Check the next runtime models with Apalache
+    cmds:
+      - task: next/check-model
+        vars: {MODULE: engine, LENGTH: 10, PORT: 8871}
+      - task: next/check-model
+        vars: {MODULE: transfer, LENGTH: 14, PORT: 8873}
+      - task: next/check-model
+        vars: {MODULE: reconcile, LENGTH: 10, PORT: 8875}
+      - task: next/check-model
+        vars: {MODULE: rotation, LENGTH: 10, PORT: 8877}
+      - task: next/check-model
+        vars: {MODULE: offline, LENGTH: 10, PORT: 8879}
+      # A late control takes seven steps to reach deletion, and a send which
+      # crosses a checkpoint six to come back.
+      - task: next/check-model
+        vars: {MODULE: landing, LENGTH: 7, PORT: 8881}
+      - task: next/check-model
+        vars: {MODULE: delivery, LENGTH: 6, PORT: 8883}
+
+  next/check-model:
+    internal: true
+    dir: .tmp/next
+    cmds:
+      # quint names the entry points of a model q_init, q_step and q_inv, also
+      # when it is an instance of a parameterized core.
+      - quint compile --target tlaplus --invariant=safety --server-endpoint localhost:{{.PORT}} --main {{.MODULE}} ../../spec/next/runtime/{{.MODULE}}.qnt > {{.MODULE}}.tla
+      - apalache-mc check --init=q_init --next=q_step --inv=q_inv --length={{.LENGTH}} {{.MODULE}}.tla
+
   all/test:
     desc: Run all tests
     deps:
@@ -83,6 +213,7 @@ tasks:
       - quint test --backend typescript --main next_catchup next/next_catchup.qnt
       - quint test --backend typescript --main next_display_history next/next_display_history.qnt
       - cddl compile-cddl --cddl next/protocol.cddl
+      - cddl compile-cddl --cddl next/runtime/format-5.cddl
   spec/bmc:
     desc: Check the selected Artifact model with Apalache
     vars:
@@ -279,7 +410,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/... ./pkg/wininstall/...
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/... ./pkg/wininstall/... ./pkg/next/... ./cmd/enbu-next ./pkg/merge
 
   identity/test/e2e:
     desc: Run Identity CLI E2E with local OCI and persistent vTPM (real OS keyring required)
@@ -303,6 +434,7 @@ tasks:
       - curl --fail --silent --show-error --retry-all-errors --retry 50 --retry-delay 1 --retry-connrefused --retry-max-time 50 http://localhost:5002/v2/
       - curl --fail --silent --show-error --retry-all-errors --retry 50 --retry-delay 1 --retry-connrefused --retry-max-time 50 http://localhost:9002/health
       - go test -v -race -count=1 -tags=storagee2e ./pkg/storage -run TestRemoteStorage
+      - go test -v -race -count=1 -tags=storagee2e ./pkg/next/store -run TestNextRustFS
       - go test -v -count=1 -tags=fixture,identitye2e ./test/identitye2e -run TestStorageBackendLifecycles
 
   gui/test:
@@ -325,6 +457,8 @@ tasks:
     desc: Build CLI, GUI and the VS Code extension
     deps:
       - cli/build
+      - next/build
+      - next/desktop
       - gui/build
       - vscode/build
 

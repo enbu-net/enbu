@@ -89,7 +89,9 @@ jobs:
           - name: Build desktop app
             env:
               CGO_ENABLED: '1'
-            run: task gui/build
+            run: |
+              task gui/build
+              task next/desktop
 
       - name: Native GUI smoke (macOS)
         shell: bash

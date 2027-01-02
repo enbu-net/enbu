@@ -13,7 +13,9 @@
 [next/](next/README.md) drafts the next protocol (Root, Grant, Anchor,
 Commit, Pack) with its CDDL and four Quint models under `next/`, which
 `task spec/test` and `task spec/next` (also part of `task spec/simulate`)
-run.
+run. [next/runtime/](next/runtime/README.md) specifies format 5, which the
+experimental client in `pkg/next` uses. It is a separate, single-owner profile
+with its own small models. The models of the draft do not cover it.
 
 Run `task spec/test` for type checking and examples, `task spec/bmc MODULE=artifact_epoch LENGTH=7`
 for a bounded Apalache check, and `task spec/simulate` for randomized

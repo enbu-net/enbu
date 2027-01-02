@@ -1,0 +1,186 @@
+; Storage and device formats of pkg/next, format 5. README.md in this
+; directory gives the rules that CDDL cannot express. This is NOT the
+; profile in ../protocol.cddl: it has no Root, Grant, term or key tree.
+;
+; Every record is deterministic CBOR (RFC 8949 section 4.2.1). A decoder
+; refuses indefinite lengths, tags, duplicate or unknown keys, and any
+; bytes that do not encode back to themselves. An empty optional list is
+; null, as marked. A sealed value is a random 12-byte nonce, the
+; AES-256-GCM ciphertext and its 16-byte tag.
+
+format-5 = signed-control / sealed-snapshot / access / leaf / publication /
+           plan-page / sealed / signed-join-request
+
+digest = bstr .size 32              ; SHA-256
+id = bstr .size 16
+sealed = bstr                       ; nonce || ciphertext || tag
+
+; ---- Shared with ../protocol.cddl (pkg/artifact/nextwire) ----
+
+public-key = {
+  "alg": "mldsa87-ed25519" / "mldsa87-p256",
+  "key": bstr,
+}
+device-card = ["enbu.device-card", 1, key: public-key, recipient: tstr]
+device-id = digest                  ; SHA-256 of the device-card
+record-ref = [statement: digest, object: digest]
+signature = [signer: device-id, value: bstr]
+version-id = [commit: digest, artifact: id]
+
+; ---- Control: r-{number, 20 decimal digits} ----
+; Not encrypted. Signed under "enbu.next.control.5" by `owner`.
+
+signed-control = [body: bstr .cbor control, signature: bstr]
+control = [
+  format: 5,
+  number: uint,                     ; 0 in genesis, then previous + 1
+  previous: digest,                 ; SHA-256 of the previous signed-control;
+                                    ; zero in genesis
+  owner: device-card,
+  guardians: [* device-card] / null, ; recovery devices, at most 4
+  scopes: { + id => digest },       ; scope ID => SHA-256 of its snapshot object
+  plans: [* digest] / null,         ; plan-pages this control allows to run
+  batch: [* digest] / null,         ; null, or exactly 64 when number % 64 == 0:
+                                    ; the SHA-256 of controls number-64 .. number-1
+  admission: digest,                ; random; join requests made under another
+                                    ; value are refused
+]
+
+; ---- Snapshot: s-{SHA-256 hex} ----
+
+sealed-snapshot = [access: digest, data: sealed] ; data holds snapshot
+snapshot = [
+  scope: id,
+  label: tstr,
+  archived: bool,
+  inline: bstr / null,              ; leaf when depth is 0
+  depth: 0..3,                      ; characters of a route that name a page
+  pages: { * tstr => [+ digest] } / null, ; route prefix => leaf objects
+  receipts: [* receipt] / null,     ; oldest first
+  closed: [* digest] / null,        ; anchors closed with nothing in their inbox
+  refused: [* digest] / null,       ; edits left out because their body is missing or damaged
+  rotation: rotation,
+  history: { * id => prior } / null, ; artifact => the version undo restores
+]
+
+rotation = [
+  generation: uint,                 ; of every new stream
+  minimum: uint,                    ; streams below it must be re-encrypted
+  due: int,                         ; Unix seconds of a deferred start; 0 is none
+  active: bool,
+]
+
+prior = [
+  token: tstr .size 64,             ; hex token of the versions it belongs to
+  row: bstr .cbor [candidate],
+  life: uint,                       ; nonempty checkpoints left
+]
+
+receipt = [
+  anchor: digest,                   ; the snapshot whose inbox was closed
+  inline: (bstr .cbor coverage) / null,
+  key: bstr / null,                 ; 32 bytes, for the pages
+  pages: [* proof-page] / null,
+]
+proof-page = [first: digest, last: digest, object: digest]
+coverage = [covered: [* digest], handles: []] ; statement IDs, sorted.
+                                    ; Also the plaintext of p-{SHA-256 hex}
+
+; ---- Members: a-{SHA-256 hex} ----
+
+access = [
+  wraps: { + device-id => bstr },   ; scope key, age-encrypted to each device
+  roster: sealed,                   ; roster
+]
+roster = { + device-id => member }
+member = [
+  card: device-card,
+  role: "reader" / "writer" / "owner" / "recovery",
+  label: tstr,
+]
+
+; ---- Index leaf: l-{SHA-256 hex}, sealed; or snapshot.inline ----
+
+leaf = [
+  rows: bstr .cbor [* candidate],   ; sorted by artifact, then commit
+  deleted: { * id => tstr },        ; names of rows without a value
+]
+candidate = [version: version-id, value: artifact / null, author: device-id, null]
+artifact = [metadata, [0, bstr]]    ; the content itself (at most 64 KiB), or a
+                                    ; stream when media-type is
+                                    ; "application/vnd.enbu.stream.v1"
+metadata = [
+  name: tstr,
+  media-type: "" / "application/vnd.enbu.stream.v1",
+  merge: "opaque",
+  tags: [],
+  annotations: { ? "parents": tstr }, ; added by the reader from verified
+                                    ; versions, never accepted from a sender
+]
+
+stream = [
+  salt: id,
+  stream-id: digest,
+  key: bstr .size 32,
+  size: uint,
+  generation: uint,
+  sha256: digest,                   ; of the whole plaintext
+]
+
+; ---- Edit: e-{anchor[0:16] hex}-{route}-{statement ID hex} ----
+
+publication = [record: bstr .cbor signed-commit, changes: sealed]
+signed-commit = [body: bstr .cbor commit, signatures: [signature]]
+commit = [
+  "enbu.commit", 1,
+  workspace: id,                    ; genesis control's SHA-256, first 16 bytes
+  scope: id,
+  anchor: record-ref,               ; the snapshot object's SHA-256, twice
+  author: device-id,
+  changes: digest,                  ; SHA-256 of publication.changes
+]
+changes = [observed-anchor: record-ref, origin: null, edits: [+ edit]]
+edit = [
+  artifact: id,
+  create: null,
+  observed: [* version-id],         ; empty creates a file
+  base: version-id / null,          ; only a deletion that can be undone
+  value: artifact / null,           ; null deletes
+]
+
+; ---- Retirement: g-{SHA-256 hex}. Not encrypted ----
+
+plan-page = [
+  scope: id,
+  names: [* tstr],                  ; at most 2048. "b-{scope}-{stream}-{n}" is
+                                    ; every chunk from 0 to n-1
+  attempt: id,                      ; random or zero; makes the page unique
+]
+
+; ---- Cancelled upload: e-cancel-{SHA-256 hex} ----
+; age-encrypted to the owner, every recovery device and the author. Signed
+; under "enbu.next.cancel.5".
+
+signed-cancellation = [body: bstr .cbor cancellation, signature: bstr]
+cancellation = [
+  genesis: digest,
+  scope: id,
+  author: device-card,
+  name: tstr,
+  proof: digest,                    ; SHA-256(proof)[0:16] is the stream's salt
+  stream: digest,
+  count: uint,                      ; chunks that may exist
+]
+
+; ---- Join request, handed over outside storage ----
+; Signed like ../protocol.cddl's statements, under "enbu.sig.v1".
+
+signed-join-request = [body: bstr .cbor join-request, signatures: [signature]]
+join-request = [
+  "enbu.join", 1,
+  workspace: id,
+  scope: id,                        ; zero asks to be a recovery device
+  card: device-card,
+  admission: bstr,                  ; control.admission, age-encrypted to the owner
+  pause: null,
+]
